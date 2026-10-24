@@ -1,8 +1,10 @@
 # OpenBYMA
 
-Track, analyze and alert on BYMA market data
+Track, analyze and alert on BYMA (Bolsas y Mercados Argentinos) market data.
 
-**Stack:** FastAPI · SQLModel/SQLite (config) · dlt → DuckDB (data) · dbt-duckdb · Vue 3 + TypeScript + Tailwind
+**Stack:** FastAPI · SQLModel/SQLite (config, run history) · dlt → DuckDB (market data) · dbt-duckdb · Vue 3 + TypeScript + Tailwind
+
+**Status (2026-10-24):** loading is done (daily candles, quotes, panels, instruments). Analytics (dbt models), alerts, recommendations and charts are not built yet. See [Open items](#open-items).
 
 ## Requirements
 - [uv](https://docs.astral.sh/uv/) (manages Python 3.12 automatically)
@@ -14,110 +16,196 @@ Track, analyze and alert on BYMA market data
 make install
 make dev            # API http://localhost:8000/docs · UI http://localhost:5173
 ```
-Open the UI, create a pipeline with the `byma_candles` source (see [BYMA market data](#byma-market-data)), then click **Run** and look at the result on the **Data** page.
+- **Pipelines** page: the configured BYMA pipelines. Click **Run** to refresh, or edit the params (JSON).
+- **Runs** page: status, rows loaded, and the full error for failed runs.
+- **Data** page: browse every DuckDB table (preview of up to 1000 rows).
 
-## BYMA market data
+## What's loaded
 
-Loads per-ticker OHLCV candles and market snapshots from **BYMA Open Data**
-(`open.bymadata.com.ar`), the undocumented backend of BYMA's public website:
-no API key, data delayed ~20 minutes. The request logic (endpoint paths, the
-per-endpoint `Options` header, JSON bodies) is ported from
-[carvalab/openbymadata](https://github.com/carvalab/openbymadata) (MIT).
+Everything lands in the DuckDB schema `byma` in `data/warehouse.duckdb`. That file is local and gitignored; `make clean` deletes it.
 
-> **Personal use only.** This uses an undocumented public website backend that
-> can change without notice. For commercial use, BYMA's official licensed API
-> (`apigw.byma.com.ar`, requires a Market Data contract) is the right route.
+| Table | Contents | Loaded so far (2026-10-24) |
+|---|---|---|
+| `candles` | daily OHLCV per ticker, merge on `(symbol, settlement, resolution, ts_utc)` | 18,802 bars, 101 tickers, 2026-01-02 → 2026-10-23 (YTD, `leading-equity` + `general-equity` panels, 24HS) |
+| `index_candles` | daily bars of indices, key `(symbol, resolution, ts_utc)`, volume always 0 | `M` (S&P Merval), 198 bars YTD |
+| `instruments` | ticker universe seen in the panels (type, currency, panel) | 1,843 tickers |
+| `quotes` | point-in-time quote per configured symbol (append, `snapshot_at`) | empty until the first trading-hours run |
+| `panels` | point-in-time rows of the four panels (append, `snapshot_at`) | empty until the first trading-hours run |
 
-Code: `backend/app/etl/sources/byma/` (`endpoints.py` registry, `client.py`,
-`transforms.py`, `source.py`). Two sources are registered:
+Two pipelines are configured. They are SQLite rows, editable in the UI:
 
-| Source | Tables (dataset `byma`) | Write | Use |
-|---|---|---|---|
-| `byma_candles` | `candles`, `index_candles` | merge on `(symbol, settlement, resolution, ts_utc)` | daily OHLCV history, incremental |
-| `byma_snapshots` | `quotes`, `panels` (append, with `snapshot_at`), `instruments` (merge) | | intraday volume series when run on a schedule, ticker universe |
+| Pipeline | Source | Params |
+|---|---|---|
+| `byma-candles` (id 1) | `byma_candles` | `{"symbols": [], "panels": ["leading-equity", "general-equity"], "resolutions": ["D"], "include_indices": ["M"], "start_date": "2026-01-01"}` |
+| `byma-snapshots` (id 2) | `byma_snapshots` | `{"symbols": ["GGAL", "YPFD", "PAMP", "BMA", "TXAR"]}` |
 
-### Running
-From the UI: create a pipeline with source `byma_candles` or `byma_snapshots`,
-dataset `byma`, and params such as `{"symbols": ["GGAL", "YPFD"]}`. Or from the
-CLI (stop `make dev-api` first, DuckDB is single-writer). CLI runs reuse the
-`byma-candles` / `byma-snapshots` pipeline rows and show up in run history:
+`symbols: []` means every 24HS ticker listed in `panels`. 108 of those tickers have no candles because they haven't traded this year (the API answers `no_data`). They will appear once they trade.
 
-```bash
-make byma-candles ARGS="--symbols GGAL,YPFD --indices M"   # first load: last 14 days
-make byma-candles                                          # incremental, keeps previous params
-make byma-candles ARGS="--backfill-days 60 --full-refresh" # drop tables + state, reload
-make byma-snapshots ARGS="--symbols GGAL,YPFD"             # quotes + all 4 panels
-make test-live                                             # smoke-test the live API
+## Daily use
+
+The market is open on Argentine business days, about 10–17 hs Buenos Aires time (UTC-3). Data is delayed about 20 minutes.
+
+| When | What | How |
+|---|---|---|
+| Once per trading day, after the close | refresh daily candles | **Run** `byma-candles` in the UI, or `make byma-candles` |
+| Every N minutes during market hours (optional) | intraday volume and price snapshots | **Run** `byma-snapshots`, or `make byma-snapshots` |
+
+`byma-candles` is incremental. Each ticker keeps its own cursor, and every run re-fetches only the last 3 days, so late corrections are merged and nothing is duplicated. Running it on a weekend or holiday is harmless.
+
+`byma-snapshots` appends one row per ticker per run. On non-trading days BYMA returns all-zero rows, which are skipped. **Careful:** after the close on a trading day the rows keep the day's final values, so every run after 17 hs appends another copy of the closing snapshot. Schedule it only during market hours.
+
+### Two ways to trigger runs (DuckDB has one writer)
+DuckDB allows only **one process** to write to `data/warehouse.duckdb`. Pick the way that matches whether the API is running:
+
+- **API running** (`make dev` or `make dev-api`): trigger through the API, which uses its shared connection.
+  ```bash
+  curl -X POST localhost:8000/api/pipelines/1/run   # byma-candles
+  curl -X POST localhost:8000/api/pipelines/2/run   # byma-snapshots
+  ```
+- **API stopped**: use the CLI. It reuses the same pipeline rows, so runs still show up on the Runs page.
+  ```bash
+  make byma-candles                                  # incremental, keeps the saved params
+  make byma-snapshots
+  ```
+  If you run the CLI while the API is up, it fails with a DuckDB `Could not set lock on file` error. Stop the API, or use `curl`.
+
+### Scheduling
+The app has no scheduler yet. With the API running all the time, a crontab like this works (cron uses the machine's timezone; these times assume Buenos Aires):
+```cron
+# candles after the close, Mon–Fri
+30 18 * * 1-5  curl -s -X POST localhost:8000/api/pipelines/1/run
+# snapshots every 15 min during the session, Mon–Fri
+*/15 10-16 * * 1-5  curl -s -X POST localhost:8000/api/pipelines/2/run
 ```
+Holidays just produce no new data.
 
-`byma_candles` params: `symbols` (empty = every ticker in `panels`, default
-`["leading-equity"]`), `settlement` (`24HS`; `CI`/`48HS`/`1`/`2`/`3`),
-`resolutions` (`["D"]`; `W`, `M`), `backfill_days` (14) or `start_date`,
-`include_indices` (e.g. `["M"]`), `lookback_days_daily` (3), `chunk_days_daily`
-(365), `delay` (0.2 s between requests), `timeout` (20 s), `workers` (4
-concurrent requests). Each series keeps its own incremental cursor, so a symbol
-added later is backfilled on its own. Every run re-fetches the last
-`lookback_days_*` so late corrections are merged.
+### Changing what is loaded
+Edit the params on the Pipelines page, or pass CLI flags. CLI flags are merged into the saved params, and anything you omit stays as it was.
+```bash
+make byma-candles ARGS="--symbols GGAL,YPFD"                       # specific tickers
+make byma-candles ARGS='--symbols "" --panels leading-equity,cedears'  # whole panels
+make byma-candles ARGS="--since 2026-01-01 --full-refresh"         # drop candle tables + cursors, reload
+make byma-snapshots ARGS="--symbols GGAL,YPFD,ALUA"
+uv run --directory backend python -m scripts.load_byma --help      # all flags
+```
+A ticker added later is backfilled on its own, from `start_date` if set, otherwise `backfill_days` (default 14) back. You don't need `--full-refresh` for that. You need it when you want older history for tickers that are already loaded, because their cursors have moved on.
 
-`byma_snapshots` params: `symbols` (for `quotes`), `settlement`, `panels`
-(default all: `leading-equity`, `general-equity`, `cedears`, `etf`),
-`skip_untraded` (true: drops all-zero rows, which BYMA serves on non-trading days).
+**`byma_candles` params:**
+- `symbols`: empty means every ticker in `panels` (default `["leading-equity"]`).
+- `settlement`: `24HS` by default; also `CI`, `48HS`, or `1`/`2`/`3`.
+- `resolutions`: `["D"]` by default; `W` and `M` also work.
+- `backfill_days` (14) or `start_date`, for the first load.
+- `include_indices`, e.g. `["M"]`.
+- `lookback_days_daily` (3) and `chunk_days_daily` (365).
+- `delay` (0.2 s between requests), `timeout` (20 s), `workers` (4 concurrent requests).
+- `max_history_days` (730).
 
-Column names: `last_price` (BYMA `settlementPrice`), `turnover`
-(`volumeAmount`), `trades` (`numberOfOrders`), `pct_change` (`imbalance`, a
-fraction: `-0.0118` = -1.18 %). Unmapped API fields are kept, snake_cased. A
-schema contract freezes column types, so an API type change fails the run
-instead of corrupting data.
+**`byma_snapshots` params:**
+- `symbols`: the tickers for `quotes`.
+- `settlement`.
+- `panels`: all four by default (`leading-equity`, `general-equity`, `cedears`, `etf`).
+- `skip_untraded`: true by default.
 
-### Example queries
+### Reading the data
+- **No-trade days:** a bar with `volume = 0` means the ticker didn't trade that day. BYMA sets `open/high/low = 0` and carries the previous `close` forward (8,384 of the loaded bars). **Filter `volume > 0`** for OHLC analysis.
+- **Ticker suffixes:** `D` means MEP dollar (prices and turnover in USD), `C` means cable (`currency = 'EXT'`), and `B` is another share class.
+- **Units:** `volume` is nominal units. In `quotes`/`panels`, `turnover` is the traded amount in the instrument's currency, and `pct_change` is a fraction (`-0.0118` = -1.18 %).
+- **Timestamps:** `ts_utc` is the bar timestamp in UTC (daily bars are stamped 03:00 UTC, i.e. midnight in Buenos Aires). `trade_date` is the Buenos Aires date.
+- **Index `M`:** the bars on 2026-10-19/20 are all `0.0`, and after that the level is about 28× lower (≈ 99k vs ≈ 2.85M). That's how BYMA serves it. Treat it as a rebase (or a glitch) when computing returns.
+
+Example queries (DuckDB SQL; run them in the DuckDB CLI on `data/warehouse.duckdb` with the API stopped, or adapt them into dbt models):
 ```sql
--- 20-day average volume per ticker
-select symbol, avg(volume) as avg_volume_20d
+-- most traded tickers: average volume and turnover over the last 20 trading days
+select symbol, round(avg(volume)) as avg_volume_20d,
+       round(avg(close * volume) / 1e6, 1) as avg_turnover_m_ars
 from (
-  select symbol, volume,
-         row_number() over (partition by symbol order by trade_date desc) as n
-  from byma.candles where resolution = 'D'
+  select *, row_number() over (partition by symbol order by trade_date desc) as n
+  from byma.candles where resolution = 'D' and settlement = '24HS' and volume > 0
 ) where n <= 20
-group by symbol order by avg_volume_20d desc;
+group by symbol order by avg_turnover_m_ars desc limit 20;
 
 -- last 60 daily candles for GGAL
 select trade_date, open, high, low, close, volume
 from byma.candles
-where symbol = 'GGAL' and settlement = '24HS' and resolution = 'D'
+where symbol = 'GGAL' and settlement = '24HS' and resolution = 'D' and volume > 0
 order by trade_date desc limit 60;
+
+-- YTD return of the Merval leaders
+select c.symbol,
+       round(100 * (arg_max(close, trade_date) / arg_min(close, trade_date) - 1), 1) as ytd_pct
+from byma.candles c
+join byma.instruments i using (symbol, settlement)
+where i.panel = 'leading-equity' and c.volume > 0
+group by c.symbol order by ytd_pct desc;
 ```
+
+### Troubleshooting
+| Symptom | Fix |
+|---|---|
+| CLI: `Could not set lock on file ... warehouse.duckdb` | The API is running. Stop it, or trigger with `curl` (see above). |
+| Run failed with `HTTP 400` | BYMA rejected the request. Check the `Options` header for that endpoint in `backend/app/etl/sources/byma/endpoints.py`, then run `make test-live`. |
+| Run failed with a schema contract / data type error | A BYMA field changed type. Look at the column in the error and update `transforms.py` (coercion) or the column hints in `source.py`. |
+| `make test-live` fails | The undocumented API changed. The failing test names the endpoint and the missing fields. |
+| Start over | `make clean` (deletes SQLite, DuckDB and dlt state), then `make byma-candles ARGS='--symbols "" --panels leading-equity,general-equity --since 2026-01-01 --indices M'` (about 1 minute). |
+
+## About the data source
+
+The data comes from **BYMA Open Data** (`open.bymadata.com.ar`), the undocumented backend of BYMA's public website. There is no API key, and data is delayed about 20 minutes. The request logic (endpoint paths, the per-endpoint `Options` header, JSON bodies) is ported from [carvalab/openbymadata](https://github.com/carvalab/openbymadata) (MIT).
+
+> **Personal use only.** This uses an undocumented public website backend that can change without notice. For commercial use, BYMA's official licensed API (`apigw.byma.com.ar`, requires a Market Data contract) is the right route.
+
+Code is in `backend/app/etl/sources/byma/`:
+
+| File | Contents |
+|---|---|
+| `endpoints.py` | Endpoint registry: path, method, `Options` header, body. A new endpoint is one constant. |
+| `client.py` | HTTP client: retries, politeness delay, concurrency cap, TLS on. |
+| `transforms.py` | Pure payload → row functions. |
+| `source.py` | The dlt sources. |
+
+`backend/scripts/load_byma.py` is the CLI. A schema contract freezes column types, so an API type change fails the run instead of corrupting data. `make test-live` (also run by `.github/workflows/byma-live.yml` on weekdays) calls every endpoint once.
 
 ### Verified live (2026-10-24)
 | Question | Finding |
 |---|---|
 | History depth | ~2 years (first bar 730 days back). Windows entirely older answer `no_data` or `s:"error"` with a blank `errmsg`. Start dates are clamped to 730 days. |
 | Max range per request | ≥ 1100 days worked in one request for `D`. The 365-day chunk is conservative. |
-| Intraday `1`/`5`/`60` | **Not served**: the endpoint returns the same daily bars as `D`. Not checked during market hours (verified on a Saturday). The source detects this and skips those bars with a warning instead of storing mislabelled data. Use `byma_snapshots` on a schedule for intraday volume. |
-| Daily timestamps | 03:00 UTC = midnight Buenos Aires. `trade_date` is derived in `America/Argentina/Buenos_Aires`. `W` bars are stamped Friday, `M` bars the last trading day. |
+| Intraday `1`/`5`/`60` | **Not served** outside market hours: the endpoint returns the same daily bars as `D` (checked on a Saturday). The source detects this and skips those bars with a warning instead of storing mislabelled data. Still to recheck during a session. Use `byma-snapshots` for intraday volume. |
+| Daily timestamps | 03:00 UTC = midnight Buenos Aires. `W` bars are stamped Friday, `M` bars the last trading day of the month. |
 | `from`/`to` | Both inclusive. |
 | Symbol format | History needs the settlement: `"GGAL 24HS"`. A bare `"GGAL"` silently returns `no_data`, and so does `"GGAL CI"`. |
-| `volume` / `turnover` | `volume` is nominal units. For `D` (MEP dollar) tickers prices and turnover are in USD (e.g. `GGALD` ≈ 3.8). `C` tickers have currency `EXT` (cable). |
-| Non-trading days | Quotes and panels return every row with price and volume 0, and leave out `tradeHour`, `tickDirection` and `openInterest`. |
-| Index `M` | On 2026-10-19/20 the bars are all `0.0`, and after that the level is ~28× lower (≈ 99k vs ≈ 2.85M). Looks like a rebase or a data glitch upstream; handle it in dbt. |
-| Rate limiting | No 429s or blocks seen at 4 concurrent requests with a 0.2 s delay (small runs only). |
+| `volume` / `turnover` | `volume` is nominal units. For `D` tickers prices and turnover are in USD (e.g. `GGALD` ≈ 3.8). `C` tickers have currency `EXT`. |
+| No-trade days in history | `open/high/low = 0`, `volume = 0`, `close` carried forward. |
+| Non-trading days in snapshots | Every row has price and volume 0, and `tradeHour`, `tickDirection` and `openInterest` are missing. |
+| Rate limiting | None seen: a YTD load of ~100 tickers (about 210 requests, 4 concurrent, 0.2 s apart) took under a minute. |
 
-## Common tasks
+## Open items
+- **dbt:** `transform/` still has the template's sample models (`stg_orders`, `daily_revenue`), which read `raw.orders`, a table only the `example` source creates. Until they are replaced with BYMA models, `make dbt-build` and `POST /api/transform/run` fail. The next step is staging and mart models over `byma.candles`: traded-day filter, returns, moving averages, volume ratios.
+- **Snapshots after the close:** gate `byma_snapshots` on BYMA's `market-open` endpoint so off-hours runs append nothing.
+- **Intraday candles:** recheck `--resolution 5` during market hours.
+- **Scheduler, alerts, recommendations, charts:** not built.
+- The template's `example` source is still registered (handy for UI experiments). Remove it from `backend/app/etl/registry.py` when it's no longer needed.
+
+## Development
 ```bash
 make help           # all targets
-make test           # pytest + vitest
+make test           # pytest + vitest (offline; BYMA HTTP is mocked)
+make test-live      # BYMA live API smoke test (network)
 make lint           # ruff + typecheck + prettier
 make gen-api        # regenerate frontend API types after backend changes
 make clean          # wipe local data (SQLite, DuckDB, dlt state)
 ```
+See `CLAUDE.md` and `backend/CLAUDE.md` for conventions. Claude Code skills live in `.claude/skills/`.
 
-## Project layout
+### Project layout
 ```
-backend/    FastAPI app, dlt sources (app/etl), tests
+backend/    FastAPI app, dlt sources (app/etl), CLI (scripts/), tests
 frontend/   Vue 3 + Vite
-transform/  dbt project (staging → marts) on the same DuckDB file
-data/       local state (gitignored)
-.claude/    Claude Code skills + auto-format hook (see CLAUDE.md)
+transform/  dbt project on the same DuckDB file (still template samples)
+data/       local state: app.sqlite, warehouse.duckdb, dlt/ (gitignored)
+.github/    weekday live-API smoke test
+.claude/    Claude Code skills + auto-format hook
 ```
 
-## Template updates
+### Template updates
 This project was generated with Copier. To pull in template changes: `uvx copier update`.

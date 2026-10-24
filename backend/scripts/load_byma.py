@@ -29,7 +29,15 @@ def _csv(value: str) -> list[str]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("kind", choices=sorted(KINDS))
-    p.add_argument("--symbols", type=_csv, help="comma separated, e.g. GGAL,YPFD")
+    p.add_argument(
+        "--symbols", type=_csv, help='comma separated, e.g. GGAL,YPFD ("" = all in --panels)'
+    )
+    p.add_argument(
+        "--panels",
+        type=_csv,
+        help="panels to use (leading-equity, general-equity, cedears, etf); for candles,\n"
+        "the ticker universe when --symbols is empty",
+    )
     p.add_argument("--settlement", help="CI, 24HS or 48HS (default 24HS)")
     p.add_argument("--resolution", type=_csv, help="candles: comma separated, e.g. D,5")
     p.add_argument("--since", help="candles: start date YYYY-MM-DD for the first load")
@@ -47,6 +55,8 @@ def build_params(args: argparse.Namespace) -> dict[str, Any]:
         params["symbols"] = args.symbols
     if args.settlement:
         params["settlement"] = args.settlement
+    if args.panels:
+        params["panels"] = args.panels
     if args.kind == "candles":
         if args.resolution:
             params["resolutions"] = args.resolution

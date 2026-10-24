@@ -31,10 +31,13 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | Format | `make fmt` |
 | Regenerate TS API types | `make gen-api` |
 | dbt build (API stopped) | `make dbt-build` |
-| Load BYMA data (API stopped) | `make byma-candles` / `make byma-snapshots` (`ARGS="--symbols GGAL"`) |
+| Load BYMA data (API stopped; with the API up use `curl -X POST localhost:8000/api/pipelines/<id>/run`) | `make byma-candles` / `make byma-snapshots` (`ARGS="--symbols GGAL"`) |
 | Live BYMA API smoke test | `make test-live` |
 
 Run Python through uv (`cd backend && uv run ...`) and JS through pnpm (`cd frontend && pnpm ...`). Never use pip or npm.
+
+## BYMA data
+The `byma-candles` (id 1) and `byma-snapshots` (id 2) pipelines load into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats: no-trade bars have `volume = 0` with `open/high/low = 0`, and index `M` was rebased. Keep the README's "What's loaded" and "Open items" sections current when that changes.
 
 ## Rules
 
