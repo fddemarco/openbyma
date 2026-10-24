@@ -1,0 +1,21 @@
+# Daily smoke test against the live (undocumented) BYMA Open Data API, so
+# upstream changes are caught early. Weekdays after the market closes (ART = UTC-3).
+name: BYMA live API
+
+on:
+  schedule:
+    - cron: "30 21 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -m live -v

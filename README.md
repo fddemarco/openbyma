@@ -97,7 +97,7 @@ order by trade_date desc limit 60;
 | `from`/`to` | Both inclusive. |
 | Symbol format | History needs the settlement: `"GGAL 24HS"`. A bare `"GGAL"` silently returns `no_data`, and so does `"GGAL CI"`. |
 | `volume` / `turnover` | `volume` is nominal units. For `D` (MEP dollar) tickers prices and turnover are in USD (e.g. `GGALD` ≈ 3.8). `C` tickers have currency `EXT` (cable). |
-| Non-trading days | Quotes and panels return every row with price and volume 0. |
+| Non-trading days | Quotes and panels return every row with price and volume 0, and leave out `tradeHour`, `tickDirection` and `openInterest`. |
 | Index `M` | On 2026-10-19/20 the bars are all `0.0`, and after that the level is ~28× lower (≈ 99k vs ≈ 2.85M). Looks like a rebase or a data glitch upstream; handle it in dbt. |
 | Rate limiting | No 429s or blocks seen at 4 concurrent requests with a 0.2 s delay (small runs only). |
 
