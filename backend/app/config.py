@@ -20,11 +20,9 @@ class Settings(BaseSettings):
     def _resolve_relative_to_project(cls, value: Path) -> Path:
         return value if value.is_absolute() else (PROJECT_DIR / value).resolve()
 
-    @property
     def sqlite_path(self) -> Path:
         return self.data_dir / "app.sqlite"
 
-    @property
     def duckdb_path(self) -> Path:
         return self.data_dir / "warehouse.duckdb"
 

@@ -2,10 +2,10 @@
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app.warehouse import cursor
+from app.warehouse import Warehouse, get_warehouse, quote
 
 router = APIRouter(prefix="/data", tags=["data"])
 
@@ -18,7 +18,7 @@ class Table(BaseModel):
 
 class Column(BaseModel):
     name: str
-    type: str
+    data_type: str
 
 
 class TablePreview(BaseModel):
@@ -26,42 +26,58 @@ class TablePreview(BaseModel):
     rows: list[list[Any]]
 
 
-def _quote(identifier: str) -> str:
-    return '"' + identifier.replace('"', '""') + '"'
+class _TableRef(BaseModel):
+    schema_name: str
+    table_name: str
+
+    def is_internal(self) -> bool:
+        """dlt bookkeeping tables and staging schemas."""
+        return self.table_name.startswith("_dlt") or self.schema_name.endswith("_staging")
+
+
+class _Count(BaseModel):
+    row_count: int
 
 
 @router.get("/tables")
-def list_tables(include_internal: bool = False) -> list[Table]:
-    with cursor() as cur:
-        rows = cur.execute(
-            """
-            SELECT schema_name, table_name, estimated_size
-            FROM duckdb_tables()
-            WHERE database_name = current_database()
-            ORDER BY schema_name, table_name
-            """
-        ).fetchall()
+def list_tables(
+    include_internal: bool = False, warehouse: Warehouse = Depends(get_warehouse)
+) -> list[Table]:
+    refs = warehouse.rows(
+        _TableRef,
+        """
+        SELECT table_schema AS schema_name, table_name
+        FROM information_schema.tables
+        WHERE table_type = 'BASE TABLE' AND table_catalog = current_database()
+        ORDER BY table_schema, table_name
+        """,
+    )
+    visible = [r for r in refs if include_internal or not r.is_internal()]
     return [
-        Table(schema_name=s, table_name=t, row_count=n)
-        for s, t, n in rows
-        if include_internal or not (t.startswith("_dlt") or s.endswith("_staging"))
+        Table(
+            schema_name=r.schema_name,
+            table_name=r.table_name,
+            row_count=warehouse.rows(
+                _Count, f"SELECT count(*) AS row_count FROM {quote(r.schema_name, r.table_name)}"
+            )[0].row_count,
+        )
+        for r in visible
     ]
 
 
 @router.get("/tables/{schema_name}/{table_name}")
 def preview_table(
-    schema_name: str, table_name: str, limit: int = Query(100, ge=1, le=1000)
+    schema_name: str,
+    table_name: str,
+    limit: int = Query(100, ge=1, le=1000),
+    warehouse: Warehouse = Depends(get_warehouse),
 ) -> TablePreview:
-    with cursor() as cur:
-        exists = cur.execute(
-            "SELECT 1 FROM duckdb_tables() WHERE schema_name = ? AND table_name = ?",
-            [schema_name, table_name],
-        ).fetchone()
-        if not exists:
-            raise HTTPException(404, "Table not found")
-        result = cur.execute(
-            f"SELECT * FROM {_quote(schema_name)}.{_quote(table_name)} LIMIT ?", [limit]
-        )
-        columns = [Column(name=d[0], type=str(d[1])) for d in result.description]
-        rows = [list(r) for r in result.fetchall()]
-    return TablePreview(columns=columns, rows=rows)
+    if table_name not in warehouse.tables(schema_name):
+        raise HTTPException(404, "Table not found")
+    frame = warehouse.frame(
+        f"SELECT * FROM {quote(schema_name, table_name)} LIMIT :limit", limit=limit
+    )
+    return TablePreview(
+        columns=[Column(name=name, data_type=str(dtype)) for name, dtype in frame.schema.items()],
+        rows=[list(r) for r in frame.rows()],
+    )

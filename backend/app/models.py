@@ -1,13 +1,16 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
+import pendulum
 from pydantic import ConfigDict
 from sqlmodel import JSON, Column, Field, SQLModel
+from sqlmodel._compat import SQLModelConfig
 
 
 def utcnow() -> datetime:
-    return datetime.now(UTC)
+    # Stored through SQLAlchemy, hence the stdlib annotation; the value is a pendulum DateTime.
+    return pendulum.now("UTC")
 
 
 class PipelineBase(SQLModel):
@@ -35,13 +38,28 @@ class PipelineUpdate(SQLModel):
     params: dict[str, Any] | None = None
 
 
-# Response models: fields with defaults are always present in output, so mark
-# them required in the OpenAPI schema (gives non-optional TS types).
+# Fields with defaults are always present in responses, so the OpenAPI schema marks
+# them required (non-optional TS types). SQLModel types `model_config` as its own
+# TypedDict, only importable from sqlmodel._compat.
 READ_CONFIG = ConfigDict(json_schema_serialization_defaults_required=True)
+SQLMODEL_READ_CONFIG = SQLModelConfig(json_schema_serialization_defaults_required=True)
+
+
+class HasId(Protocol):
+    """Any table model with an autoincrement primary key."""
+
+    id: int | None
+
+
+def require_id(model: HasId) -> int:
+    """The primary key of a saved row (``id`` is ``None`` until the row is committed)."""
+    if model.id is None:
+        raise ValueError(f"{type(model).__name__} has no id yet; commit and refresh it first")
+    return model.id
 
 
 class PipelineRead(PipelineBase):
-    model_config = READ_CONFIG
+    model_config = SQLMODEL_READ_CONFIG
 
     id: int
     created_at: datetime
@@ -73,6 +91,6 @@ class Run(RunBase, table=True):
 
 
 class RunRead(RunBase):
-    model_config = READ_CONFIG
+    model_config = SQLMODEL_READ_CONFIG
 
     id: int

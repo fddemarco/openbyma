@@ -49,7 +49,7 @@ onMounted(loadTables);
         <thead>
           <tr>
             <th v-for="c in preview.columns" :key="c.name">
-              {{ c.name }} <span class="font-normal text-slate-400">{{ c.type }}</span>
+              {{ c.name }} <span class="font-normal text-slate-400">{{ c.data_type }}</span>
             </th>
           </tr>
         </thead>

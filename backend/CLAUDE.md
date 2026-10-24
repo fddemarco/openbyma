@@ -2,41 +2,53 @@
 
 ```
 app/
-  main.py        app factory; routers mounted under /api
-  config.py      Settings (env / ../.env): DATA_DIR, CORS_ORIGINS
-  db.py          SQLite engine + get_session dependency
-  warehouse.py   shared DuckDB connection, used via `with cursor() as cur:`
-  logs.py        configure_logging() (stderr + DATA_DIR/logs/app.log, LOG_LEVEL) and capture_warnings()
-  models.py      SQLModel tables + Create/Update/Read schemas
-  routers/       one module per resource; each exposes `router`
-  etl/
-    registry.py  SOURCES: source key -> dlt source factory
-    sources/     one module per dlt source
-      byma/      BYMA Open Data: endpoints.py (registry incl. Options header), client.py, transforms.py, source.py
-    runner.py    executes a pipeline run with dlt and records the result
-scripts/export_openapi.py   writes ../frontend/openapi.json (used by `make gen-api`)
-scripts/load_byma.py        CLI for the BYMA pipelines (`make byma-candles` / `make byma-snapshots`)
-tests/           pytest; the `client` fixture gives a TestClient on a tmp DATA_DIR
-                 BYMA tests mock HTTP with `responses` + fixtures in tests/fixtures/byma (MIT, keep LICENSE file)
+  main.py          app factory; routers mounted under /api
+  config.py        Settings (env / ../.env): DATA_DIR, CORS_ORIGINS, LOG_LEVEL
+  db.py            SQLite engine, get_session dependency, init_db (adds new nullable/defaulted columns)
+  models.py        SQLModel tables + Create/Update/Read schemas, HasId protocol, require_id
+  logs.py          configure_logging() (stderr + DATA_DIR/logs/app.log), capture_warnings()
+  market/          MarketClock protocol, MarketCalendar (pendulum, injectable clock), BYMA, date helpers
+  warehouse/       Warehouse / SQLEngine protocols, SQLWarehouse (portable SQL via sqlglot),
+                   DuckDBEngine + the one shared DuckDB connection (also dlt's destination)
+  routers/         one module per resource; each exposes `router`
+  etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings)
+    sources/       dlt source factories
+      byma/        BYMA Open Data
+        endpoints.py   Endpoint registry: path, method, Options header, default body
+        settlement.py  Settlement (StrEnum: label <-> code), Ticker
+        models.py      Candle, CandleBatch, HistoryPayload, MarketRow, snapshots, Instrument, SearchMatch
+        client.py      BymaApi protocol, BymaClient (retries, delay, concurrency cap), BymaAPIError
+        source.py      CandleSeriesLoader, SnapshotReader, LoadReport, the two @dlt.source factories
+scripts/
+  export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
+  load_byma.py       typer CLI for the BYMA pipelines (`make byma-candles` / `make byma-snapshots`)
+typings/           local .pyi stubs for untyped dependencies (read by ty and pyrefly)
+tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
+                   BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
+                   tests/fixtures/byma (MIT, keep the LICENSE file); `-m live` hits the real API
 ```
 
+Package interfaces: import from `app.market`, `app.warehouse`, `app.etl`, `app.etl.sources`, `app.etl.sources.byma`, never from their submodules (see the root CLAUDE.md conventions).
+
 ## Conventions
-- Type every route's return value (`-> PipelineRead`). FastAPI derives `response_model` and OpenAPI from it, which feeds the frontend types.
-- Use sync `def` routes. They run in a threadpool, and DuckDB/SQLite calls block.
-- Errors: `raise HTTPException(status, "message")`. The frontend shows `detail`.
-- New router: create `app/routers/<name>.py` with `router = APIRouter(prefix="/<name>", tags=["<name>"])`, then add it to the tuple in `app/main.py`.
-- New SQLite table: add a `table=True` model in `models.py`. `init_db()` creates tables on startup, and there are no migrations. For schema changes to existing tables during development, run `make clean` or add Alembic when the project needs it.
-- DuckDB SQL: always pass values as parameters (`?`). Quote identifiers with `_quote()` from `routers/data.py`.
+- Type every route's return value (`-> PipelineRead`) and return Read models explicitly. FastAPI derives OpenAPI from it, which feeds the frontend types.
+- Use sync `def` routes; they run in a threadpool and DuckDB/SQLite calls block.
+- Errors: `raise HTTPException(status, "message")`; the frontend shows `detail`.
+- New router: `app/routers/<name>.py` with `router = APIRouter(prefix="/<name>", tags=["<name>"])`, then add it to the tuple in `app/main.py`.
+- Reading analytical data: take `warehouse: Warehouse = Depends(get_warehouse)` and call `warehouse.rows(Model, sql, **params)` (or `.frame()` / `.tables()`). Write portable SQL with named `:params` and quote identifiers with `quote(schema, table)`. Do ranking, filtering and aggregation in SQL.
+- Date logic goes through a `MarketClock` (FastAPI dependency `get_market` in the calendar router; a `market` argument in sources) so tests can pin "today".
+- SQLite: add `table=True` models in `models.py`. `init_db()` creates tables and adds new nullable or `server_default` columns to existing files; any other schema change needs `make clean` (or Alembic, once the project needs it).
 - In TestClient, background tasks run before the response returns, so tests can assert on a run's final state right away.
-- Logging: `log = logging.getLogger(__name__)` in each module, never `print` (except CLI output). Anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` and shown in the UI. Use WARNING for things a user should see, INFO for progress, and DEBUG for per-request detail.
-- New columns on existing SQLite tables: `init_db()` adds them automatically when they are nullable or have a `server_default` (`db.add_missing_columns`). Other schema changes need `make clean`.
+- Logging: anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` (deduplicated, capped at 100) and shown in the UI.
 
 ## BYMA source
-- The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py`, with the `Options` value the website sends for it (copy it from carvalab/openbymadata `internal/api/endpoints.go`). An HTTP 400 usually means a wrong `Options` header.
-- Keep TLS verification on. Keep the literal `"Content-Type": "application/json"` key inside POST bodies, because the API expects it.
-- `pytest -m live` (`make test-live`) hits the real API. It is excluded from the default run.
+- The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py` with the `Options` value the website sends for it (see carvalab/openbymadata `internal/api/endpoints.go`). An HTTP 400 usually means a wrong `Options` header.
+- Keep TLS verification on, and keep the literal `"Content-Type": "application/json"` key inside POST bodies (the API expects it).
+- API payloads are validated into the models; rows reach dlt only via `.row()` (nulls dropped so dlt never sees all-null columns).
+- Loaders depend on `BymaApi`, so tests can pass a fake. Transient HTTP errors (5xx/429) skip one series with a warning; 4xx errors fail the run.
 
 ## Commands (from backend/)
-- `uv run pytest -q`, or `uv run pytest tests/test_etl.py -k name`
+- `uv run pytest -q`, or `uv run pytest tests/test_etl.py -k name`; `uv run pytest -m live` for the live API
 - `uv run ruff check --fix . && uv run ruff format .`
+- `uv run ty check && uv run pyrefly check`
 - `uv add <pkg>` / `uv add --dev <pkg>`

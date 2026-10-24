@@ -6,11 +6,21 @@ are retried with exponential backoff). TLS verification stays on.
 
 import threading
 import time
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Protocol
 
 from dlt.sources.helpers.requests import Client
 
-from app.etl.sources.byma.endpoints import API_PREFIX, BASE_URL, MARKET_OPEN, SEARCH, Endpoint
+from app.etl.sources.byma.endpoints import (
+    API_PREFIX,
+    BASE_URL,
+    MARKET_OPEN,
+    PANELS,
+    SEARCH,
+    Endpoint,
+)
+from app.etl.sources.byma.models import MarketRow, SearchMatch
+from app.etl.sources.byma.settlement import Settlement, Ticker
 
 # Browser-like headers, copied from carvalab/openbymadata internal/api/client.go.
 BROWSER_HEADERS = {
@@ -34,10 +44,14 @@ BROWSER_HEADERS = {
 class BymaAPIError(RuntimeError):
     def __init__(self, path: str, status: int, body: str) -> None:
         self.path, self.status, self.body = path, status, body
-        msg = f"BYMA {path} returned HTTP {status}: {body[:500]}"
+        message = f"BYMA {path} returned HTTP {status}: {body[:500]}"
         if status == 400:
-            msg += f"\nHint: check the Options header registered for {path!r} in endpoints.py."
-        super().__init__(msg)
+            message += f"\nHint: check the Options header registered for {path!r} in endpoints.py."
+        super().__init__(message)
+
+    def is_transient(self) -> bool:
+        """Server-side or rate-limit errors; anything else means the request is wrong."""
+        return self.status >= 500 or self.status == 429
 
 
 def unwrap(payload: Any) -> Any:
@@ -47,7 +61,24 @@ def unwrap(payload: Any) -> Any:
     return payload
 
 
+class BymaApi(Protocol):
+    """The BYMA Open Data operations the loaders use."""
+
+    def call(
+        self,
+        endpoint: Endpoint,
+        params: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> Any: ...
+
+    def market_open(self) -> bool: ...
+
+    def tickers_in(self, panels: Sequence[str], settlement: Settlement) -> list[Ticker]: ...
+
+
 class BymaClient:
+    """``BymaApi`` over HTTP, with retries, a politeness delay and capped concurrency."""
+
     def __init__(
         self,
         base_url: str = BASE_URL,
@@ -96,16 +127,31 @@ class BymaClient:
             json_body = {**(endpoint.default_body or {}), **(body or {})}
         with self._slots:
             self._throttle()
-            resp = self.session.request(
+            response = self.session.request(
                 endpoint.method, self.url(endpoint), params=params, json=json_body, headers=headers
             )
-        if not 200 <= resp.status_code < 300:
-            raise BymaAPIError(endpoint.path, resp.status_code, resp.text)
-        return unwrap(resp.json())
+        if not 200 <= response.status_code < 300:
+            raise BymaAPIError(endpoint.path, response.status_code, response.text)
+        return unwrap(response.json())
 
     def market_open(self) -> bool:
         return bool(self.call(MARKET_OPEN))
 
-    def search(self, query: str) -> list[dict[str, Any]]:
+    def search(self, query: str) -> list[SearchMatch]:
         """Interactive instrument lookup (max 10 matches)."""
-        return self.call(SEARCH, body={"value": query}) or []
+        matches = self.call(SEARCH, body={"value": query}) or []
+        return [SearchMatch.model_validate(m) for m in matches]
+
+    def panel(self, name: str) -> list[MarketRow]:
+        """Rows of one panel (``leading-equity``, ``general-equity``, ``cedears``, ``etf``)."""
+        return [MarketRow.model_validate(r) for r in self.call(PANELS[name]) or []]
+
+    def tickers_in(self, panels: Sequence[str], settlement: Settlement) -> list[Ticker]:
+        """The ticker universe listed in ``panels`` for one settlement window."""
+        found = {
+            row.symbol: None
+            for name in panels
+            for row in self.panel(name)
+            if row.settlement == settlement
+        }
+        return [Ticker(symbol=s, settlement=settlement) for s in found]

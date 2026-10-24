@@ -1,8 +1,11 @@
-def test_transform_builds_models(client):
-    pid = client.post(
+from fastapi.testclient import TestClient
+
+
+def test_transform_builds_models(client: TestClient) -> None:
+    pipeline_id = client.post(
         "/api/pipelines", json={"name": "demo", "source": "example", "params": {"rows": 48}}
     ).json()["id"]
-    client.post(f"/api/pipelines/{pid}/run")
+    client.post(f"/api/pipelines/{pipeline_id}/run")
 
     r = client.post("/api/transform/run").json()
     assert r["success"], r

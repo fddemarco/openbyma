@@ -4,13 +4,12 @@ A failure here usually means BYMA changed the undocumented API: check the
 path, the ``Options`` header, and the field names in ``transforms.FIELD_MAP``.
 """
 
-from datetime import UTC, datetime, timedelta
+from typing import Any
 
+import pendulum
 import pytest
 
-from app.etl.sources.byma import endpoints as ep
-from app.etl.sources.byma.client import BymaClient
-from app.etl.sources.byma.transforms import has_trading, normalise_quote
+from app.etl.sources.byma import BymaClient, MarketRow, endpoints
 
 pytestmark = pytest.mark.live
 
@@ -42,50 +41,50 @@ QUOTE_FIELDS = {
 TRADED_FIELDS = {"tradeHour"}
 
 
-def _check_fields(rows: list[dict]) -> None:
+def _check_fields(rows: list[dict[str, Any]]) -> None:
     assert rows
     for row in rows:
         assert row.keys() >= QUOTE_FIELDS, QUOTE_FIELDS - row.keys()
-        if has_trading(normalise_quote(row)):
+        if MarketRow.model_validate(row).has_trading():
             assert row.keys() >= TRADED_FIELDS, (row["symbol"], TRADED_FIELDS - row.keys())
 
 
 @pytest.fixture(scope="module")
-def byma():
+def byma_client() -> BymaClient:
     return BymaClient(delay=0.5)
 
 
 def _range(days: int = 14) -> dict[str, int]:
-    now = datetime.now(UTC)
-    return {"from": int((now - timedelta(days=days)).timestamp()), "to": int(now.timestamp())}
+    now = pendulum.now("UTC")
+    return {"from": int(now.subtract(days=days).timestamp()), "to": int(now.timestamp())}
 
 
 @pytest.mark.parametrize(
-    ("endpoint", "symbol"), [(ep.HISTORY, "GGAL 24HS"), (ep.INDEX_HISTORY, "M")]
+    ("endpoint", "symbol"), [(endpoints.HISTORY, "GGAL 24HS"), (endpoints.INDEX_HISTORY, "M")]
 )
-def test_history(byma, endpoint, symbol):
-    payload = byma.call(endpoint, params={"symbol": symbol, "resolution": "D", **_range()})
+def test_history(byma_client: BymaClient, endpoint: endpoints.Endpoint, symbol: str) -> None:
+    payload = byma_client.call(endpoint, params={"symbol": symbol, "resolution": "D", **_range()})
     assert payload["s"] == "ok", payload
     lengths = {len(payload[k]) for k in "tohlcv"}
     assert len(lengths) == 1 and lengths.pop() > 0
 
 
-def test_quote(byma):
-    _check_fields(byma.call(ep.QUOTE, body={"symbol": "GGAL"}))
+def test_quote(byma_client: BymaClient) -> None:
+    _check_fields(byma_client.call(endpoints.QUOTE, body={"symbol": "GGAL"}))
 
 
-@pytest.mark.parametrize("panel", sorted(ep.PANELS))
-def test_panel(byma, panel):
-    rows = byma.call(ep.PANELS[panel])
+@pytest.mark.parametrize("panel", sorted(endpoints.PANELS))
+def test_panel(byma_client: BymaClient, panel: str) -> None:
+    rows = byma_client.call(endpoints.PANELS[panel])
     assert isinstance(rows, list)
     _check_fields(rows)
 
 
-def test_search(byma):
-    matches = byma.search("GGAL")
-    assert any(m["symbol"] == "GGAL" for m in matches)
-    assert {"symbol", "description", "type", "market"} <= matches[0].keys()
+def test_search(byma_client: BymaClient) -> None:
+    matches = byma_client.search("GGAL")
+    assert any(m.symbol == "GGAL" for m in matches)
+    assert all(m.description and m.instrument_type and m.market for m in matches)
 
 
-def test_market_open(byma):
-    assert isinstance(byma.call(ep.MARKET_OPEN), bool)
+def test_market_open(byma_client: BymaClient) -> None:
+    assert isinstance(byma_client.call(endpoints.MARKET_OPEN), bool)

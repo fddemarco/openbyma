@@ -33,4 +33,7 @@ description: Add a new page/view to the Vue frontend, wired to the typed API cli
 3. Register it in `frontend/src/router.ts`: `{ path: "/<name>", component: <Name>View, meta: { title: "<Title>" } }`. Routes with `meta.title` appear in the nav automatically.
 4. Put reusable pieces in `frontend/src/components/`, and colocate a `*.test.ts` that uses `@testing-library/vue`.
 5. Style with Tailwind and the shared `.card`, `.btn`, `.btn-primary`, `.input` and `.table` classes.
+   - Keep data shaping in the backend (SQL, see `add-endpoint`); the page only formats. Put pure helpers in `src/lib/*.ts` with unit tests (see `lib/calendar.ts`).
+   - Charts and heatmaps: shade magnitude with one hue (the validated `SHADES` ramp in `lib/calendar.ts`), show status as icon + count, never color alone, and give every mark a `title`/`aria-label`.
+   - Keep shareable state (selected month, filters) in the URL query.
 6. Run `make lint test`. Then check it in the browser with `make dev` and http://localhost:5173/<name>.

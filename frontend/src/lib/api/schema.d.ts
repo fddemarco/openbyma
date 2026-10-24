@@ -345,8 +345,8 @@ export interface components {
     Column: {
       /** Name */
       name: string;
-      /** Type */
-      type: string;
+      /** Data Type */
+      data_type: string;
     };
     /** DayDetail */
     DayDetail: {

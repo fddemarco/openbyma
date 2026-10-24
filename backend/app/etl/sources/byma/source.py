@@ -1,41 +1,46 @@
-"""dlt sources for BYMA Open Data: OHLCV candles and market snapshots."""
+"""dlt sources for BYMA Open Data: OHLCV candles and market snapshots.
+
+The ``@dlt.source`` factories only wire things up; the logic lives in
+``CandleSeriesLoader`` (one history series: chunked fetches, filtering and
+warnings) and ``SnapshotReader`` (panels and quotes at one instant).
+"""
 
 import functools
 import logging
 import re
-from collections.abc import Iterator, Sequence
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import dlt
+import pendulum
 from dlt.extract.resource import DltResource
+from pendulum import Date, DateTime
+from pydantic import BaseModel, Field
+from pydantic_extra_types.pendulum_dt import Date as DateField
+from pydantic_extra_types.pendulum_dt import DateTime as DateTimeField
+from pydantic_extra_types.pendulum_dt import Duration as DurationField
 
-from app.etl.sources.byma.client import BymaClient
+from app.etl.sources.byma.client import BymaApi, BymaAPIError, BymaClient
 from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, QUOTE, Endpoint
-from app.etl.sources.byma.transforms import (
-    INTRADAY_RESOLUTIONS,
-    MARKET_TZ,
-    RESOLUTIONS,
-    closed_day_reason,
-    has_trading,
-    history_symbol,
-    history_to_rows,
-    is_daily_series,
-    is_weekend,
-    is_zero_bar,
-    market_today,
-    normalise_panel_row,
-    normalise_quote,
-    parse_settlement,
+from app.etl.sources.byma.models import (
+    CandleBatch,
+    HistoryPayload,
+    MarketRow,
+    PanelSnapshot,
+    QuoteSnapshot,
 )
+from app.etl.sources.byma.settlement import Settlement, Ticker
+from app.market import BYMA, MarketClock, date_chunks, is_weekend
 
 log = logging.getLogger(__name__)
 
-# New columns are fine; a column changing type means the API changed: fail loudly.
 # History older than ~2 years is not served (windows before it answer
 # "no_data" or "error" with a blank errmsg). Verified live 2026-10-24.
 MAX_HISTORY_DAYS = 730
+INTRADAY_RESOLUTIONS = ("1", "5", "60")
+RESOLUTIONS = (*INTRADAY_RESOLUTIONS, "D", "W", "M")
 
+# New columns are fine; a column changing type means the API changed: fail loudly.
 SCHEMA_CONTRACT: Any = {"columns": "evolve", "data_type": "freeze"}
 
 CANDLE_KEY = ("symbol", "settlement", "resolution", "ts_utc")
@@ -58,154 +63,221 @@ SNAPSHOT_COLUMNS: Any = {
 }
 
 
-def market_start(day: str | date) -> datetime:
-    """Midnight Buenos Aires of ``day`` as an aware UTC datetime."""
-    d = date.fromisoformat(day) if isinstance(day, str) else day
-    return datetime(d.year, d.month, d.day, tzinfo=MARKET_TZ).astimezone(UTC)
-
-
-def first_load_start(start_date: str | None, backfill_days: int, max_history_days: int) -> datetime:
-    """Where a series' first load begins, clamped to what the API still serves."""
-    today = datetime.now(MARKET_TZ).date()
-    start = market_start(start_date or today - timedelta(days=backfill_days))
-    oldest = market_start(today - timedelta(days=max_history_days))
+def first_load_start(
+    market: MarketClock, start_date: str | None, backfill_days: int, max_history_days: int
+) -> DateTime:
+    """Where a series' first load begins, clamped to the history BYMA still serves."""
+    today = market.today()
+    start = market.day_start(start_date or today.subtract(days=backfill_days))
+    oldest = market.day_start(today.subtract(days=max_history_days))
     if start < oldest:
         log.warning("start %s is beyond BYMA's history retention; using %s", start, oldest)
         return oldest
     return start
 
 
-def date_chunks(start: datetime, end: datetime, days: int) -> Iterator[tuple[int, int]]:
-    """Split ``[start, end]`` into consecutive ``(from, to)`` Unix-second windows."""
-    step = timedelta(days=days)
-    cursor = start
-    while cursor < end:
-        upper = min(cursor + step, end)
-        yield int(cursor.timestamp()), int(upper.timestamp())
-        cursor = upper
-
-
-def format_days(days: Sequence[date], limit: int = 5) -> str:
+def format_days(days: Sequence[Date], limit: int = 5) -> str:
     """``2026-04-07, 2026-04-08 (+3 more)``"""
     shown = ", ".join(d.isoformat() for d in sorted(days)[:limit])
     return shown + (f" (+{len(days) - limit} more)" if len(days) > limit else "")
 
 
-def _slug(*parts: str) -> str:
-    return re.sub(r"[^0-9a-z]+", "_", "_".join(parts).lower()).strip("_")
+class SeriesSpec(BaseModel):
+    """How to fetch one resolution: first-load start, chunk size, lookback."""
+
+    resolution: str
+    start: DateTimeField
+    chunk_days: int
+    lookback: DurationField
+    market_open: Callable[[], bool]
+
+    def intraday(self) -> bool:
+        return self.resolution in INTRADAY_RESOLUTIONS
 
 
-def discover_symbols(client: BymaClient, panels: Sequence[str], settlement: str) -> list[str]:
-    """Ticker universe from the panel endpoints, filtered by settlement."""
-    _, label = parse_settlement(settlement)
-    found: dict[str, None] = {}
-    for panel in panels:
-        for raw in client.call(PANELS[panel]) or []:
-            row = normalise_panel_row(raw)
-            if row.get("symbol") and row.get("settlement") == label:
-                found[row["symbol"]] = None
-    return list(found)
+class LoadReport(BaseModel):
+    """What happened while loading one series; logs the warnings at the end."""
 
+    label: str
+    loaded: int = 0
+    served_daily: bool = False
+    zero_days: list[DateField] = Field(default_factory=list)
+    weekend_days: list[DateField] = Field(default_factory=list)
 
-def _candle_resource(
-    client: BymaClient,
-    *,
-    table: str,
-    endpoint: Endpoint,
-    symbol: str,
-    settlement: str | None,
-    resolution: str,
-    start: datetime,
-    chunk_days: int,
-    lookback: timedelta,
-    market_open: Any,
-) -> DltResource:
-    """One resource per series, so each keeps its own incremental cursor."""
-    api_symbol = history_symbol(symbol, settlement) if settlement else symbol
-    intraday = resolution in INTRADAY_RESOLUTIONS
-    columns = (
-        CANDLE_COLUMNS
-        if settlement
-        else {k: v for k, v in CANDLE_COLUMNS.items() if k != "settlement"}
-    )
+    def add(self, batch: CandleBatch) -> None:
+        self.zero_days += batch.zero_days()
+        self.weekend_days += batch.weekend_days()
+        self.loaded += len(batch.useful())
 
-    @dlt.resource(
-        name=_slug(table, symbol, settlement or "", resolution),
-        table_name=table,
-        write_disposition="merge",
-        primary_key=CANDLE_KEY if settlement else INDEX_CANDLE_KEY,
-        columns=columns,
-        schema_contract=SCHEMA_CONTRACT,
-        parallelized=True,
-    )
-    def series(
-        ts: dlt.sources.incremental[datetime] = dlt.sources.incremental(
-            "ts_utc", initial_value=start, lag=lookback.total_seconds()
-        ),
-    ) -> Iterator[list[dict[str, Any]]]:
-        now = datetime.now(UTC)
-        loaded_until = ts.get_state().get("last_value")
-        if (
-            intraday
-            and loaded_until is not None
-            and loaded_until.astimezone(MARKET_TZ).date() == now.astimezone(MARKET_TZ).date()
-            and not market_open()
-        ):
-            log.info(
-                "Skipping %s %s: market closed and today already loaded", api_symbol, resolution
+    def log(self, since: DateTime) -> None:
+        if self.served_daily:
+            log.warning(
+                "%s: BYMA served daily bars for an intraday resolution; skipped", self.label
             )
-            return
-        # last_value already has the lookback lag applied (re-fetches late corrections).
-        begin = ts.last_value or start
-        loaded, zero_days, weekend_days, served_daily = 0, [], [], False
-        for frm, to in date_chunks(begin, now, chunk_days):
-            payload = client.call(
-                endpoint,
-                params={"symbol": api_symbol, "resolution": resolution, "from": frm, "to": to},
-            )
-            log.debug("BYMA %s %s %s..%s", api_symbol, resolution, frm, to)
-            rows = history_to_rows(payload, symbol, settlement, resolution)
-            if intraday and rows and is_daily_series(rows):
-                # Observed live (2026-10): the free endpoint answers intraday
-                # resolutions with daily bars. Don't store them mislabelled.
-                served_daily = True
-                continue
-            kept = []
-            for row in rows:
-                if is_zero_bar(row):
-                    zero_days.append(row["trade_date"])
-                    continue
-                if is_weekend(row["trade_date"]):
-                    weekend_days.append(row["trade_date"])
-                if not settlement:
-                    del row["settlement"]
-                kept.append(row)
-            if kept:
-                loaded += len(kept)
-                yield kept
-
-        label = f"{api_symbol} {resolution}"
-        if served_daily:
-            log.warning("%s: BYMA served daily bars for an intraday resolution; skipped", label)
-        if zero_days:
-            weekends = sum(map(is_weekend, zero_days))
+        if self.zero_days:
+            weekends = sum(map(is_weekend, self.zero_days))
             log.warning(
                 "%s: dropped %d all-zero bar(s) (no prices, no volume) on %s%s",
-                label,
-                len(zero_days),
-                format_days(zero_days),
+                self.label,
+                len(self.zero_days),
+                format_days(self.zero_days),
                 f"; {weekends} on weekends" if weekends else "",
             )
-        if weekend_days:
+        if self.weekend_days:
             log.warning(
                 "%s: %d bar(s) with data dated on a weekend (kept, unexpected): %s",
-                label,
-                len(weekend_days),
-                format_days(weekend_days),
+                self.label,
+                len(self.weekend_days),
+                format_days(self.weekend_days),
             )
-        log.info("%s: %d bar(s) from %s", label, loaded, begin.date())
+        log.info("%s: %d bar(s) from %s", self.label, self.loaded, since.date())
 
-    return series
+
+class CandleSeriesLoader:
+    """Loads one (ticker, resolution) series from a history endpoint."""
+
+    def __init__(
+        self,
+        client: BymaApi,
+        endpoint: Endpoint,
+        ticker: Ticker,
+        spec: SeriesSpec,
+        market: MarketClock = BYMA,
+    ) -> None:
+        self.client, self.endpoint, self.ticker, self.spec = client, endpoint, ticker, spec
+        self.market = market
+
+    def is_index(self) -> bool:
+        return self.ticker.settlement is None
+
+    def label(self) -> str:
+        return f"{self.ticker.history_symbol()} {self.spec.resolution}"
+
+    def resource_name(self) -> str:
+        table = "index_candles" if self.is_index() else "candles"
+        parts = (table, self.ticker.symbol, self.ticker.settlement or "", self.spec.resolution)
+        return re.sub(r"[^0-9a-z]+", "_", "_".join(parts).lower()).strip("_")
+
+    def is_done_for_today(self, loaded_until: DateTime | None) -> bool:
+        """Intraday series already loaded today while the market is closed: nothing to do."""
+        return (
+            self.spec.intraday()
+            and loaded_until is not None
+            and self.market.trade_date(loaded_until) == self.market.today()
+            and not self.spec.market_open()
+        )
+
+    def fetch(self, since: DateTime) -> Iterator[list[dict[str, Any]]]:
+        """Yield row batches from ``since`` until now, chunked; log a report at the end."""
+        report = LoadReport(label=self.label())
+        for window_start, window_end in date_chunks(since, self.market.now(), self.spec.chunk_days):
+            params = {
+                "symbol": self.ticker.history_symbol(),
+                "resolution": self.spec.resolution,
+                "from": window_start,
+                "to": window_end,
+            }
+            log.debug("BYMA %s %s..%s", self.label(), window_start, window_end)
+            try:
+                raw = self.client.call(self.endpoint, params=params)
+            except BymaAPIError as error:
+                if not error.is_transient():
+                    raise
+                # The series keeps its own cursor, so the next run resumes where this stopped.
+                log.warning(
+                    "%s: BYMA answered HTTP %s after retries; series skipped until the next run",
+                    self.label(),
+                    error.status,
+                )
+                break
+            payload = HistoryPayload.model_validate(raw)
+            batch = payload.to_candles(self.ticker, self.spec.resolution, self.market)
+            if self.spec.intraday() and batch.is_daily(self.market):
+                # Observed live (2026-10): the free endpoint answers intraday
+                # resolutions with daily bars. Don't store them mislabelled.
+                report.served_daily = True
+                continue
+            report.add(batch)
+            if batch.useful():
+                yield [c.row() for c in batch.useful()]
+        report.log(since)
+
+    def resource(self) -> DltResource:
+        """A merge resource with its own incremental cursor and lookback lag."""
+        columns = (
+            {k: v for k, v in CANDLE_COLUMNS.items() if k != "settlement"}
+            if self.is_index()
+            else CANDLE_COLUMNS
+        )
+
+        @dlt.resource(
+            name=self.resource_name(),
+            table_name="index_candles" if self.is_index() else "candles",
+            write_disposition="merge",
+            primary_key=INDEX_CANDLE_KEY if self.is_index() else CANDLE_KEY,
+            columns=columns,
+            schema_contract=SCHEMA_CONTRACT,
+            parallelized=True,
+        )
+        def series(
+            cursor: dlt.sources.incremental[DateTime] = dlt.sources.incremental(
+                "ts_utc", initial_value=self.spec.start, lag=self.spec.lookback.total_seconds()
+            ),
+        ) -> Iterator[list[dict[str, Any]]]:
+            stored = cursor.get_state().get("last_value")
+            loaded_until = pendulum.instance(stored) if stored is not None else None
+            if self.is_done_for_today(loaded_until):
+                log.info("Skipping %s: market closed and today already loaded", self.label())
+                return
+            # last_value already has the lookback lag applied (re-fetches late corrections).
+            since = pendulum.instance(cursor.last_value) if cursor.last_value else self.spec.start
+            yield from self.fetch(since)
+
+        return series
+
+
+class SnapshotReader:
+    """Panels and quotes at one instant; drops untraded rows and explains all-zero answers."""
+
+    def __init__(
+        self, client: BymaApi, skip_untraded: bool = True, market: MarketClock = BYMA
+    ) -> None:
+        self.client, self.skip_untraded, self.market = client, skip_untraded, market
+        self.snapshot_at = market.now().in_tz("UTC")
+        self.panel = functools.cache(self._panel)  # one request per panel per run
+
+    def _panel(self, name: str) -> list[PanelSnapshot]:
+        return [
+            PanelSnapshot.model_validate({**r, "panel": name, "snapshot_at": self.snapshot_at})
+            for r in self.client.call(PANELS[name]) or []
+        ]
+
+    def quote(self, symbol: str, settlement: Settlement) -> list[QuoteSnapshot]:
+        body = {"symbol": symbol, "settlementType": settlement.code()}
+        return [
+            QuoteSnapshot.model_validate({**r, "snapshot_at": self.snapshot_at})
+            for r in self.client.call(QUOTE, body=body) or []
+        ]
+
+    def keep(self, rows: Sequence[MarketRow], what: str) -> list[dict[str, Any]]:
+        """Rows to append; warns on empty answers and on all-zero (market closed) ones."""
+        if not rows:
+            log.warning("BYMA returned no rows for %s", what)
+            return []
+        traded = [r for r in rows if r.has_trading()]
+        if not traded:
+            log.warning(
+                "%s: all %d row(s) are zero (%s); %s",
+                what,
+                len(rows),
+                self.market.closed_reason(),
+                "nothing appended" if self.skip_untraded else "kept (skip_untraded is off)",
+            )
+        elif len(traded) < len(rows):
+            log.debug("%s: %d untraded row(s)", what, len(rows) - len(traded))
+        kept = traded if self.skip_untraded else list(rows)
+        log.info("%s: %d row(s)", what, len(kept))
+        return [r.row() for r in kept]
 
 
 @dlt.source(name="byma_candles")
@@ -224,7 +296,9 @@ def byma_candles_source(
     delay: float = 0.2,
     timeout: float = 20,
     workers: int = 4,
+    retry_attempts: int = 5,
     max_history_days: int = MAX_HISTORY_DAYS,
+    market: MarketClock = BYMA,
 ) -> list[DltResource]:
     """OHLCV candles per (symbol, settlement, resolution) into ``candles``.
 
@@ -233,48 +307,40 @@ def byma_candles_source(
 
     ``symbols`` empty means every ticker listed in ``panels`` for ``settlement``.
     ``include_indices`` (e.g. ``["M"]`` for S&P Merval) loads ``index_candles``.
+    ``market`` is the clock (tests pass one with a fixed "today").
     """
     for r in resolutions:
         if r not in RESOLUTIONS:
             raise ValueError(f"Unknown resolution {r!r}. Use one of {RESOLUTIONS}.")
-    _, label = parse_settlement(settlement)
-    client = BymaClient(timeout=timeout, delay=delay, max_concurrency=workers)
-    tickers = [s.strip().upper() for s in symbols if s.strip()] or discover_symbols(
-        client, panels, label
+    window = Settlement.parse(settlement)
+    client = BymaClient(
+        timeout=timeout, delay=delay, max_concurrency=workers, max_attempts=retry_attempts
     )
-    start = first_load_start(start_date, backfill_days, max_history_days)
+    tickers = [Ticker.of(s, window) for s in symbols if s.strip()] or client.tickers_in(
+        panels, window
+    )
+    start = first_load_start(market, start_date, backfill_days, max_history_days)
     market_open = functools.cache(client.market_open)
 
-    def spec(resolution: str) -> dict[str, Any]:
+    def spec(resolution: str) -> SeriesSpec:
         intraday = resolution in INTRADAY_RESOLUTIONS
-        return {
-            "resolution": resolution,
-            "start": start,
-            "chunk_days": chunk_days_intraday if intraday else chunk_days_daily,
-            "lookback": timedelta(days=lookback_days_intraday if intraday else lookback_days_daily),
-            "market_open": market_open,
-        }
+        return SeriesSpec(
+            resolution=resolution,
+            start=start,
+            chunk_days=chunk_days_intraday if intraday else chunk_days_daily,
+            lookback=pendulum.duration(
+                days=lookback_days_intraday if intraday else lookback_days_daily
+            ),
+            market_open=market_open,
+        )
 
-    resources = [
-        _candle_resource(
-            client, table="candles", endpoint=HISTORY, symbol=s, settlement=label, **spec(r)
-        )
-        for s in dict.fromkeys(tickers)
+    series = [(HISTORY, t) for t in dict.fromkeys(tickers)]
+    series += [(INDEX_HISTORY, Ticker.of(i)) for i in dict.fromkeys(include_indices)]
+    return [
+        CandleSeriesLoader(client, endpoint, ticker, spec(r), market).resource()
+        for endpoint, ticker in series
         for r in resolutions
     ]
-    resources += [
-        _candle_resource(
-            client,
-            table="index_candles",
-            endpoint=INDEX_HISTORY,
-            symbol=i,
-            settlement=None,
-            **spec(r),
-        )
-        for i in dict.fromkeys(include_indices)
-        for r in resolutions
-    ]
-    return resources
 
 
 @dlt.source(name="byma_snapshots")
@@ -285,6 +351,7 @@ def byma_snapshots_source(
     delay: float = 0.2,
     timeout: float = 20,
     skip_untraded: bool = True,
+    market: MarketClock = BYMA,
 ) -> list[DltResource]:
     """Point-in-time quotes (per configured symbol) and full panel snapshots.
 
@@ -296,47 +363,16 @@ def byma_snapshots_source(
     unknown = set(panels) - set(PANELS)
     if unknown:
         raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(PANELS)}")
-    code, _ = parse_settlement(settlement)
-    client = BymaClient(timeout=timeout, delay=delay)
+    window = Settlement.parse(settlement)
+    reader = SnapshotReader(BymaClient(timeout=timeout, delay=delay), skip_untraded, market)
     tickers = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
-
-    snapshot_at = datetime.now(UTC)
-
-    @functools.cache
-    def fetch_panel(panel: str) -> list[dict[str, Any]]:
-        # Shared by `panels` and `instruments`: one request per panel per run.
-        return [
-            {**normalise_panel_row(r), "panel": panel, "snapshot_at": snapshot_at}
-            for r in client.call(PANELS[panel]) or []
-        ]
-
-    def keep(rows: list[dict[str, Any]], what: str) -> list[dict[str, Any]]:
-        """Drop untraded rows; warn when a whole answer is zeros (market closed)."""
-        if not rows:
-            log.warning("BYMA returned no rows for %s", what)
-            return []
-        traded = [r for r in rows if has_trading(r)]
-        if not traded:
-            log.warning(
-                "%s: all %d row(s) are zero (%s); %s",
-                what,
-                len(rows),
-                closed_day_reason(market_today()),
-                "nothing appended" if skip_untraded else "kept (skip_untraded is off)",
-            )
-        elif len(traded) < len(rows):
-            log.debug("%s: %d untraded row(s)", what, len(rows) - len(traded))
-        log.info("%s: %d row(s)", what, len(traded) if skip_untraded else len(rows))
-        return traded if skip_untraded else rows
 
     @dlt.resource(
         write_disposition="append", columns=SNAPSHOT_COLUMNS, schema_contract=SCHEMA_CONTRACT
     )
     def quotes() -> Iterator[list[dict[str, Any]]]:
         for symbol in tickers:
-            rows = client.call(QUOTE, body={"symbol": symbol, "settlementType": code}) or []
-            rows = [{**normalise_quote(r), "snapshot_at": snapshot_at} for r in rows]
-            yield keep(rows, f"quote {symbol} {settlement}")
+            yield reader.keep(reader.quote(symbol, window), f"quote {symbol} {window}")
 
     @dlt.resource(
         name="panels",
@@ -345,8 +381,8 @@ def byma_snapshots_source(
         schema_contract=SCHEMA_CONTRACT,
     )
     def panel_rows() -> Iterator[list[dict[str, Any]]]:
-        for panel in panels:
-            yield keep(fetch_panel(panel), f"panel {panel}")
+        for name in panels:
+            yield reader.keep(reader.panel(name), f"panel {name}")
 
     @dlt.resource(
         write_disposition="merge",
@@ -354,19 +390,7 @@ def byma_snapshots_source(
         schema_contract=SCHEMA_CONTRACT,
     )
     def instruments() -> Iterator[list[dict[str, Any]]]:
-        for panel in panels:
-            yield [
-                {
-                    "symbol": r["symbol"],
-                    "settlement": r.get("settlement"),
-                    "panel": r["panel"],
-                    "security_type": r.get("security_type"),
-                    "security_sub_type": r.get("security_sub_type"),
-                    "currency": r.get("currency"),
-                    "market": r.get("market"),
-                    "last_seen_at": r["snapshot_at"],
-                }
-                for r in fetch_panel(panel)
-            ]
+        for name in panels:
+            yield [s.instrument().row() for s in reader.panel(name)]
 
     return [quotes, panel_rows, instruments]

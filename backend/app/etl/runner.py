@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.db import get_engine
 from app.etl.registry import get_source
 from app.logs import capture_warnings
-from app.models import Pipeline, Run, RunStatus, utcnow
+from app.models import Pipeline, Run, RunStatus, require_id, utcnow
 from app.warehouse import get_connection
 
 log = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ _run_lock = threading.Lock()
 
 
 def create_run(session: Session, pipeline: Pipeline) -> Run:
-    run = Run(pipeline_id=pipeline.id)
+    run = Run(pipeline_id=require_id(pipeline))
     session.add(run)
     session.commit()
     session.refresh(run)
@@ -44,6 +44,13 @@ def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
             log.warning("Run %s not found", run_id)
             return
         pipeline = session.get(Pipeline, run.pipeline_id)
+        if pipeline is None:  # deleted between queueing and running
+            log.warning("Run %s: pipeline %s no longer exists", run.id, run.pipeline_id)
+            run.status = RunStatus.failed
+            run.error = f"Pipeline {run.pipeline_id} no longer exists"
+            run.finished_at = utcnow()
+            session.commit()
+            return
         run.status = RunStatus.running
         session.commit()
         log.info(
@@ -66,8 +73,13 @@ def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
                     dataset_name=pipeline.dataset,
                     pipelines_dir=str(get_settings().data_dir / "dlt"),
                 )
-                dlt_pipeline.run(source, refresh=refresh)
-                counts = dlt_pipeline.last_trace.last_normalize_info.row_counts
+                if refresh is None:
+                    dlt_pipeline.run(source)
+                else:
+                    dlt_pipeline.run(source, refresh=refresh)
+                trace = dlt_pipeline.last_trace
+                normalize = trace.last_normalize_info if trace is not None else None
+                counts = normalize.row_counts if normalize is not None else {}
                 tables = {t: n for t, n in counts.items() if not t.startswith("_dlt")}
                 run.rows_loaded = sum(tables.values())
                 run.status = RunStatus.success

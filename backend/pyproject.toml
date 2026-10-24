@@ -11,6 +11,11 @@ dependencies = [
     "duckdb>=1.1",
     "dlt[duckdb]>=1.28",
     "dbt-duckdb>=1.9",
+    "pendulum>=3.0",
+    "pydantic-extra-types[pendulum]>=2.10",
+    "polars>=1.0",
+    "pyarrow>=17",
+    "typer>=0.12",
 ]
 
 [dependency-groups]
@@ -19,6 +24,9 @@ dev = [
     "httpx2>=2.0",
     "ruff>=0.6",
     "responses>=0.26.3",
+    "ty>=0.0.91",
+    "pyrefly>=1.4.0",
+    "pre-commit>=4.7.0",
 ]
 
 [tool.uv]
@@ -35,5 +43,25 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
-ignore = ["B008"]  # FastAPI Depends() in defaults
+# ANN: every function argument and return value is annotated.
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN"]
+ignore = [
+    "B008",  # FastAPI Depends() in defaults
+    "ANN401",  # Any is allowed for JSON payloads and dlt items, which are dynamic
+]
+
+[tool.ty.environment]
+python-version = "3.12"
+extra-paths = ["typings"]
+
+[tool.ty.src]
+include = ["app", "scripts", "tests"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.pyrefly]
+preset = "strict"
+project-includes = ["app", "scripts", "tests"]
+python-version = "3.12"
+search-path = [".", "typings"]

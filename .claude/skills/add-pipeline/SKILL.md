@@ -5,38 +5,53 @@ description: Add a new dlt data source (API, file, database) that pipelines can 
 
 # Add a dlt source
 
-A source is a Python factory registered in `backend/app/etl/registry.py`. A pipeline row in SQLite points at it by key and passes its `params` JSON as keyword arguments.
+A source is a factory exported by `app.etl.sources` and registered in `SOURCES` (`backend/app/etl/registry.py`). A pipeline row in SQLite points at it by key and passes its `params` JSON as keyword arguments. Follow the root `CLAUDE.md` engineering conventions; `app/etl/sources/byma/` is the reference implementation.
+
+## Layout
+
+Small sources can be one module (`example.py`). Anything with an API client gets a package:
+
+```
+app/etl/sources/<name>/
+  __init__.py   public interface (__all__): the source factory and anything tests or other packages use
+  models.py     pydantic models for payloads and rows (aliases for API names, validators for coercion)
+  client.py     <Name>Api Protocol + the HTTP client (dlt.sources.helpers.requests: retries, backoff)
+  source.py     loader classes (fetch, filter, warn) + the @dlt.source factory that wires them
+```
 
 ## Steps
 
-1. **Create** `backend/app/etl/sources/<name>.py`, using `example.py` as the reference:
+1. **Models first.** Validate every payload into a pydantic model. Rows go to dlt as `model.model_dump(exclude_none=True)` (dlt can't type columns that only ever receive nulls). Use pendulum types (`pydantic_extra_types.pendulum_dt`) for dates and times.
+2. **Client behind a Protocol.** Loaders take the Protocol, not the concrete client, so tests can pass fakes. Keep TLS verification on and never hardcode secrets (read them from `params` or the environment, and document them).
+3. **Loader logic in classes, wiring in the factory.**
    ```python
-   import dlt
-   from dlt.sources.helpers import requests  # retrying requests wrapper
-
    @dlt.source(name="<name>")
-   def <name>_source(base_url: str, api_key: str | None = None, ...):
-       @dlt.resource(primary_key="id", write_disposition="merge")
-       def items():
-           yield from requests.get(f"{base_url}/items").json()
-       return items
+   def <name>_source(symbols: Sequence[str] = (), market: MarketClock = BYMA) -> list[DltResource]:
+       client = <Name>Client()
+       return [ItemLoader(client, market).resource()]
    ```
-   - Every factory argument is configurable from the UI through `params`. Give arguments safe defaults when possible.
-   - Choose `write_disposition` deliberately: `append` for event logs, `merge` (needs a `primary_key`) for entities, `replace` for small snapshots.
-   - For incremental loads, use `dlt.sources.incremental("updated_at")` as a resource argument.
-   - For REST APIs, prefer `dlt.sources.rest_api.rest_api_source({...})` over hand-written pagination.
-   - Never hardcode secrets. Read them from params or env (`os.environ`), and document which ones are needed.
-2. **Register** the factory in `SOURCES` in `backend/app/etl/registry.py`.
-3. **Test**: add `backend/tests/test_<name>_source.py`. Don't make network calls in tests. Either make the source accept injectable data, or monkeypatch the HTTP call, then run the full flow through the API:
-   ```python
-   pid = client.post("/api/pipelines", json={"name": "t", "source": "<name>", "params": {...}}).json()["id"]
-   run = client.post(f"/api/pipelines/{pid}/run").json()
-   assert client.get(f"/api/runs/{run['id']}").json()["status"] == "success"
-   ```
-4. Run `make lint test`. The UI's source dropdown picks up the new key automatically, so no frontend change is needed.
-5. If you added a dependency, use `cd backend && uv add <pkg>`. Some sources need a dlt extra, e.g. `uv add "dlt[filesystem]"`.
+   - Every factory argument is configurable from the UI through `params`; give safe defaults. Dependencies such as clocks or clients are arguments too, so tests inject them.
+   - Choose `write_disposition` deliberately: `append` for snapshots and event logs, `merge` (needs a `primary_key`) for entities, `replace` for small reference tables.
+   - Incremental loads: `dlt.sources.incremental("<cursor>", initial_value=..., lag=...)` as a resource argument. When each entity needs its own cursor, create one resource per entity (all with the same `table_name`).
+   - Set `columns` hints for types that matter, plus `schema_contract={"columns": "evolve", "data_type": "freeze"}` so an upstream type change fails loudly.
+   - Log a WARNING for anything a user should know about (it is shown on the Runs page): empty or all-zero answers, skipped data, transient errors. Fail the run on errors that mean the request itself is wrong.
+4. **Export and register.** Add the factory to the package `__init__.__all__`, to `app/etl/sources/__init__.py`, and to `SOURCES`.
+5. **Test** in `backend/tests/test_<name>_*.py`, offline:
+   - Mock HTTP with `responses` (see `FakeByma` in `tests/byma_fixtures.py`) and record real responses as JSON fixtures.
+   - Pin time with an injected clock (`MarketCalendar(clock=lambda: pendulum.datetime(...))`); don't monkeypatch.
+   - Cover idempotent re-runs (no duplicates), incremental behaviour, empty, zero and malformed answers, and warnings (`caplog`).
+   - Add one end-to-end test through the API:
+     ```python
+     pipeline_id = client.post("/api/pipelines", json={"name": "t", "source": "<name>", "params": {...}}).json()["id"]
+     run = client.post(f"/api/pipelines/{pipeline_id}/run").json()
+     assert client.get(f"/api/runs/{run['id']}").json()["status"] == "success"
+     ```
+   - For an external API, add `@pytest.mark.live` smoke tests (one call per endpoint), run with `make test-live`.
+6. Run `make lint test`. The UI's source dropdown picks up the new key automatically.
+7. Dependencies: `cd backend && uv add <pkg>` (some sources need a dlt extra, e.g. `uv add "dlt[filesystem]"`). If a dependency is untyped, add a stub under `backend/typings/`.
 
 ## Gotchas
 - dlt normalizes names to snake_case, and nested lists become child tables (`<table>__<field>`).
 - Load into the pipeline's `dataset` (a DuckDB schema). Don't set `dataset_name` inside the source.
 - The runner passes the shared DuckDB connection to dlt. Don't create your own destination or connection.
+- dlt's `incremental.last_value` already includes the `lag`; the raw cursor is in `get_state()["last_value"]`.

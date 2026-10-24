@@ -2,6 +2,7 @@
 
 import threading
 
+from dbt.artifacts.schemas.run import RunExecutionResult
 from dbt.cli.main import dbtRunner
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -32,13 +33,18 @@ def run_transform(select: str | None = None) -> TransformResult:
             "--profiles-dir",
             str(TRANSFORM_DIR),
             "--vars",
-            f"{{duckdb_path: '{get_settings().duckdb_path}'}}",
+            f"{{duckdb_path: '{get_settings().duckdb_path()}'}}",
         ]
         if select:
             args += ["--select", select]
-        res = dbtRunner().invoke(args)
-        results = [{"node": r.node.unique_id, "status": str(r.status)} for r in (res.result or [])]
-        error = str(res.exception) if res.exception else None
-        return TransformResult(success=res.success, results=results, error=error)
+        result = dbtRunner().invoke(args)
+        # The result type depends on the dbt command; `build` returns a RunExecutionResult.
+        results = (
+            [{"node": r.node.unique_id, "status": str(r.status)} for r in result.result.results]
+            if isinstance(result.result, RunExecutionResult)
+            else []
+        )
+        error = str(result.exception) if result.exception else None
+        return TransformResult(success=result.success, results=results, error=error)
     finally:
         _running.release()

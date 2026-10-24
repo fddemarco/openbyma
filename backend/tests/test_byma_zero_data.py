@@ -1,40 +1,45 @@
 """All-zero data from BYMA (weekends, holidays, untraded instruments): filters + warnings."""
 
 import logging
-from datetime import UTC, date, datetime
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
 
 import dlt
 import duckdb
+import pendulum
 import pytest
 import responses
+from dlt.extract.source import DltSource
 
-from app.etl.sources.byma import byma_candles_source, byma_snapshots_source
-from app.etl.sources.byma import endpoints as ep
-from app.etl.sources.byma import source as byma_source
-from app.etl.sources.byma.source import format_days
-from app.etl.sources.byma.transforms import (
-    closed_day_reason,
-    has_trading,
-    is_weekend,
-    is_zero_bar,
+from app.etl.sources.byma import (
+    Candle,
+    MarketRow,
+    Settlement,
+    byma_candles_source,
+    byma_snapshots_source,
+    endpoints,
+    format_days,
 )
+from app.market import MarketCalendar, is_weekend
 from tests.byma_fixtures import PREFIX, FakeByma, fixture_name, load
 
-SATURDAY = date(2026, 10, 24)
-MONDAY = date(2026, 10, 12)
+# Markets with a pinned clock (15:00 UTC = noon in Buenos Aires).
+SATURDAY = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 24, 15))
+MONDAY = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 12, 15))
 # DAILY fixture bars: Wed 09-16, Thu 09-17, Fri 09-18, Mon 09-21, Tue 09-22 (03:00 UTC).
-SAT_0919 = int(datetime(2026, 9, 19, 3, tzinfo=UTC).timestamp())
-SUN_0920 = int(datetime(2026, 9, 20, 3, tzinfo=UTC).timestamp())
+SAT_0919 = int(pendulum.datetime(2026, 9, 19, 3).timestamp())
+SUN_0920 = int(pendulum.datetime(2026, 9, 20, 3).timestamp())
 
 
 @pytest.fixture
-def rsps():
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as r:
-        yield r
+def api_mock() -> Iterator[responses.RequestsMock]:
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        yield mock
 
 
 @pytest.fixture
-def warnings(caplog):
+def warnings(caplog: pytest.LogCaptureFixture) -> Callable[[], list[str]]:
     caplog.set_level(logging.INFO, logger="app")
 
     def get() -> list[str]:
@@ -44,13 +49,13 @@ def warnings(caplog):
 
 
 @pytest.fixture
-def run(tmp_path):
-    db = tmp_path / "w.duckdb"
+def run(tmp_path: Path) -> Callable[[DltSource], None]:
+    database_path = tmp_path / "w.duckdb"
 
-    def run_source(source):
+    def run_source(source: DltSource) -> None:
         dlt.pipeline(
             pipeline_name="zero",
-            destination=dlt.destinations.duckdb(str(db)),
+            destination=dlt.destinations.duckdb(str(database_path)),
             dataset_name="byma",
             pipelines_dir=str(tmp_path / "dlt"),
         ).run(source)
@@ -58,27 +63,36 @@ def run(tmp_path):
     return run_source
 
 
-def query(tmp_path, sql: str):
-    with duckdb.connect(str(tmp_path / "w.duckdb"), read_only=True) as con:
-        return con.execute(sql).fetchall()
+def query(tmp_path: Path, sql: str) -> list[tuple[Any, ...]]:
+    with duckdb.connect(str(tmp_path / "w.duckdb"), read_only=True) as connection:
+        return connection.execute(sql).fetchall()
 
 
-def tables(tmp_path) -> set[str]:
+def tables(tmp_path: Path) -> set[str]:
     return {t for (t,) in query(tmp_path, "select table_name from duckdb_tables()")}
 
 
-def candles(**kw):
-    return byma_candles_source(start_date="2026-09-01", delay=0, **kw)
+def candles(**options: Any) -> DltSource:
+    return byma_candles_source(start_date="2026-09-01", delay=0, **options)
 
 
-def set_bar(fake: FakeByma, i: int, o=0, h=0, low=0, c=0, v=0, t=None):
-    for key, value in zip("ohlcv", (o, h, low, c, v), strict=True):
-        fake.daily[key][i] = value
-    if t is not None:
-        fake.daily["t"][i] = t
+def set_bar(
+    fake: FakeByma,
+    index: int,
+    opening: float = 0,
+    high: float = 0,
+    low: float = 0,
+    close: float = 0,
+    volume: float = 0,
+    timestamp: int | None = None,
+) -> None:
+    for key, value in zip("ohlcv", (opening, high, low, close, volume), strict=True):
+        fake.daily[key][index] = value
+    if timestamp is not None:
+        fake.daily["t"][index] = timestamp
 
 
-def zeroed(panel: str, keep: int = 0) -> list[dict]:
+def zeroed(panel: str, keep: int = 0) -> list[dict[str, Any]]:
     """Panel fixture rows with every row after the first ``keep`` zeroed, like a weekend."""
     fixture = load(panel)
     rows = fixture["data"] if isinstance(fixture, dict) else fixture
@@ -90,58 +104,71 @@ def zeroed(panel: str, keep: int = 0) -> list[dict]:
     return rows
 
 
-# --- pure helpers -----------------------------------------------------------
+def bar(
+    opening: float = 0, high: float = 0, low: float = 0, close: float = 0, volume: int = 0
+) -> Candle:
+    timestamp = pendulum.datetime(2026, 9, 16, 3)
+    return Candle(
+        symbol="X",
+        settlement=Settlement.T24,
+        resolution="D",
+        ts_utc=timestamp,
+        trade_date=timestamp.date(),
+        open=opening,
+        high=high,
+        low=low,
+        close=close,
+        volume=volume,
+    )
 
 
-def test_is_zero_bar():
-    assert is_zero_bar({"open": 0, "high": 0, "low": 0, "close": 0, "volume": 0})
-    assert is_zero_bar({"open": 0.0, "high": 0.0, "low": 0.0, "close": 0.0, "volume": 0})
-    # no-trade bar: close carried forward -> keep
-    assert not is_zero_bar({"open": 0, "high": 0, "low": 0, "close": 6685, "volume": 0})
-    # traded bar with a zero open (seen in the wild) -> keep
-    assert not is_zero_bar({"open": 0, "high": 10, "low": 9, "close": 9.5, "volume": 3})
-    # volume without prices -> keep, someone traded
-    assert not is_zero_bar({"open": 0, "high": 0, "low": 0, "close": 0, "volume": 5})
-    # missing fields count as zero
-    assert is_zero_bar({})
+def test_candle_is_zero() -> None:
+    assert bar().is_zero()
+    assert not bar(close=6685).is_zero()  # no-trade bar: close carried forward -> keep
+    assert not bar(high=10, low=9, close=9.5, volume=3).is_zero()  # traded with a zero open -> keep
+    assert not bar(volume=5).is_zero()  # volume without prices -> keep, someone traded
 
 
-def test_is_weekend_and_reason():
-    assert [is_weekend(date(2026, 10, d)) for d in range(19, 26)] == [
-        False, False, False, False, False, True, True,
-    ]  # fmt: skip
-    assert closed_day_reason(SATURDAY) == "Saturday 2026-10-24: weekend, the market is closed"
-    assert "Sunday" in closed_day_reason(date(2026, 10, 25))
-    assert closed_day_reason(MONDAY) == (
+def test_weekends_and_closed_reason() -> None:
+    week = [pendulum.date(2026, 10, d) for d in range(19, 26)]
+    assert [is_weekend(d) for d in week] == [False] * 5 + [True] * 2
+    assert SATURDAY.closed_reason() == "Saturday 2026-10-24: weekend, the market is closed"
+    assert "Sunday" in SATURDAY.closed_reason(pendulum.date(2026, 10, 25))
+    assert MONDAY.closed_reason() == (
         "Monday 2026-10-12: holiday, or the session has not started yet"
     )
 
 
-def test_has_trading():
-    assert not has_trading({"last_price": 0, "volume": 0})
-    assert not has_trading({"last_price": None, "volume": None})
-    assert not has_trading({})
-    assert has_trading({"last_price": 10.5, "volume": 0})  # quoted price, no volume today
-    assert has_trading({"last_price": 0, "volume": 7})
+def test_market_row_has_trading() -> None:
+    def row(**fields: object) -> MarketRow:
+        return MarketRow.model_validate({"symbol": "X", **fields})
+
+    assert not row(settlementPrice=0, volume=0).has_trading()
+    assert not row(settlementPrice=None, volume=None).has_trading()
+    assert not row().has_trading()
+    assert row(settlementPrice=10.5, volume=0).has_trading()  # quoted price, no volume today
+    assert row(settlementPrice=0, volume=7).has_trading()
 
 
-def test_format_days():
-    days = [date(2026, 9, d) for d in (22, 16, 17)]
+def test_format_days() -> None:
+    days = [pendulum.date(2026, 9, d) for d in (22, 16, 17)]
     assert format_days(days) == "2026-09-16, 2026-09-17, 2026-09-22"
-    many = [date(2026, 9, d) for d in range(1, 9)]
+    many = [pendulum.date(2026, 9, d) for d in range(1, 9)]
     assert format_days(many) == (
         "2026-09-01, 2026-09-02, 2026-09-03, 2026-09-04, 2026-09-05 (+3 more)"
     )
     assert format_days([]) == ""
 
 
-# --- candles ----------------------------------------------------------------
-
-
-def test_zero_bar_dropped_and_warned_no_trade_bar_kept(rsps, run, tmp_path, warnings):
-    fake = FakeByma(rsps)
+def test_zero_bar_dropped_and_warned_no_trade_bar_kept(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)
     set_bar(fake, 1)  # 09-17: all zero -> dropped
-    set_bar(fake, 2, c=6685)  # 09-18: no trade, close carried forward -> kept
+    set_bar(fake, 2, close=6685)  # 09-18: no trade, close carried forward -> kept
     run(candles(symbols=["GGAL"]))
 
     dates = [d.isoformat() for (d,) in query(tmp_path, "select trade_date from byma.candles")]
@@ -151,22 +178,34 @@ def test_zero_bar_dropped_and_warned_no_trade_bar_kept(rsps, run, tmp_path, warn
     ]
 
 
-def test_every_bar_zero_loads_nothing(rsps, run, tmp_path, warnings):
-    fake = FakeByma(rsps)
+def test_every_bar_zero_loads_nothing(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)
     for i in range(5):
         set_bar(fake, i)
     run(candles(symbols=["GGAL"]))
 
     assert "candles" not in tables(tmp_path)
-    (msg,) = warnings()
-    assert msg.startswith("GGAL 24HS D: dropped 5 all-zero bar(s)")
-    assert msg.endswith("2026-09-16, 2026-09-17, 2026-09-18, 2026-09-21, 2026-09-22")
+    (message,) = warnings()
+    assert message.startswith("GGAL 24HS D: dropped 5 all-zero bar(s)")
+    assert message.endswith("2026-09-16, 2026-09-17, 2026-09-18, 2026-09-21, 2026-09-22")
 
 
-def test_weekend_bars(rsps, run, tmp_path, warnings):
-    fake = FakeByma(rsps)
-    set_bar(fake, 2, o=1, h=2, low=1, c=2, v=10, t=SAT_0919)  # weekend with data: keep, warn
-    set_bar(fake, 3, t=SUN_0920)  # weekend, all zero: drop, warn
+def test_weekend_bars(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)
+    set_bar(
+        fake, 2, opening=1, high=2, low=1, close=2, volume=10, timestamp=SAT_0919
+    )  # weekend with data: keep, warn
+    set_bar(fake, 3, timestamp=SUN_0920)  # weekend, all zero: drop, warn
     run(candles(symbols=["GGAL"]))
 
     dates = {d.isoformat() for (d,) in query(tmp_path, "select trade_date from byma.candles")}
@@ -178,22 +217,36 @@ def test_weekend_bars(rsps, run, tmp_path, warnings):
     ]
 
 
-def test_range_with_only_weekends_or_no_data_is_silent(rsps, run, tmp_path, warnings):
-    fake = FakeByma(rsps)
+def test_range_with_only_weekends_or_no_data_is_silent(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)
     fake.daily = {k: [] for k in "tohlcv"}  # every window answers "no_data"
     run(byma_candles_source(symbols=["GGAL"], start_date="2026-10-24", delay=0))  # a Saturday
     assert warnings() == []
     assert "candles" not in tables(tmp_path)
 
 
-def test_clean_series_has_no_warnings(rsps, run, warnings):
-    FakeByma(rsps)
+def test_clean_series_has_no_warnings(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    warnings: Callable[[], list[str]],
+) -> None:
+    FakeByma(api_mock)
     run(candles(symbols=["GGAL", "YPFD"]))
     assert warnings() == []
 
 
-def test_index_zero_bars_dropped(rsps, run, tmp_path, warnings):
-    fake = FakeByma(rsps)  # index history is served from the same daily series
+def test_index_zero_bars_dropped(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)  # index history is served from the same daily series
     set_bar(fake, 3)
     set_bar(fake, 4)
     run(candles(symbols=["GGAL"], include_indices=["M"]))
@@ -204,8 +257,13 @@ def test_index_zero_bars_dropped(rsps, run, tmp_path, warnings):
     )
 
 
-def test_zero_bar_warned_again_inside_lookback(rsps, run, warnings, caplog):
-    fake = FakeByma(rsps)
+def test_zero_bar_warned_again_inside_lookback(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    warnings: Callable[[], list[str]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeByma(api_mock)
     set_bar(fake, 4)  # last bar zero: stays inside the 3-day lookback window
     run(candles(symbols=["GGAL"]))
     caplog.clear()
@@ -215,60 +273,102 @@ def test_zero_bar_warned_again_inside_lookback(rsps, run, warnings, caplog):
     ]
 
 
-def test_intraday_daily_bars_warn_once_per_series(rsps, run, warnings):
-    fake = FakeByma(rsps)
-    fake.intraday_ts = list(fake.daily["t"])  # intraday request answered with daily bars
+def test_intraday_daily_bars_warn_once_per_series(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)
+    fake.intraday_ts = [int(t) for t in fake.daily["t"]]
     run(candles(symbols=["GGAL"], resolutions=["5"], chunk_days_intraday=2))
     assert warnings() == ["GGAL 24HS 5: BYMA served daily bars for an intraday resolution; skipped"]
 
 
-# --- snapshots --------------------------------------------------------------
+def test_transient_server_error_skips_only_that_series(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    fake = FakeByma(api_mock)
+    fake.failing = {"YPFD 24HS": 503}
+    run(candles(symbols=["GGAL", "YPFD"], retry_attempts=1))
+    assert query(tmp_path, "select distinct symbol from byma.candles") == [("GGAL",)]
+    assert warnings() == [
+        "YPFD 24HS D: BYMA answered HTTP 503 after retries; series skipped until the next run"
+    ]
 
 
-def snapshots(**kw):
-    return byma_snapshots_source(delay=0, **kw)
+def test_client_errors_still_fail_the_run(
+    api_mock: responses.RequestsMock, run: Callable[[DltSource], None]
+) -> None:
+    fake = FakeByma(api_mock)
+    fake.failing = {"YPFD 24HS": 400}
+    with pytest.raises(Exception, match="HTTP 400"):
+        run(candles(symbols=["GGAL", "YPFD"], retry_attempts=1))
 
 
-def test_weekend_snapshot_all_zero(rsps, run, tmp_path, warnings, monkeypatch):
-    monkeypatch.setattr(byma_source, "market_today", lambda: SATURDAY)
-    for panel in ep.PANELS:
-        rsps.post(PREFIX + panel, json=zeroed(panel))
-    quote = load(fixture_name(ep.QUOTE.path))
+def snapshots(**options: Any) -> DltSource:
+    return byma_snapshots_source(delay=0, **options)
+
+
+def test_weekend_snapshot_all_zero(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    for panel in endpoints.PANELS:
+        api_mock.post(PREFIX + panel, json=zeroed(panel))
+    quote = load(fixture_name(endpoints.QUOTE.path))
     quote["data"] = [{**quote["data"][0], "settlementPrice": 0, "volume": 0, "volumeAmount": 0}]
-    rsps.post(PREFIX + ep.QUOTE.path, json=quote)
-    run(snapshots(symbols=["GGAL"]))
+    api_mock.post(PREFIX + endpoints.QUOTE.path, json=quote)
+    run(snapshots(symbols=["GGAL"], market=SATURDAY))
 
     assert "panels" not in tables(tmp_path)
     assert "quotes" not in tables(tmp_path)
     assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
     reason = "Saturday 2026-10-24: weekend, the market is closed"
     assert sorted(warnings()) == sorted(
-        [f"panel {p}: all 3 row(s) are zero ({reason}); nothing appended" for p in ep.PANELS]
+        [f"panel {p}: all 3 row(s) are zero ({reason}); nothing appended" for p in endpoints.PANELS]
         + [f"quote GGAL 24HS: all 1 row(s) are zero ({reason}); nothing appended"]
     )
 
 
-def test_weekday_all_zero_mentions_holiday(rsps, run, warnings, monkeypatch):
-    monkeypatch.setattr(byma_source, "market_today", lambda: MONDAY)
-    rsps.post(PREFIX + "etf", json=zeroed("etf"))
-    run(snapshots(panels=["etf"]))
+def test_weekday_all_zero_mentions_holiday(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    warnings: Callable[[], list[str]],
+) -> None:
+    api_mock.post(PREFIX + "etf", json=zeroed("etf"))
+    run(snapshots(panels=["etf"], market=MONDAY))
     assert warnings() == [
         "panel etf: all 3 row(s) are zero (Monday 2026-10-12: holiday, or the session has "
         "not started yet); nothing appended"
     ]
 
 
-def test_partially_untraded_panel_is_not_a_warning(rsps, run, tmp_path, warnings):
-    rsps.post(PREFIX + "etf", json=zeroed("etf", keep=1))
+def test_partially_untraded_panel_is_not_a_warning(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    api_mock.post(PREFIX + "etf", json=zeroed("etf", keep=1))
     run(snapshots(panels=["etf"]))
     assert warnings() == []
     assert query(tmp_path, "select count(*) from byma.panels") == [(1,)]
     assert query(tmp_path, "select count(*) from byma.instruments") == [(3,)]
 
 
-def test_empty_answers_warn(rsps, run, tmp_path, warnings):
-    rsps.post(PREFIX + "etf", json=[])
-    rsps.post(PREFIX + ep.QUOTE.path, json={"data": []})
+def test_empty_answers_warn(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    api_mock.post(PREFIX + "etf", json=[])
+    api_mock.post(PREFIX + endpoints.QUOTE.path, json={"data": []})
     run(snapshots(symbols=["NOPE"], panels=["etf"]))
     assert sorted(warnings()) == [
         "BYMA returned no rows for panel etf",
@@ -277,10 +377,14 @@ def test_empty_answers_warn(rsps, run, tmp_path, warnings):
     assert not {"panels", "quotes", "instruments"} & tables(tmp_path)
 
 
-def test_skip_untraded_off_keeps_zero_rows_but_warns(rsps, run, tmp_path, warnings, monkeypatch):
-    monkeypatch.setattr(byma_source, "market_today", lambda: SATURDAY)
-    rsps.post(PREFIX + "etf", json=zeroed("etf"))
-    run(snapshots(panels=["etf"], skip_untraded=False))
+def test_skip_untraded_off_keeps_zero_rows_but_warns(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    tmp_path: Path,
+    warnings: Callable[[], list[str]],
+) -> None:
+    api_mock.post(PREFIX + "etf", json=zeroed("etf"))
+    run(snapshots(panels=["etf"], skip_untraded=False, market=SATURDAY))
     assert query(tmp_path, "select count(*) from byma.panels") == [(3,)]
-    (msg,) = warnings()
-    assert msg.endswith("; kept (skip_untraded is off)")
+    (message,) = warnings()
+    assert message.endswith("; kept (skip_untraded is off)")

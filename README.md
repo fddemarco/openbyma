@@ -115,11 +115,11 @@ A ticker added later is backfilled on its own, from `start_date` if set, otherwi
 - `skip_untraded`: true by default.
 
 ### Reading the data
-- **No-trade days:** a bar with `volume = 0` means the ticker didn't trade that day. BYMA sets `open/high/low = 0` and carries the previous `close` forward (8,384 of the loaded bars). **Filter `volume > 0`** for OHLC analysis.
+- **No-trade days:** a bar with `volume = 0` means the ticker didn't trade that day. BYMA sets `open/high/low = 0` and carries the previous `close` forward (about 8,400 of the loaded bars). **Filter `volume > 0`** for OHLC analysis. Bars with *everything* zero carry no information and are dropped at load time with a warning.
 - **Ticker suffixes:** `D` means MEP dollar (prices and turnover in USD), `C` means cable (`currency = 'EXT'`), and `B` is another share class.
 - **Units:** `volume` is nominal units. In `quotes`/`panels`, `turnover` is the traded amount in the instrument's currency, and `pct_change` is a fraction (`-0.0118` = -1.18 %).
 - **Timestamps:** `ts_utc` is the bar timestamp in UTC (daily bars are stamped 03:00 UTC, i.e. midnight in Buenos Aires). `trade_date` is the Buenos Aires date.
-- **Index `M`:** BYMA served all-`0.0` bars on 2026-10-19/20 (already in the database; future loads drop such bars with a warning). After that the level is about 28× lower (≈ 99k vs ≈ 2.85M). Treat it as a rebase (or a glitch) when computing returns.
+- **Index `M`:** BYMA served all-`0.0` bars on 2026-10-19/20 (dropped), and from 2026-10-21 the level is about 28× lower (≈ 99k vs ≈ 2.85M). Treat it as a rebase (or a glitch) when computing returns; the Calendar marks that day as a series break.
 
 Example queries (DuckDB SQL; run them in the DuckDB CLI on `data/warehouse.duckdb` with the API stopped, or adapt them into dbt models):
 ```sql
@@ -162,6 +162,7 @@ Warnings you will see:
 | `GGAL 24HS D: dropped N all-zero bar(s) (no prices, no volume) on …` | BYMA served a bar with no information at all (e.g. index `M` on 2026-10-19/20). | Bars dropped. No-trade bars with the close carried forward are kept. |
 | `… N bar(s) with data dated on a weekend (kept, unexpected)` | It has never been seen; it would mean the API changed. | Kept. |
 | `… BYMA served daily bars for an intraday resolution; skipped` | See the intraday note below. | Skipped. |
+| `GGAL 24HS D: BYMA answered HTTP 503 after retries; series skipped until the next run` | A transient upstream error (5xx or 429) on one series. Seen once live during a full load. | That series stops for this run; its cursor is intact, so the next run catches up. Other series load normally. A 4xx still fails the run. |
 
 Partially untraded panels are normal (illiquid tickers) and are only logged at DEBUG.
 
@@ -185,11 +186,12 @@ Code is in `backend/app/etl/sources/byma/`:
 | File | Contents |
 |---|---|
 | `endpoints.py` | Endpoint registry: path, method, `Options` header, body. A new endpoint is one constant. |
-| `client.py` | HTTP client: retries, politeness delay, concurrency cap, TLS on. |
-| `transforms.py` | Pure payload → row functions. |
-| `source.py` | The dlt sources. |
+| `settlement.py` | `Settlement` (CI / 24HS / 48HS and their API codes) and `Ticker`. |
+| `models.py` | Pydantic models for payloads and rows: candles, quote/panel rows, instruments. |
+| `client.py` | `BymaApi` protocol and the HTTP client: retries, politeness delay, concurrency cap, TLS on. |
+| `source.py` | `CandleSeriesLoader`, `SnapshotReader` and the two dlt sources. |
 
-`backend/scripts/load_byma.py` is the CLI. A schema contract freezes column types, so an API type change fails the run instead of corrupting data. `make test-live` (also run by `.github/workflows/byma-live.yml` on weekdays) calls every endpoint once.
+Market dates (Buenos Aires clock, weekends) live in `backend/app/market/`. `backend/scripts/load_byma.py` is the typer CLI. A schema contract freezes column types, so an API type change fails the run instead of corrupting data. `make test-live` (also run by `.github/workflows/byma-live.yml` on weekdays) calls every endpoint once.
 
 ### Verified live (2026-10-24)
 | Question | Finding |
@@ -203,7 +205,7 @@ Code is in `backend/app/etl/sources/byma/`:
 | `volume` / `turnover` | `volume` is nominal units. For `D` tickers prices and turnover are in USD (e.g. `GGALD` ≈ 3.8). `C` tickers have currency `EXT`. |
 | No-trade days in history | `open/high/low = 0`, `volume = 0`, `close` carried forward. |
 | Non-trading days in snapshots | Every row has price and volume 0, and `tradeHour`, `tickDirection` and `openInterest` are missing. |
-| Rate limiting | None seen: a YTD load of ~100 tickers (about 210 requests, 4 concurrent, 0.2 s apart) took under a minute. |
+| Rate limiting | No 429s seen. A YTD load of ~100 tickers (about 210 requests, 4 concurrent, 0.2 s apart) takes under a minute; one later full run hit a transient HTTP 503 on a single series, which is now skipped with a warning. |
 
 ## Open items
 - **dbt:** `transform/` still has the template's sample models (`stg_orders`, `daily_revenue`), which read `raw.orders`, a table only the `example` source creates. Until they are replaced with BYMA models, `make dbt-build` and `POST /api/transform/run` fail. The next step is staging and mart models over `byma.candles`: traded-day filter, returns, moving averages, volume ratios.
@@ -217,15 +219,19 @@ Code is in `backend/app/etl/sources/byma/`:
 make help           # all targets
 make test           # pytest + vitest (offline; BYMA HTTP is mocked)
 make test-live      # BYMA live API smoke test (network)
-make lint           # ruff + typecheck + prettier
+make lint           # ruff, ty, pyrefly, vue-tsc, prettier
+make precommit      # every pre-commit hook on all files
 make gen-api        # regenerate frontend API types after backend changes
 make clean          # wipe local data (SQLite, DuckDB, dlt state)
 ```
-See `CLAUDE.md` and `backend/CLAUDE.md` for conventions. Claude Code skills live in `.claude/skills/`.
+
+**Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **ty** and **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
+
+**Conventions.** The rules for new code (types, Protocol-based dependency inversion, package interfaces, pydantic over dicts, pendulum for dates, portable SQL through the warehouse layer, polars over pandas, typer for CLIs, naming and comments) are in `CLAUDE.md` under "Engineering conventions". `backend/CLAUDE.md` and `frontend/CLAUDE.md` cover each side; Claude Code skills live in `.claude/skills/`.
 
 ### Project layout
 ```
-backend/    FastAPI app, dlt sources (app/etl), CLI (scripts/), tests
+backend/    FastAPI app (app/: market, warehouse, etl, routers), CLI (scripts/), stubs (typings/), tests
 frontend/   Vue 3 + Vite
 transform/  dbt project on the same DuckDB file (still template samples)
 data/       local state: app.sqlite, warehouse.duckdb, dlt/ (gitignored)

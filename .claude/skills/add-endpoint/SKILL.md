@@ -5,22 +5,28 @@ description: Add or change a FastAPI endpoint (route, models, tests) and regener
 
 # Add an API endpoint
 
-1. **Models** (`backend/app/models.py`):
-   - SQLite-backed resources: `<Name>Base(SQLModel)`, `<Name>(Base, table=True)` with an `id` primary key, `<Name>Create`, `<Name>Update` (all optional fields), and `<Name>Read` with `model_config = READ_CONFIG` and `id: int`.
-   - Non-persisted responses: a plain pydantic `BaseModel` next to the router (see `routers/data.py`).
-2. **Router**: `backend/app/routers/<name>.py`:
+Follow the root `CLAUDE.md` engineering conventions. `routers/calendar.py` is the reference for a read endpoint over the warehouse.
+
+1. **Models**
+   - SQLite-backed resources go in `backend/app/models.py`: `<Name>Base(SQLModel)`, `<Name>(Base, table=True)` with an `id` primary key, `<Name>Create`, `<Name>Update` (all optional fields), and `<Name>Read` with `model_config = SQLMODEL_READ_CONFIG` and `id: int`.
+   - Non-persisted responses are pydantic models next to the router, with `model_config = READ_CONFIG`.
+   - API field types stay stdlib (`date`, `datetime`); convert to pendulum inside (`app.market.as_date`).
+2. **Router** `backend/app/routers/<name>.py`:
    ```python
    router = APIRouter(prefix="/<name>", tags=["<name>"])
 
    @router.get("")
-   def list_<name>(session: Session = Depends(get_session)) -> list[<Name>Read]: ...
+   def list_<name>(session: Session = Depends(get_session)) -> list[<Name>Read]:
+       return [<Name>Read.model_validate(row) for row in session.exec(select(<Name>)).all()]
    ```
-   - Annotate every return type, because the OpenAPI schema and TS types come from it.
-   - Use sync `def`. Use `HTTPException(404, "...")` for missing rows.
-   - For DuckDB queries, use `with cursor() as cur:` from `app.warehouse` and parameterized SQL.
+   - Annotate every return type (the OpenAPI schema and the TS types come from it) and return Read models explicitly.
+   - Use sync `def`. Use `HTTPException(404, "...")` for missing rows. Order by columns with `col(Model.id)`.
+   - Warehouse data: inject `warehouse: Warehouse = Depends(get_warehouse)`, then `warehouse.rows(RowModel, sql, **params)`. Write portable SQL with named `:params`, `information_schema` for the catalog and `quote(schema, table)` for identifiers. Put ranking, filtering and aggregation in SQL, not in Python.
+   - Non-trivial logic goes in a class the route instantiates (like `CalendarBuilder`), so the route stays thin and the logic is testable.
+   - Anything time-dependent takes a `MarketClock` dependency (`get_market`).
 3. **Mount**: add the module to the router tuple in `backend/app/main.py`, if it's new.
-4. **Test**: `backend/tests/test_<name>.py` using the `client` fixture. Cover the happy path, the 404 and validation cases.
-5. **Regenerate types**: `make gen-api`. This updates `frontend/src/lib/api/schema.d.ts`. If you want a short alias, add it in `frontend/src/lib/api/client.ts`, e.g. `export type Foo = Schemas["FooRead"]`.
-6. Run `make lint test`. Typecheck errors in the frontend usually mean callers need updating to the new schema.
+4. **Test** `backend/tests/test_<name>.py` with the `client` fixture. Cover the happy path, empty data, 404 and validation errors, and boundaries such as timezone day edges. Swap dependencies with `client.app.dependency_overrides`, not monkeypatching.
+5. **Regenerate types**: `make gen-api` (updates `frontend/src/lib/api/schema.d.ts`). Add short aliases in `frontend/src/lib/api/client.ts` if useful, e.g. `export type Foo = Schemas["FooRead"]`.
+6. Run `make lint test`. Frontend typecheck errors usually mean callers need updating to the new schema.
 
-New table columns aren't migrated. In dev, run `make clean` to recreate `data/app.sqlite`.
+New nullable or `server_default` columns on existing SQLite tables are added by `init_db()`; other schema changes need `make clean`.

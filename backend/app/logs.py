@@ -8,8 +8,9 @@ from the ``app`` loggers while a pipeline runs, so they can be stored on the
 
 import logging
 import logging.handlers
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
+from typing import override
 
 from app.config import get_settings
 
@@ -52,35 +53,37 @@ def configure_logging(level: str | None = None) -> None:
         root.setLevel(logging.WARNING)
 
 
-class _WarningCollector(logging.Handler):
+class WarningCollector(logging.Handler):
     def __init__(self) -> None:
         super().__init__(level=logging.WARNING)
         self.counts: dict[str, int] = {}
 
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            msg = record.getMessage()
+            message = record.getMessage()
         except Exception:  # never let a bad log call break a run
-            msg = str(record.msg)
-        self.counts[msg] = self.counts.get(msg, 0) + 1
+            message = f"{record.msg}"
+        self.counts[message] = self.counts.get(message, 0) + 1
 
     def messages(self) -> list[str]:
-        out = [f"{msg} (x{n})" if n > 1 else msg for msg, n in self.counts.items()]
-        if len(out) > MAX_RUN_WARNINGS:
-            dropped = len(out) - MAX_RUN_WARNINGS + 1
-            out = [*out[: MAX_RUN_WARNINGS - 1], f"... and {dropped} more warnings (see logs)"]
-        return out
+        messages = [f"{m} (x{n})" if n > 1 else m for m, n in self.counts.items()]
+        if len(messages) > MAX_RUN_WARNINGS:
+            dropped = len(messages) - MAX_RUN_WARNINGS + 1
+            notice = f"... and {dropped} more warnings (see logs)"
+            messages = [*messages[: MAX_RUN_WARNINGS - 1], notice]
+        return messages
 
 
 @contextmanager
-def capture_warnings() -> Iterator[list[str]]:
+def capture_warnings() -> Generator[list[str]]:
     """Collect WARNING+ messages logged under ``app`` (from any thread) into a list.
 
     The list is filled when the block exits, deduplicated (``(xN)`` suffix)
     and capped at ``MAX_RUN_WARNINGS``. Runs are serialized by the runner, so
     everything logged in the window belongs to the current run.
     """
-    collector = _WarningCollector()
+    collector = WarningCollector()
     result: list[str] = []
     logger = logging.getLogger(APP_LOGGER)
     logger.addHandler(collector)

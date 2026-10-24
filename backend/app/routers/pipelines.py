@@ -5,9 +5,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.etl.registry import SOURCES
-from app.etl.runner import create_run, execute_run
-from app.models import Pipeline, PipelineCreate, PipelineRead, PipelineUpdate, Run, RunRead
+from app.etl import SOURCES, create_run, execute_run
+from app.models import (
+    Pipeline,
+    PipelineCreate,
+    PipelineRead,
+    PipelineUpdate,
+    Run,
+    RunRead,
+    require_id,
+)
 
 router = APIRouter(prefix="/pipelines", tags=["pipelines"])
 log = logging.getLogger(__name__)
@@ -40,7 +47,8 @@ def list_sources() -> list[str]:
 
 @router.get("")
 def list_pipelines(session: Session = Depends(get_session)) -> list[PipelineRead]:
-    return session.exec(select(Pipeline).order_by(Pipeline.name)).all()
+    pipelines = session.exec(select(Pipeline).order_by(Pipeline.name)).all()
+    return [PipelineRead.model_validate(p) for p in pipelines]
 
 
 @router.post("", status_code=201)
@@ -51,12 +59,12 @@ def create_pipeline(body: PipelineCreate, session: Session = Depends(get_session
     _commit(session)
     session.refresh(pipeline)
     log.info("Created pipeline %s %r (source %s)", pipeline.id, pipeline.name, pipeline.source)
-    return pipeline
+    return PipelineRead.model_validate(pipeline)
 
 
 @router.get("/{pipeline_id}")
 def get_pipeline(pipeline_id: int, session: Session = Depends(get_session)) -> PipelineRead:
-    return _get_or_404(session, pipeline_id)
+    return PipelineRead.model_validate(_get_or_404(session, pipeline_id))
 
 
 @router.patch("/{pipeline_id}")
@@ -71,7 +79,7 @@ def update_pipeline(
     _commit(session)
     session.refresh(pipeline)
     log.info("Updated pipeline %s %r: %s", pipeline.id, pipeline.name, sorted(changes))
-    return pipeline
+    return PipelineRead.model_validate(pipeline)
 
 
 @router.delete("/{pipeline_id}", status_code=204)
@@ -93,5 +101,5 @@ def run_pipeline(
         raise HTTPException(409, "Pipeline is disabled")
     run = create_run(session, pipeline)
     log.info("Queued run %s for pipeline %s %r", run.id, pipeline.id, pipeline.name)
-    background.add_task(execute_run, run.id)
-    return run
+    background.add_task(execute_run, require_id(run))
+    return RunRead.model_validate(run)

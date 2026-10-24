@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles byma-snapshots
+.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles byma-snapshots
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -8,9 +8,16 @@ export API_PORT
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-install: ## Install backend (uv) and frontend (pnpm) dependencies
+install: ## Install backend (uv) and frontend (pnpm) dependencies and the git hooks
 	cd backend && uv sync
 	cd frontend && pnpm install
+	$(MAKE) --no-print-directory hooks
+
+hooks: ## Install the pre-commit / pre-push git hooks
+	cd backend && uv run pre-commit install
+
+precommit: ## Run every pre-commit hook on all files
+	cd backend && uv run pre-commit run --all-files
 
 dev: ## Run API and UI together (Ctrl+C stops both)
 	@$(MAKE) -j2 --no-print-directory dev-api dev-web
@@ -32,8 +39,9 @@ test-web:
 test-live: ## Smoke-test the live BYMA API (network)
 	cd backend && uv run pytest -m live
 
-lint: ## Lint + typecheck everything
+lint: ## Lint + typecheck everything (ruff, ty, pyrefly, vue-tsc, prettier)
 	cd backend && uv run ruff check . && uv run ruff format --check .
+	cd backend && uv run ty check && uv run pyrefly check
 	cd frontend && pnpm lint
 
 fmt: ## Format everything

@@ -1,0 +1,43 @@
+# Mandatory checks. Hooks run the project's own tool versions (uv / pnpm).
+# Install with `make install` (or `make hooks`); run all with `make precommit`.
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --directory backend ruff check
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --directory backend ruff format --check
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
+      - id: ty
+        name: ty (type check)
+        entry: uv run --directory backend ty check
+        language: system
+        files: ^backend/
+        pass_filenames: false
+      - id: pyrefly
+        name: pyrefly (type check)
+        entry: uv run --directory backend pyrefly check
+        language: system
+        files: ^backend/
+        pass_filenames: false
+      - id: frontend-lint
+        name: vue-tsc + prettier
+        entry: pnpm --dir frontend lint
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: tests
+        name: pytest + vitest
+        entry: make test
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

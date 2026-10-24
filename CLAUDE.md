@@ -1,9 +1,9 @@
 # OpenBYMA
 
-Track, analyze and alert on BYMA market data
+Track, analyze and alert on BYMA market data.
 
 Stack:
-- **backend/**: FastAPI (Python 3.12, uv)
+- **backend/**: FastAPI (Python 3.12, uv), dlt, DuckDB, SQLModel/SQLite
 - **frontend/**: Vue 3 + Vite + TypeScript + Tailwind v4
 - **transform/**: dbt-duckdb project
 
@@ -14,20 +14,21 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
                                     └─▶ DuckDB  data/warehouse.duckdb loaded data (dlt) + dbt models
 ```
 
-- A **pipeline** is a row in SQLite: `name`, `source` (a key in `backend/app/etl/registry.py`), `dataset` (DuckDB schema) and `params` (kwargs passed to the source factory).
-- `POST /api/pipelines/{id}/run` creates a `Run` row and runs dlt as a FastAPI background task (`app/etl/runner.py`). The UI polls `/api/runs`.
-- `/api/data/*` browses DuckDB read-only.
+- A **pipeline** is a row in SQLite: `name`, `source` (a key in `app.etl.SOURCES`), `dataset` (DuckDB schema) and `params` (kwargs passed to the source factory).
+- `POST /api/pipelines/{id}/run` creates a `Run` row and runs dlt as a background task. Runs execute one at a time. WARNING logs emitted during a run are stored on `Run.warnings` and shown on the Runs page.
+- `/api/data/*` browses the warehouse; `/api/calendar` aggregates data and runs per market date.
 - `POST /api/transform/run` runs `dbt build` in-process against the same DuckDB file.
-- Everything under `data/` is local state and gitignored. `make clean` resets it.
+- Everything under `data/` is local state and gitignored (`make clean` resets it). Logs go to `data/logs/app.log`.
 
 ## Commands
 
 | Task | Command |
 |---|---|
-| Install deps | `make install` |
+| Install deps and git hooks | `make install` |
 | Run API (:8000) + UI (:5173) | `make dev` |
 | All tests | `make test` (`make test-api` / `make test-web`) |
-| Lint + typecheck | `make lint` |
+| Lint + type check (ruff, ty, pyrefly, vue-tsc, prettier) | `make lint` |
+| Every pre-commit hook | `make precommit` |
 | Format | `make fmt` |
 | Regenerate TS API types | `make gen-api` |
 | dbt build (API stopped) | `make dbt-build` |
@@ -37,15 +38,40 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 Run Python through uv (`cd backend && uv run ...`) and JS through pnpm (`cd frontend && pnpm ...`). Never use pip or npm.
 
 ## BYMA data
-The `byma-candles` (id 1) and `byma-snapshots` (id 2) pipelines load into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats: no-trade bars have `volume = 0` with `open/high/low = 0`, and index `M` was rebased. Keep the README's "What's loaded" and "Open items" sections current when that changes.
+The `byma-candles` (id 1) and `byma-snapshots` (id 2) pipelines load into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats (no-trade bars, all-zero answers on closed days, the index `M` rebase). Keep its "What's loaded" and "Open items" sections current.
 
 ## Rules
 
-1. **DuckDB access goes through `app/warehouse.py` only.** DuckDB allows one read-write process per file. The API, dlt and dbt share one connection. Never call `duckdb.connect()` on the warehouse anywhere else. Don't open the file from another process while `make dev-api` is running.
-2. **After changing any API route or model, run `make gen-api`.** The frontend uses the generated types in `frontend/src/lib/api/schema.d.ts`. Never edit that file by hand.
-3. Response models are `*Read` classes in `app/models.py`. Table models are not returned directly when a Read model exists.
-4. Add tests with every backend change (`backend/tests`, using the `client` fixture, which runs against a temporary DATA_DIR). Run `make lint test` before calling a task done.
-5. A hook auto-formats edited files (ruff for backend, prettier for frontend), so don't hand-format.
+1. **Warehouse access goes through `app.warehouse`.** Queries use the `Warehouse` protocol (FastAPI dependency `get_warehouse`). DuckDB allows one read-write process per file; the API, dlt and dbt share one connection, so never call `duckdb.connect()` on the warehouse elsewhere, and don't open the file from another process while the API runs.
+2. **After changing any API route or model, run `make gen-api`.** Never edit `frontend/src/lib/api/schema.d.ts` by hand.
+3. Response models are `*Read` classes in `app/models.py` (or pydantic models next to the router). Return them explicitly (`PipelineRead.model_validate(row)`), not table models.
+4. Add tests with every change. Run `make lint test` before calling a task done. The pre-commit hooks (installed by `make install`) enforce lint and type checks on commit and tests on push; never bypass them with `--no-verify`.
+5. A Claude Code hook auto-formats edited files (ruff, prettier).
+
+## Engineering conventions
+
+These come from the project owner's review feedback; follow them in all new code.
+
+**Types**
+- Annotate every function argument and return value (ruff `ANN` enforces it). ty and pyrefly (strict preset) must pass.
+- Never silence a checker with `# type: ignore`, `# pyrefly: ignore`, `# noqa` or `# fmt: skip`. Fix the code; when a library lacks types, add a stub under `backend/typings/` (see its README) or a `types-*` package.
+- Prefer pydantic models, then dataclasses, over untyped dicts. Plain dicts only at genuine JSON boundaries: request bodies, query params, pipeline `params`, and rows handed to dlt (`model.row()`).
+
+**Design**
+- Use classes where there is state or behaviour to group (clients, loaders, calendars, builders); use functions for small utilities and higher-order glue. Don't use `@property` or `@staticmethod`: write a regular method, or a module-level function. `@classmethod` is fine for alternate constructors and pydantic validators.
+- Depend on abstractions (dependency inversion): consumers type against `typing.Protocol`s (`Warehouse`, `SQLEngine`, `MarketClock`, `BymaApi`), not concrete classes. Prefer Protocols over abstract base classes.
+- Each package's `__init__.py` is its public interface (`__all__`). Import from the package (`from app.market import BYMA`), never from another package's submodules. Modules inside a package may import each other.
+- Inject dependencies (constructor arguments, FastAPI dependencies, the `MarketCalendar(clock=...)`), so tests swap them without monkeypatching. Monkeypatching is a last resort.
+
+**Data**
+- Dates and times: pendulum for every computation (now, timezones, parsing, arithmetic). Internal pydantic models use `pydantic_extra_types.pendulum_dt` types. Stdlib `date`/`datetime` appear only at boundaries (SQLModel tables, API schemas and params, DuckDB results) and are converted with `app.market.as_date` / `MarketClock.market_date_of`.
+- Querying: prefer SQL over dataframe logic (filter, sort, rank and aggregate in SQL). Write portable SQL through `Warehouse` (named `:params`, `information_schema`, no engine-specific functions); sqlglot transpiles it to the engine's dialect. Use polars, never pandas, for any frame handling.
+- The CLI uses typer.
+
+**Style**
+- Comments only for business definitions or the reason behind a non-obvious implementation choice. No comments that restate the code, no section-divider comments.
+- Descriptive names: no abbreviations and no names of 3-4 letters (`response`, not `rspn` or `resp`), except loop and comprehension variables. Never use reserved or soft keywords (`type`, `match`, `case`) as names; for API fields called `type`, use an alias (`instrument_type: str = Field(alias="type")`).
+- Logging: `log = logging.getLogger(__name__)` per module. WARNING means "a user should see this" (it shows up on the Runs page); INFO for progress; DEBUG for per-request detail.
 
 ## Skills
 

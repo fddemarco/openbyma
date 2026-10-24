@@ -20,4 +20,8 @@ Layout: `transform/models/sources.yml` declares the dlt-loaded tables. `staging/
    - In tests, `backend/tests/test_transform.py` shows the flow (load with dlt, then `POST /api/transform/run`). Extend it if the model matters.
 6. Check the results in the UI's Data page. Mart tables show up under `marts.`; staging models are views and aren't listed.
 
-Notes: this is DuckDB SQL (`date_trunc`, `list`/`struct` types, `qualify` are all available). Never connect to the DuckDB file from a second process while the API is running.
+Notes:
+- dbt runs on DuckDB, but the warehouse is meant to stay engine-agnostic: prefer standard SQL (window functions in a subquery instead of `qualify`, `count(*) filter (where ...)`, `cast(... as date)`) and use DuckDB-only features only when there is no portable form.
+- BYMA tables live in the `byma` schema (`candles`, `index_candles`, `quotes`, `panels`, `instruments`). Filter `volume > 0` for OHLC analysis (no-trade bars carry the close forward), and handle the index `M` series break on 2026-10-21.
+- The template's sample models (`stg_orders`, `daily_revenue`) read `raw.orders` and fail until replaced; remove them when adding the first BYMA model.
+- Never connect to the DuckDB file from a second process while the API is running.
