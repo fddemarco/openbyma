@@ -9,7 +9,7 @@ dependencies = [
     "sqlmodel>=0.0.22",
     "pydantic-settings>=2.4",
     "duckdb>=1.1",
-    "dlt[duckdb]>=1.0",
+    "dlt[duckdb]>=1.28",
     "dbt-duckdb>=1.9",
 ]
 
@@ -18,6 +18,7 @@ dev = [
     "pytest>=8",
     "httpx2>=2.0",
     "ruff>=0.6",
+    "responses>=0.26.3",
 ]
 
 [tool.uv]
@@ -26,6 +27,8 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "-m 'not live'"
+markers = ["live: calls the real BYMA Open Data API (run with `pytest -m live`)"]
 
 [tool.ruff]
 line-length = 100
