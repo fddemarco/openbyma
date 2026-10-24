@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = PROJECT_DIR / "data"
     cors_origins: list[str] = ["http://localhost:5173"]
+    log_level: str = "INFO"
 
     @field_validator("data_dir")
     @classmethod

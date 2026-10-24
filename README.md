@@ -17,7 +17,7 @@ make install
 make dev            # API http://localhost:8000/docs · UI http://localhost:5173
 ```
 - **Pipelines** page: the configured BYMA pipelines. Click **Run** to refresh, or edit the params (JSON).
-- **Runs** page: status, rows loaded, and the full error for failed runs.
+- **Runs** page: status, rows loaded, warnings (amber `⚠ N` badge) and the full error for failed runs. Click a row to expand it.
 - **Data** page: browse every DuckDB table (preview of up to 1000 rows).
 
 ## What's loaded
@@ -111,7 +111,7 @@ A ticker added later is backfilled on its own, from `start_date` if set, otherwi
 - **Ticker suffixes:** `D` means MEP dollar (prices and turnover in USD), `C` means cable (`currency = 'EXT'`), and `B` is another share class.
 - **Units:** `volume` is nominal units. In `quotes`/`panels`, `turnover` is the traded amount in the instrument's currency, and `pct_change` is a fraction (`-0.0118` = -1.18 %).
 - **Timestamps:** `ts_utc` is the bar timestamp in UTC (daily bars are stamped 03:00 UTC, i.e. midnight in Buenos Aires). `trade_date` is the Buenos Aires date.
-- **Index `M`:** the bars on 2026-10-19/20 are all `0.0`, and after that the level is about 28× lower (≈ 99k vs ≈ 2.85M). That's how BYMA serves it. Treat it as a rebase (or a glitch) when computing returns.
+- **Index `M`:** BYMA served all-`0.0` bars on 2026-10-19/20 (already in the database; future loads drop such bars with a warning). After that the level is about 28× lower (≈ 99k vs ≈ 2.85M). Treat it as a rebase (or a glitch) when computing returns.
 
 Example queries (DuckDB SQL; run them in the DuckDB CLI on `data/warehouse.duckdb` with the API stopped, or adapt them into dbt models):
 ```sql
@@ -138,6 +138,24 @@ join byma.instruments i using (symbol, settlement)
 where i.panel = 'leading-equity' and c.volume > 0
 group by c.symbol order by ytd_pct desc;
 ```
+
+### Logs and warnings
+- **Logs** go to the console and to `data/logs/app.log` (rotated at 5 MB, 3 backups). Set `LOG_LEVEL=DEBUG` in `.env` to log every BYMA request and its date range.
+- **Run warnings:** every WARNING logged by the app or the ETL during a run is stored on that run and shown on the Runs page. The CLI prints them too. Repeated messages are collapsed (`(x3)`) and the list is capped at 100.
+- Runs are executed one at a time (DuckDB has a single writer). A run queued behind another stays `pending` until it starts.
+
+Warnings you will see:
+
+| Warning | Meaning | What was done |
+|---|---|---|
+| `panel X: all N row(s) are zero (Saturday …: weekend, the market is closed)` | The snapshot ran while the market was closed. On a weekday the message says holiday, or the session hasn't started. | Nothing appended to `panels`/`quotes`; `instruments` still refreshed. |
+| `quote GGAL 24HS: all 1 row(s) are zero (…)` | Same, for a configured quote. | Not appended. |
+| `BYMA returned no rows for panel X` / `quote XYZ` | An empty answer: an unknown symbol, or the API changed. | Nothing loaded. |
+| `GGAL 24HS D: dropped N all-zero bar(s) (no prices, no volume) on …` | BYMA served a bar with no information at all (e.g. index `M` on 2026-10-19/20). | Bars dropped. No-trade bars with the close carried forward are kept. |
+| `… N bar(s) with data dated on a weekend (kept, unexpected)` | It has never been seen; it would mean the API changed. | Kept. |
+| `… BYMA served daily bars for an intraday resolution; skipped` | See the intraday note below. | Skipped. |
+
+Partially untraded panels are normal (illiquid tickers) and are only logged at DEBUG.
 
 ### Troubleshooting
 | Symptom | Fix |
@@ -181,7 +199,7 @@ Code is in `backend/app/etl/sources/byma/`:
 
 ## Open items
 - **dbt:** `transform/` still has the template's sample models (`stg_orders`, `daily_revenue`), which read `raw.orders`, a table only the `example` source creates. Until they are replaced with BYMA models, `make dbt-build` and `POST /api/transform/run` fail. The next step is staging and mart models over `byma.candles`: traded-day filter, returns, moving averages, volume ratios.
-- **Snapshots after the close:** gate `byma_snapshots` on BYMA's `market-open` endpoint so off-hours runs append nothing.
+- **Snapshots after the close:** weekend and holiday runs append nothing now, but weekday runs after 17 hs still append the closing values again. Gate `byma_snapshots` on BYMA's `market-open` endpoint.
 - **Intraday candles:** recheck `--resolution 5` during market hours.
 - **Scheduler, alerts, recommendations, charts:** not built.
 - The template's `example` source is still registered (handy for UI experiments). Remove it from `backend/app/etl/registry.py` when it's no longer needed.

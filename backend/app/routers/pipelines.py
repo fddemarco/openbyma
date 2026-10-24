@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -8,6 +10,7 @@ from app.etl.runner import create_run, execute_run
 from app.models import Pipeline, PipelineCreate, PipelineRead, PipelineUpdate, Run, RunRead
 
 router = APIRouter(prefix="/pipelines", tags=["pipelines"])
+log = logging.getLogger(__name__)
 
 
 def _get_or_404(session: Session, pipeline_id: int) -> Pipeline:
@@ -47,6 +50,7 @@ def create_pipeline(body: PipelineCreate, session: Session = Depends(get_session
     session.add(pipeline)
     _commit(session)
     session.refresh(pipeline)
+    log.info("Created pipeline %s %r (source %s)", pipeline.id, pipeline.name, pipeline.source)
     return pipeline
 
 
@@ -66,6 +70,7 @@ def update_pipeline(
     pipeline.sqlmodel_update(changes)
     _commit(session)
     session.refresh(pipeline)
+    log.info("Updated pipeline %s %r: %s", pipeline.id, pipeline.name, sorted(changes))
     return pipeline
 
 
@@ -76,6 +81,7 @@ def delete_pipeline(pipeline_id: int, session: Session = Depends(get_session)) -
         session.delete(run)
     session.delete(pipeline)
     session.commit()
+    log.info("Deleted pipeline %s %r and its runs", pipeline_id, pipeline.name)
 
 
 @router.post("/{pipeline_id}/run", status_code=202)
@@ -86,5 +92,6 @@ def run_pipeline(
     if not pipeline.enabled:
         raise HTTPException(409, "Pipeline is disabled")
     run = create_run(session, pipeline)
+    log.info("Queued run %s for pipeline %s %r", run.id, pipeline.id, pipeline.name)
     background.add_task(execute_run, run.id)
     return run

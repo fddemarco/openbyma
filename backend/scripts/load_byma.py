@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 
 from app.db import get_engine, init_db
 from app.etl.runner import create_run, execute_run
+from app.logs import configure_logging
 from app.models import Pipeline, Run, RunStatus
 
 KINDS = {"candles": "byma_candles", "snapshots": "byma_snapshots"}
@@ -71,9 +72,8 @@ def build_params(args: argparse.Namespace) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
-    if not args.verbose:
-        logging.getLogger("dlt").setLevel(logging.WARNING)
+    configure_logging("DEBUG" if args.verbose else None)
+    logging.getLogger().setLevel(logging.INFO)  # CLI: show app INFO logs on the console
     init_db()
     name = f"byma-{args.kind}"
     with Session(get_engine()) as session:
@@ -94,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     with Session(get_engine()) as session:
         run = session.get(Run, run_id)
         print(f"Run {run.id}: {run.status} rows_loaded={run.rows_loaded}")
+        for warning in run.warnings:
+            print(f"  warning: {warning}")
         if run.status != RunStatus.success:
             print(run.error, file=sys.stderr)
             return 1

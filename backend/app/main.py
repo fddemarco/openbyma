@@ -7,14 +7,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import warehouse
 from app.config import get_settings
 from app.db import init_db
+from app.logs import configure_logging
 from app.routers import data, health, pipelines, runs, transform
 
-logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    configure_logging()
     init_db()
+    log.info("API started (data dir %s)", get_settings().data_dir)
     yield
     warehouse.close()
 

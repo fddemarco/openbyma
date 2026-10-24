@@ -287,6 +287,11 @@ export interface components {
       rows_loaded: number | null;
       /** Error */
       error: string | null;
+      /**
+       * Warnings
+       * @description WARNING log messages emitted during the run
+       */
+      warnings: string[];
       /** Id */
       id: number;
     };

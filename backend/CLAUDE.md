@@ -6,6 +6,7 @@ app/
   config.py      Settings (env / ../.env): DATA_DIR, CORS_ORIGINS
   db.py          SQLite engine + get_session dependency
   warehouse.py   shared DuckDB connection, used via `with cursor() as cur:`
+  logs.py        configure_logging() (stderr + DATA_DIR/logs/app.log, LOG_LEVEL) and capture_warnings()
   models.py      SQLModel tables + Create/Update/Read schemas
   routers/       one module per resource; each exposes `router`
   etl/
@@ -27,6 +28,8 @@ tests/           pytest; the `client` fixture gives a TestClient on a tmp DATA_D
 - New SQLite table: add a `table=True` model in `models.py`. `init_db()` creates tables on startup, and there are no migrations. For schema changes to existing tables during development, run `make clean` or add Alembic when the project needs it.
 - DuckDB SQL: always pass values as parameters (`?`). Quote identifiers with `_quote()` from `routers/data.py`.
 - In TestClient, background tasks run before the response returns, so tests can assert on a run's final state right away.
+- Logging: `log = logging.getLogger(__name__)` in each module, never `print` (except CLI output). Anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` and shown in the UI. Use WARNING for things a user should see, INFO for progress, and DEBUG for per-request detail.
+- New columns on existing SQLite tables: `init_db()` adds them automatically when they are nullable or have a `server_default` (`db.add_missing_columns`). Other schema changes need `make clean`.
 
 ## BYMA source
 - The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py`, with the `Options` value the website sends for it (copy it from carvalab/openbymadata `internal/api/endpoints.go`). An HTTP 400 usually means a wrong `Options` header.

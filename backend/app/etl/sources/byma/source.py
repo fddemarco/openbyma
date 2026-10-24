@@ -16,10 +16,14 @@ from app.etl.sources.byma.transforms import (
     INTRADAY_RESOLUTIONS,
     MARKET_TZ,
     RESOLUTIONS,
+    closed_day_reason,
     has_trading,
     history_symbol,
     history_to_rows,
     is_daily_series,
+    is_weekend,
+    is_zero_bar,
+    market_today,
     normalise_panel_row,
     normalise_quote,
     parse_settlement,
@@ -79,6 +83,12 @@ def date_chunks(start: datetime, end: datetime, days: int) -> Iterator[tuple[int
         upper = min(cursor + step, end)
         yield int(cursor.timestamp()), int(upper.timestamp())
         cursor = upper
+
+
+def format_days(days: Sequence[date], limit: int = 5) -> str:
+    """``2026-04-07, 2026-04-08 (+3 more)``"""
+    shown = ", ".join(d.isoformat() for d in sorted(days)[:limit])
+    return shown + (f" (+{len(days) - limit} more)" if len(days) > limit else "")
 
 
 def _slug(*parts: str) -> str:
@@ -147,6 +157,7 @@ def _candle_resource(
             return
         # last_value already has the lookback lag applied (re-fetches late corrections).
         begin = ts.last_value or start
+        loaded, zero_days, weekend_days, served_daily = 0, [], [], False
         for frm, to in date_chunks(begin, now, chunk_days):
             payload = client.call(
                 endpoint,
@@ -157,15 +168,42 @@ def _candle_resource(
             if intraday and rows and is_daily_series(rows):
                 # Observed live (2026-10): the free endpoint answers intraday
                 # resolutions with daily bars. Don't store them mislabelled.
-                log.warning(
-                    "BYMA served daily bars for %s resolution %s; skipping", api_symbol, resolution
-                )
+                served_daily = True
                 continue
-            if not settlement:
-                for row in rows:
+            kept = []
+            for row in rows:
+                if is_zero_bar(row):
+                    zero_days.append(row["trade_date"])
+                    continue
+                if is_weekend(row["trade_date"]):
+                    weekend_days.append(row["trade_date"])
+                if not settlement:
                     del row["settlement"]
-            if rows:
-                yield rows
+                kept.append(row)
+            if kept:
+                loaded += len(kept)
+                yield kept
+
+        label = f"{api_symbol} {resolution}"
+        if served_daily:
+            log.warning("%s: BYMA served daily bars for an intraday resolution; skipped", label)
+        if zero_days:
+            weekends = sum(map(is_weekend, zero_days))
+            log.warning(
+                "%s: dropped %d all-zero bar(s) (no prices, no volume) on %s%s",
+                label,
+                len(zero_days),
+                format_days(zero_days),
+                f"; {weekends} on weekends" if weekends else "",
+            )
+        if weekend_days:
+            log.warning(
+                "%s: %d bar(s) with data dated on a weekend (kept, unexpected): %s",
+                label,
+                len(weekend_days),
+                format_days(weekend_days),
+            )
+        log.info("%s: %d bar(s) from %s", label, loaded, begin.date())
 
     return series
 
@@ -272,8 +310,24 @@ def byma_snapshots_source(
             for r in client.call(PANELS[panel]) or []
         ]
 
-    def keep(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [r for r in rows if not skip_untraded or has_trading(r)]
+    def keep(rows: list[dict[str, Any]], what: str) -> list[dict[str, Any]]:
+        """Drop untraded rows; warn when a whole answer is zeros (market closed)."""
+        if not rows:
+            log.warning("BYMA returned no rows for %s", what)
+            return []
+        traded = [r for r in rows if has_trading(r)]
+        if not traded:
+            log.warning(
+                "%s: all %d row(s) are zero (%s); %s",
+                what,
+                len(rows),
+                closed_day_reason(market_today()),
+                "nothing appended" if skip_untraded else "kept (skip_untraded is off)",
+            )
+        elif len(traded) < len(rows):
+            log.debug("%s: %d untraded row(s)", what, len(rows) - len(traded))
+        log.info("%s: %d row(s)", what, len(traded) if skip_untraded else len(rows))
+        return traded if skip_untraded else rows
 
     @dlt.resource(
         write_disposition="append", columns=SNAPSHOT_COLUMNS, schema_contract=SCHEMA_CONTRACT
@@ -281,7 +335,8 @@ def byma_snapshots_source(
     def quotes() -> Iterator[list[dict[str, Any]]]:
         for symbol in tickers:
             rows = client.call(QUOTE, body={"symbol": symbol, "settlementType": code}) or []
-            yield keep([{**normalise_quote(r), "snapshot_at": snapshot_at} for r in rows])
+            rows = [{**normalise_quote(r), "snapshot_at": snapshot_at} for r in rows]
+            yield keep(rows, f"quote {symbol} {settlement}")
 
     @dlt.resource(
         name="panels",
@@ -291,7 +346,7 @@ def byma_snapshots_source(
     )
     def panel_rows() -> Iterator[list[dict[str, Any]]]:
         for panel in panels:
-            yield keep(fetch_panel(panel))
+            yield keep(fetch_panel(panel), f"panel {panel}")
 
     @dlt.resource(
         write_disposition="merge",

@@ -61,6 +61,11 @@ class RunBase(SQLModel):
     finished_at: datetime | None = None
     rows_loaded: int | None = None
     error: str | None = None
+    warnings: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="WARNING log messages emitted during the run",
+    )
 
 
 class Run(RunBase, table=True):

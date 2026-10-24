@@ -1,0 +1,90 @@
+"""Logging setup and per-run warning capture.
+
+``configure_logging()`` sends app logs to stderr and to a rotating file
+(``DATA_DIR/logs/app.log``). ``capture_warnings()`` collects WARNING+ records
+from the ``app`` loggers while a pipeline runs, so they can be stored on the
+``Run`` row and shown in the UI.
+"""
+
+import logging
+import logging.handlers
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from app.config import get_settings
+
+FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+APP_LOGGER = "app"
+_HANDLER_NAME = "openbyma"
+
+# Stored per run; a weekend run over every ticker should not flood the row.
+MAX_RUN_WARNINGS = 100
+
+
+def configure_logging(level: str | None = None) -> None:
+    """Idempotent: safe to call from the app factory, the CLI and tests."""
+    settings = get_settings()
+    app_logger = logging.getLogger(APP_LOGGER)
+    app_logger.setLevel((level or settings.log_level).upper())
+    for handler in list(app_logger.handlers):
+        if handler.get_name() == _HANDLER_NAME:
+            app_logger.removeHandler(handler)
+            handler.close()
+
+    log_dir = settings.data_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    file_handler = logging.handlers.RotatingFileHandler(
+        log_dir / "app.log", maxBytes=5_000_000, backupCount=3, encoding="utf-8"
+    )
+    file_handler.set_name(_HANDLER_NAME)
+    file_handler.setFormatter(logging.Formatter(FORMAT))
+    app_logger.addHandler(file_handler)
+
+    # Console output: one stderr handler on the root logger (uvicorn and dlt share it).
+    root = logging.getLogger()
+    if not any(h.get_name() == _HANDLER_NAME for h in root.handlers):
+        console = logging.StreamHandler()
+        console.set_name(_HANDLER_NAME)
+        console.setFormatter(logging.Formatter(FORMAT))
+        root.addHandler(console)
+    if root.level == logging.NOTSET or root.level > logging.WARNING:
+        root.setLevel(logging.WARNING)
+
+
+class _WarningCollector(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.counts: dict[str, int] = {}
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = record.getMessage()
+        except Exception:  # never let a bad log call break a run
+            msg = str(record.msg)
+        self.counts[msg] = self.counts.get(msg, 0) + 1
+
+    def messages(self) -> list[str]:
+        out = [f"{msg} (x{n})" if n > 1 else msg for msg, n in self.counts.items()]
+        if len(out) > MAX_RUN_WARNINGS:
+            dropped = len(out) - MAX_RUN_WARNINGS + 1
+            out = [*out[: MAX_RUN_WARNINGS - 1], f"... and {dropped} more warnings (see logs)"]
+        return out
+
+
+@contextmanager
+def capture_warnings() -> Iterator[list[str]]:
+    """Collect WARNING+ messages logged under ``app`` (from any thread) into a list.
+
+    The list is filled when the block exits, deduplicated (``(xN)`` suffix)
+    and capped at ``MAX_RUN_WARNINGS``. Runs are serialized by the runner, so
+    everything logged in the window belongs to the current run.
+    """
+    collector = _WarningCollector()
+    result: list[str] = []
+    logger = logging.getLogger(APP_LOGGER)
+    logger.addHandler(collector)
+    try:
+        yield result
+    finally:
+        logger.removeHandler(collector)
+        result.extend(collector.messages())

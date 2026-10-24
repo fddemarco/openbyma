@@ -34,6 +34,31 @@ def to_trade_date(ts: datetime) -> date:
     return ts.astimezone(MARKET_TZ).date()
 
 
+def market_today() -> date:
+    return datetime.now(MARKET_TZ).date()
+
+
+def is_weekend(day: date) -> bool:
+    return day.weekday() >= 5
+
+
+def closed_day_reason(day: date) -> str:
+    """Human explanation for an all-zero answer on ``day`` (market date)."""
+    name = day.strftime("%A")
+    if is_weekend(day):
+        return f"{name} {day}: weekend, the market is closed"
+    return f"{name} {day}: holiday, or the session has not started yet"
+
+
+def is_zero_bar(row: dict[str, Any]) -> bool:
+    """A bar with no information at all: OHLC and volume all zero.
+
+    Not the same as a no-trade bar, where BYMA sets open/high/low and volume
+    to 0 but carries the previous close forward; those are kept.
+    """
+    return not any(row.get(k) for k in ("open", "high", "low", "close", "volume"))
+
+
 def history_to_rows(
     payload: dict[str, Any], symbol: str, settlement: str | None, resolution: str
 ) -> list[dict[str, Any]]:

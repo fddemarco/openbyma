@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import RunWarnings from "@/components/RunWarnings.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { api, type Pipeline, type Run } from "@/lib/api/client";
 import { formatDate, formatDuration } from "@/lib/format";
@@ -15,6 +16,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const pipelineId = computed(() =>
   route.query.pipeline_id ? Number(route.query.pipeline_id) : undefined,
 );
+const hasDetails = (r: Run) => Boolean(r.error) || r.warnings.length > 0;
 const names = computed(() => Object.fromEntries(pipelines.value.map((p) => [p.id, p.name])));
 
 async function load() {
@@ -69,21 +71,31 @@ watch(pipelineId, load);
       <tbody>
         <template v-for="r in runs" :key="r.id">
           <tr
-            :class="{ 'cursor-pointer hover:bg-slate-50': r.error }"
+            :class="{ 'cursor-pointer hover:bg-slate-50': hasDetails(r) }"
             @click="expanded = expanded === r.id ? null : r.id"
           >
             <td>{{ r.id }}</td>
             <td>{{ names[r.pipeline_id] ?? r.pipeline_id }}</td>
-            <td><StatusBadge :status="r.status" /></td>
+            <td class="whitespace-nowrap">
+              <StatusBadge :status="r.status" />
+              <span
+                v-if="r.warnings.length"
+                class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                :title="`${r.warnings.length} warning(s), click to expand`"
+                >⚠ {{ r.warnings.length }}</span
+              >
+            </td>
             <td>{{ formatDate(r.started_at) }}</td>
             <td>{{ r.started_at ? formatDuration(r.started_at, r.finished_at) : "—" }}</td>
             <td>{{ r.rows_loaded ?? "—" }}</td>
           </tr>
-          <tr v-if="expanded === r.id && r.error">
-            <td colspan="6">
-              <pre class="max-h-64 overflow-auto rounded bg-red-50 p-2 text-xs text-red-800">{{
-                r.error
-              }}</pre>
+          <tr v-if="expanded === r.id && hasDetails(r)">
+            <td colspan="6" class="space-y-2">
+              <pre
+                v-if="r.error"
+                class="max-h-64 overflow-auto rounded bg-red-50 p-2 text-xs text-red-800"
+                >{{ r.error }}</pre>
+              <RunWarnings v-if="r.warnings.length" :warnings="r.warnings" />
             </td>
           </tr>
         </template>
