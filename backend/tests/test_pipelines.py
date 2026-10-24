@@ -1,5 +1,9 @@
 def test_crud(client):
-    assert client.get("/api/pipelines/sources").json() == ["example"]
+    assert client.get("/api/pipelines/sources").json() == [
+        "byma_candles",
+        "byma_snapshots",
+        "example",
+    ]
 
     r = client.post("/api/pipelines", json={"name": "demo", "source": "example"})
     assert r.status_code == 201

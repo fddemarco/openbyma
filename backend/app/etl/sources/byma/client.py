@@ -55,6 +55,7 @@ class BymaClient:
         delay: float = 0.2,
         max_attempts: int = 5,
         backoff_factor: float = 1,
+        max_concurrency: int = 4,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.delay = delay
@@ -68,6 +69,8 @@ class BymaClient:
             BROWSER_HEADERS, Origin=self.base_url, Referer=self.base_url + "/"
         )
         self._lock = threading.Lock()
+        # Caps in-flight requests when parallelized resources share this client.
+        self._slots = threading.BoundedSemaphore(max_concurrency)
         self._last_call = 0.0
 
     def url(self, endpoint: Endpoint) -> str:
@@ -91,10 +94,11 @@ class BymaClient:
         json_body = None
         if endpoint.method == "POST":
             json_body = {**(endpoint.default_body or {}), **(body or {})}
-        self._throttle()
-        resp = self.session.request(
-            endpoint.method, self.url(endpoint), params=params, json=json_body, headers=headers
-        )
+        with self._slots:
+            self._throttle()
+            resp = self.session.request(
+                endpoint.method, self.url(endpoint), params=params, json=json_body, headers=headers
+            )
         if not 200 <= resp.status_code < 300:
             raise BymaAPIError(endpoint.path, resp.status_code, resp.text)
         return unwrap(resp.json())

@@ -7,10 +7,13 @@ A ``Pipeline`` row in SQLite references a source by its key here; its
 from collections.abc import Callable
 from typing import Any
 
+from app.etl.sources.byma import byma_candles_source, byma_snapshots_source
 from app.etl.sources.example import example_source
 
 SOURCES: dict[str, Callable[..., Any]] = {
     "example": example_source,
+    "byma_candles": byma_candles_source,
+    "byma_snapshots": byma_snapshots_source,
 }
 
 

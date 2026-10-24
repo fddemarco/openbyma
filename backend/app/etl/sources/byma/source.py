@@ -1,0 +1,277 @@
+"""dlt sources for BYMA Open Data: OHLCV candles and market snapshots."""
+
+import functools
+import logging
+import re
+from collections.abc import Iterator, Sequence
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import dlt
+from dlt.extract.resource import DltResource
+
+from app.etl.sources.byma.client import BymaClient
+from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, QUOTE, Endpoint
+from app.etl.sources.byma.transforms import (
+    INTRADAY_RESOLUTIONS,
+    MARKET_TZ,
+    RESOLUTIONS,
+    history_symbol,
+    history_to_rows,
+    normalise_panel_row,
+    normalise_quote,
+    parse_settlement,
+)
+
+log = logging.getLogger(__name__)
+
+# New columns are fine; a column changing type means the API changed: fail loudly.
+SCHEMA_CONTRACT: Any = {"columns": "evolve", "data_type": "freeze"}
+
+CANDLE_KEY = ("symbol", "settlement", "resolution", "ts_utc")
+INDEX_CANDLE_KEY = ("symbol", "resolution", "ts_utc")  # indices have no settlement
+CANDLE_COLUMNS: Any = {
+    "symbol": {"data_type": "text", "nullable": False},
+    "settlement": {"data_type": "text"},
+    "resolution": {"data_type": "text", "nullable": False},
+    "ts_utc": {"data_type": "timestamp", "nullable": False},
+    "trade_date": {"data_type": "date"},
+    **{p: {"data_type": "double"} for p in ("open", "high", "low", "close")},
+    "volume": {"data_type": "bigint"},
+}
+SNAPSHOT_COLUMNS: Any = {
+    "snapshot_at": {"data_type": "timestamp"},
+    "volume": {"data_type": "bigint"},
+    "turnover": {"data_type": "double"},
+    "last_price": {"data_type": "double"},
+    "trade_time": {"data_type": "time"},
+}
+
+
+def market_start(day: str | date) -> datetime:
+    """Midnight Buenos Aires of ``day`` as an aware UTC datetime."""
+    d = date.fromisoformat(day) if isinstance(day, str) else day
+    return datetime(d.year, d.month, d.day, tzinfo=MARKET_TZ).astimezone(UTC)
+
+
+def date_chunks(start: datetime, end: datetime, days: int) -> Iterator[tuple[int, int]]:
+    """Split ``[start, end]`` into consecutive ``(from, to)`` Unix-second windows."""
+    step = timedelta(days=days)
+    cursor = start
+    while cursor < end:
+        upper = min(cursor + step, end)
+        yield int(cursor.timestamp()), int(upper.timestamp())
+        cursor = upper
+
+
+def _slug(*parts: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "_", "_".join(parts).lower()).strip("_")
+
+
+def discover_symbols(client: BymaClient, panels: Sequence[str], settlement: str) -> list[str]:
+    """Ticker universe from the panel endpoints, filtered by settlement."""
+    _, label = parse_settlement(settlement)
+    found: dict[str, None] = {}
+    for panel in panels:
+        for raw in client.call(PANELS[panel]) or []:
+            row = normalise_panel_row(raw)
+            if row.get("symbol") and row.get("settlement") == label:
+                found[row["symbol"]] = None
+    return list(found)
+
+
+def _candle_resource(
+    client: BymaClient,
+    *,
+    table: str,
+    endpoint: Endpoint,
+    symbol: str,
+    settlement: str | None,
+    resolution: str,
+    start: datetime,
+    chunk_days: int,
+    lookback: timedelta,
+    market_open: Any,
+) -> DltResource:
+    """One resource per series, so each keeps its own incremental cursor."""
+    api_symbol = history_symbol(symbol, settlement) if settlement else symbol
+    intraday = resolution in INTRADAY_RESOLUTIONS
+    columns = (
+        CANDLE_COLUMNS
+        if settlement
+        else {k: v for k, v in CANDLE_COLUMNS.items() if k != "settlement"}
+    )
+
+    @dlt.resource(
+        name=_slug(table, symbol, settlement or "", resolution),
+        table_name=table,
+        write_disposition="merge",
+        primary_key=CANDLE_KEY if settlement else INDEX_CANDLE_KEY,
+        columns=columns,
+        schema_contract=SCHEMA_CONTRACT,
+        parallelized=True,
+    )
+    def series(
+        ts: dlt.sources.incremental[datetime] = dlt.sources.incremental(
+            "ts_utc", initial_value=start, lag=lookback.total_seconds()
+        ),
+    ) -> Iterator[list[dict[str, Any]]]:
+        now = datetime.now(UTC)
+        loaded_until = ts.get_state().get("last_value")
+        if (
+            intraday
+            and loaded_until is not None
+            and loaded_until.astimezone(MARKET_TZ).date() == now.astimezone(MARKET_TZ).date()
+            and not market_open()
+        ):
+            log.info(
+                "Skipping %s %s: market closed and today already loaded", api_symbol, resolution
+            )
+            return
+        # last_value already has the lookback lag applied (re-fetches late corrections).
+        begin = ts.last_value or start
+        for frm, to in date_chunks(begin, now, chunk_days):
+            payload = client.call(
+                endpoint,
+                params={"symbol": api_symbol, "resolution": resolution, "from": frm, "to": to},
+            )
+            log.debug("BYMA %s %s %s..%s", api_symbol, resolution, frm, to)
+            rows = history_to_rows(payload, symbol, settlement, resolution)
+            if not settlement:
+                for row in rows:
+                    del row["settlement"]
+            if rows:
+                yield rows
+
+    return series
+
+
+@dlt.source(name="byma_candles")
+def byma_candles_source(
+    symbols: Sequence[str] = (),
+    settlement: str = "24HS",
+    resolutions: Sequence[str] = ("D",),
+    start_date: str = "2024-01-01",
+    include_indices: Sequence[str] = (),
+    panels: Sequence[str] = ("leading-equity",),
+    chunk_days_daily: int = 365,
+    chunk_days_intraday: int = 5,
+    lookback_days_daily: float = 3,
+    lookback_days_intraday: float = 1,
+    delay: float = 0.2,
+    timeout: float = 20,
+    workers: int = 4,
+) -> list[DltResource]:
+    """OHLCV candles per (symbol, settlement, resolution) into ``candles``.
+
+    ``symbols`` empty means every ticker listed in ``panels`` for ``settlement``.
+    ``include_indices`` (e.g. ``["M"]`` for S&P Merval) loads ``index_candles``.
+    """
+    for r in resolutions:
+        if r not in RESOLUTIONS:
+            raise ValueError(f"Unknown resolution {r!r}. Use one of {RESOLUTIONS}.")
+    _, label = parse_settlement(settlement)
+    client = BymaClient(timeout=timeout, delay=delay, max_concurrency=workers)
+    tickers = [s.strip().upper() for s in symbols if s.strip()] or discover_symbols(
+        client, panels, label
+    )
+    start = market_start(start_date)
+    market_open = functools.cache(client.market_open)
+
+    def spec(resolution: str) -> dict[str, Any]:
+        intraday = resolution in INTRADAY_RESOLUTIONS
+        return {
+            "resolution": resolution,
+            "start": start,
+            "chunk_days": chunk_days_intraday if intraday else chunk_days_daily,
+            "lookback": timedelta(days=lookback_days_intraday if intraday else lookback_days_daily),
+            "market_open": market_open,
+        }
+
+    resources = [
+        _candle_resource(
+            client, table="candles", endpoint=HISTORY, symbol=s, settlement=label, **spec(r)
+        )
+        for s in dict.fromkeys(tickers)
+        for r in resolutions
+    ]
+    resources += [
+        _candle_resource(
+            client,
+            table="index_candles",
+            endpoint=INDEX_HISTORY,
+            symbol=i,
+            settlement=None,
+            **spec(r),
+        )
+        for i in dict.fromkeys(include_indices)
+        for r in resolutions
+    ]
+    return resources
+
+
+@dlt.source(name="byma_snapshots")
+def byma_snapshots_source(
+    symbols: Sequence[str] = (),
+    settlement: str = "24HS",
+    panels: Sequence[str] = tuple(PANELS),
+    delay: float = 0.2,
+    timeout: float = 20,
+) -> list[DltResource]:
+    """Point-in-time quotes (per configured symbol) and full panel snapshots.
+
+    Run on a schedule during market hours to build an intraday series of
+    cumulative volume. ``instruments`` is the ticker universe seen in panels.
+    """
+    unknown = set(panels) - set(PANELS)
+    if unknown:
+        raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(PANELS)}")
+    code, _ = parse_settlement(settlement)
+    client = BymaClient(timeout=timeout, delay=delay)
+    tickers = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
+
+    @dlt.resource(
+        write_disposition="append", columns=SNAPSHOT_COLUMNS, schema_contract=SCHEMA_CONTRACT
+    )
+    def quotes() -> Iterator[list[dict[str, Any]]]:
+        snapshot_at = datetime.now(UTC)
+        for symbol in tickers:
+            rows = client.call(QUOTE, body={"symbol": symbol, "settlementType": code}) or []
+            yield [{**normalise_quote(r), "snapshot_at": snapshot_at} for r in rows]
+
+    @dlt.resource(
+        name="panels",
+        write_disposition="append",
+        columns=SNAPSHOT_COLUMNS,
+        schema_contract=SCHEMA_CONTRACT,
+    )
+    def panel_rows() -> Iterator[list[dict[str, Any]]]:
+        snapshot_at = datetime.now(UTC)
+        for panel in panels:
+            rows = client.call(PANELS[panel]) or []
+            yield [
+                {**normalise_panel_row(r), "panel": panel, "snapshot_at": snapshot_at} for r in rows
+            ]
+
+    @dlt.transformer(
+        data_from=panel_rows,
+        write_disposition="merge",
+        primary_key=("symbol", "settlement"),
+        schema_contract=SCHEMA_CONTRACT,
+    )
+    def instruments(rows: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+        yield [
+            {
+                "symbol": r["symbol"],
+                "settlement": r.get("settlement"),
+                "panel": r["panel"],
+                "security_type": r.get("security_type"),
+                "security_sub_type": r.get("security_sub_type"),
+                "currency": r.get("currency"),
+                "market": r.get("market"),
+                "last_seen_at": r["snapshot_at"],
+            }
+            for r in rows
+        ]
+
+    return [quotes, panel_rows, instruments]
