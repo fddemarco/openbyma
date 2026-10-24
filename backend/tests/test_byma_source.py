@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -14,13 +13,10 @@ from typer.testing import CliRunner
 
 from app.etl.sources.byma import (
     MAX_HISTORY_DAYS,
-    MarketRow,
     byma_candles_source,
-    byma_snapshots_source,
-    endpoints,
 )
 from app.market import BYMA, MarketCalendar, date_chunks
-from tests.byma_fixtures import DAILY, PREFIX, FakeByma, PipelineFactory, fixture_name, load
+from tests.byma_fixtures import DAILY, FakeByma, PipelineFactory, load
 
 PINNED = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 24, 15))
 
@@ -192,77 +188,28 @@ def test_invalid_resolution_rejected() -> None:
         byma_candles_source(symbols=["GGAL"], resolutions=["15"])
 
 
-def test_snapshots_load(
+def test_instruments_refreshed_from_panels(
     api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
 ) -> None:
     FakeByma(api_mock)
     pipeline = make_pipeline()
-    pipeline.run(byma_snapshots_source(symbols=["GGAL"], delay=0))
-
-    assert query(tmp_path, "select symbol, last_price, volume, trades from byma.quotes") == [
-        ("GGAL", 5830.0, 921069, 2966)
-    ]
-    traded = {
-        p: sum(MarketRow.model_validate(r).has_trading() for r in _panel_rows(p))
-        for p in endpoints.PANELS
-    }
-    assert traded["cedears"] == 2  # the fixture has one untraded CEDEAR row
-    expected = sorted(traded.items())
-    assert query(tmp_path, "select panel, count(*) from byma.panels group by 1 order by 1") == (
-        expected
-    )
-    assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
-
-    pipeline.run(byma_snapshots_source(symbols=["GGAL"], delay=0))
-    assert query(tmp_path, "select count(*) from byma.panels") == [(2 * sum(traded.values()),)]
-    assert query(tmp_path, "select count(distinct snapshot_at) from byma.quotes") == [(2,)]
-    assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
-
-
-def test_snapshots_skip_untraded_rows_but_keep_instruments(
-    api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
-) -> None:
-    zeroed = load("leading-equity")
-    for r in zeroed["data"]:
-        r.update(settlementPrice=0, volume=0, volumeAmount=0)
-    api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=True)
-    api_mock.post(PREFIX + "leading-equity", json=zeroed)
-    api_mock.post(PREFIX + endpoints.QUOTE.path, json=load(fixture_name(endpoints.QUOTE.path)))
-    pipeline = make_pipeline()
-    pipeline.run(byma_snapshots_source(symbols=["GGAL"], panels=["leading-equity"], delay=0))
-    assert query(tmp_path, "select count(*) from byma.quotes") == [(1,)]
-    assert query(tmp_path, "select count(*) from byma.instruments") == [(3,)]
-    tables = {t[0] for t in query(tmp_path, "select table_name from duckdb_tables()")}
-    assert "panels" not in tables
-
-
-def test_snapshots_skip_quotes_and_panels_when_market_closed(
-    api_mock: responses.RequestsMock,
-    make_pipeline: PipelineFactory,
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    FakeByma(api_mock, market_open=False)
-    after_close = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 23, 21, 30))
-    make_pipeline().run(byma_snapshots_source(symbols=["GGAL"], delay=0, market=after_close))
-
-    tables = {t[0] for t in query(tmp_path, "select table_name from duckdb_tables()")}
-    assert not {"quotes", "panels"} & tables
-    assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
-    assert not any(endpoints.QUOTE.path in (c.request.url or "") for c in api_mock.calls)
-    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-    assert warnings == [
-        "BYMA reports the market closed at 2026-10-23 18:30; quotes and panels skipped, "
-        "instruments refreshed"
+    pipeline.run(candles(symbols=["GGAL"], panels=["leading-equity", "cedears"]))
+    rows = _panel_rows("leading-equity") + _panel_rows("cedears")
+    assert query(tmp_path, "select count(*) from byma.instruments") == [(len(rows),)]
+    assert query(tmp_path, "select distinct panel from byma.instruments order by 1") == [
+        ("cedears",),
+        ("leading-equity",),
     ]
 
+    pipeline.run(candles(symbols=["GGAL"], panels=["leading-equity", "cedears"]))
+    assert query(tmp_path, "select count(*) from byma.instruments") == [(len(rows),)]
+    panel_calls = [c for c in api_mock.calls if (c.request.url or "").endswith("/cedears")]
+    assert len(panel_calls) == 2  # one per run, though tickers and instruments both read it
 
-def test_snapshots_when_closed_can_be_forced(
-    api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
-) -> None:
-    FakeByma(api_mock, market_open=False)
-    make_pipeline().run(byma_snapshots_source(symbols=["GGAL"], delay=0, skip_when_closed=False))
-    assert query(tmp_path, "select count(*) from byma.quotes") == [(1,)]
+
+def test_unknown_panel_rejected() -> None:
+    with pytest.raises(ValueError, match="Unknown panels"):
+        byma_candles_source(symbols=["GGAL"], panels=["nope"])
 
 
 def test_byma_pipeline_through_api(client: TestClient, api_mock: responses.RequestsMock) -> None:
@@ -275,7 +222,7 @@ def test_byma_pipeline_through_api(client: TestClient, api_mock: responses.Reque
     run = client.post(f"/api/pipelines/{pipeline_id}/run").json()
     run = client.get(f"/api/runs/{run['id']}").json()
     assert run["status"] == "success", run["error"]
-    assert run["rows_loaded"] == 5
+    assert run["rows_loaded"] == 8  # 5 bars + 3 instruments from leading-equity
     tables = client.get("/api/data/tables").json()
     assert {"schema_name": "byma", "table_name": "candles", "row_count": 5} in tables
 
@@ -297,7 +244,7 @@ def test_cli_creates_pipeline_and_runs(
         argv = ["candles", "--symbols", "GGAL", "--since", "2026-09-01", "--resolution", "D"]
         first = runner.invoke(load_byma.cli, argv)
         assert first.exit_code == 0, first.output
-        assert "Run 1: success rows_loaded=5" in first.output
+        assert "Run 1: success rows_loaded=8" in first.output  # 5 bars + 3 instruments
         refreshed = runner.invoke(load_byma.cli, [*argv, "--full-refresh"])
         assert refreshed.exit_code == 0, refreshed.output
         with warehouse.cursor() as duck_cursor:

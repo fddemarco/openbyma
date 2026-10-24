@@ -25,8 +25,6 @@ class MarketClock(Protocol):
 
     def is_midnight(self, instant: DateTime) -> bool: ...
 
-    def closed_reason(self, day: Date | None = None) -> str: ...
-
     def market_date_of(self, instant: datetime) -> Date: ...
 
 
@@ -78,14 +76,6 @@ class MarketCalendar:
 
     def is_midnight(self, instant: DateTime) -> bool:
         return instant.in_tz(self.timezone).time() == pendulum.time(0)
-
-    def closed_reason(self, day: Date | None = None) -> str:
-        """Why an all-zero answer on ``day`` (default today) is expected."""
-        market_day = day or self.today()
-        label = f"{market_day.format('dddd')} {market_day}"
-        if is_weekend(market_day):
-            return f"{label}: weekend, the market is closed"
-        return f"{label}: holiday, or the session has not started yet"
 
     def market_date_of(self, instant: datetime) -> Date:
         """Market date of a stdlib ``datetime``; naive values are UTC (SQLite stores UTC)."""

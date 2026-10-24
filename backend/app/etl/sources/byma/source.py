@@ -1,8 +1,8 @@
-"""dlt sources for BYMA Open Data: OHLCV candles and market snapshots.
+"""dlt source for BYMA Open Data: daily OHLCV candles and the instruments they come from.
 
-The ``@dlt.source`` factories only wire things up; the logic lives in
+The ``@dlt.source`` factory only wires things up; the logic lives in
 ``CandleSeriesLoader`` (one history series: chunked fetches, filtering and
-warnings) and ``SnapshotReader`` (panels and quotes at one instant).
+warnings).
 """
 
 import functools
@@ -21,14 +21,8 @@ from pydantic_extra_types.pendulum_dt import DateTime as DateTimeField
 from pydantic_extra_types.pendulum_dt import Duration as DurationField
 
 from app.etl.sources.byma.client import BymaApi, BymaAPIError, BymaClient
-from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, QUOTE, Endpoint
-from app.etl.sources.byma.models import (
-    CandleBatch,
-    HistoryPayload,
-    MarketRow,
-    PanelSnapshot,
-    QuoteSnapshot,
-)
+from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, Endpoint
+from app.etl.sources.byma.models import CandleBatch, HistoryPayload
 from app.etl.sources.byma.settlement import Settlement, Ticker
 from app.market import BYMA, MarketClock, date_chunks, is_weekend
 
@@ -54,13 +48,6 @@ CANDLE_COLUMNS: Any = {
     "trade_date": {"data_type": "date"},
     **{p: {"data_type": "double"} for p in ("open", "high", "low", "close")},
     "volume": {"data_type": "bigint"},
-}
-SNAPSHOT_COLUMNS: Any = {
-    "snapshot_at": {"data_type": "timestamp"},
-    "volume": {"data_type": "bigint"},
-    "turnover": {"data_type": "double"},
-    "last_price": {"data_type": "double"},
-    "trade_time": {"data_type": "time"},
 }
 
 
@@ -256,50 +243,6 @@ class CandleSeriesLoader:
         return series
 
 
-class SnapshotReader:
-    """Panels and quotes at one instant; drops untraded rows and explains all-zero answers."""
-
-    def __init__(
-        self, client: BymaApi, skip_untraded: bool = True, market: MarketClock = BYMA
-    ) -> None:
-        self.client, self.skip_untraded, self.market = client, skip_untraded, market
-        self.snapshot_at = market.now().in_tz("UTC")
-        self.panel = functools.cache(self._panel)  # one request per panel per run
-
-    def _panel(self, name: str) -> list[PanelSnapshot]:
-        return [
-            PanelSnapshot.model_validate({**r, "panel": name, "snapshot_at": self.snapshot_at})
-            for r in self.client.call(PANELS[name]) or []
-        ]
-
-    def quote(self, symbol: str, settlement: Settlement) -> list[QuoteSnapshot]:
-        body = {"symbol": symbol, "settlementType": settlement.code()}
-        return [
-            QuoteSnapshot.model_validate({**r, "snapshot_at": self.snapshot_at})
-            for r in self.client.call(QUOTE, body=body) or []
-        ]
-
-    def keep(self, rows: Sequence[MarketRow], what: str) -> list[dict[str, Any]]:
-        """Rows to append; warns on empty answers and on all-zero (market closed) ones."""
-        if not rows:
-            log.warning("BYMA returned no rows for %s", what)
-            return []
-        traded = [r for r in rows if r.has_trading()]
-        if not traded:
-            log.warning(
-                "%s: all %d row(s) are zero (%s); %s",
-                what,
-                len(rows),
-                self.market.closed_reason(),
-                "nothing appended" if self.skip_untraded else "kept (skip_untraded is off)",
-            )
-        elif len(traded) < len(rows):
-            log.debug("%s: %d untraded row(s)", what, len(rows) - len(traded))
-        kept = traded if self.skip_untraded else list(rows)
-        log.info("%s: %d row(s)", what, len(kept))
-        return [r.row() for r in kept]
-
-
 @dlt.source(name="byma_candles")
 def byma_candles_source(
     symbols: Sequence[str] = (),
@@ -327,11 +270,15 @@ def byma_candles_source(
 
     ``symbols`` empty means every ticker listed in ``panels`` for ``settlement``.
     ``include_indices`` (e.g. ``["M"]`` for S&P Merval) loads ``index_candles``.
+    ``instruments`` is refreshed from ``panels`` on every run (all settlements).
     ``market`` is the clock (tests pass one with a fixed "today").
     """
     for r in resolutions:
         if r not in RESOLUTIONS:
             raise ValueError(f"Unknown resolution {r!r}. Use one of {RESOLUTIONS}.")
+    unknown = set(panels) - set(PANELS)
+    if unknown:
+        raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(PANELS)}")
     window = Settlement.parse(settlement)
     client = BymaClient(
         timeout=timeout, delay=delay, max_concurrency=workers, max_attempts=retry_attempts
@@ -354,71 +301,7 @@ def byma_candles_source(
             market_open=market_open,
         )
 
-    series = [(HISTORY, t) for t in dict.fromkeys(tickers)]
-    series += [(INDEX_HISTORY, Ticker.of(i)) for i in dict.fromkeys(include_indices)]
-    return [
-        CandleSeriesLoader(client, endpoint, ticker, spec(r), market).resource()
-        for endpoint, ticker in series
-        for r in resolutions
-    ]
-
-
-@dlt.source(name="byma_snapshots")
-def byma_snapshots_source(
-    symbols: Sequence[str] = (),
-    settlement: str = "24HS",
-    panels: Sequence[str] = tuple(PANELS),
-    delay: float = 0.2,
-    timeout: float = 20,
-    skip_untraded: bool = True,
-    skip_when_closed: bool = True,
-    market: MarketClock = BYMA,
-) -> list[DltResource]:
-    """Point-in-time quotes (per configured symbol) and full panel snapshots.
-
-    Run on a schedule during market hours to build an intraday series of
-    cumulative volume. ``instruments`` is the ticker universe seen in panels.
-    ``skip_untraded`` drops snapshot rows with no price and no volume (outside
-    trading days BYMA zeroes every row); ``instruments`` always gets all rows.
-    ``skip_when_closed`` skips quotes and panels when BYMA reports the market
-    closed: after the close they keep the day's final values, so every later
-    run would append the same closing snapshot again.
-    """
-    unknown = set(panels) - set(PANELS)
-    if unknown:
-        raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(PANELS)}")
-    window = Settlement.parse(settlement)
-    client = BymaClient(timeout=timeout, delay=delay)
-    reader = SnapshotReader(client, skip_untraded, market)
-    tickers = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
-    take_snapshot = not skip_when_closed or client.market_open()
-    if not take_snapshot:
-        log.warning(
-            "BYMA reports the market closed at %s; quotes and panels skipped, "
-            "instruments refreshed",
-            market.now().format("YYYY-MM-DD HH:mm"),
-        )
-
-    @dlt.resource(
-        write_disposition="append", columns=SNAPSHOT_COLUMNS, schema_contract=SCHEMA_CONTRACT
-    )
-    def quotes() -> Iterator[list[dict[str, Any]]]:
-        if not take_snapshot:
-            return
-        for symbol in tickers:
-            yield reader.keep(reader.quote(symbol, window), f"quote {symbol} {window}")
-
-    @dlt.resource(
-        name="panels",
-        write_disposition="append",
-        columns=SNAPSHOT_COLUMNS,
-        schema_contract=SCHEMA_CONTRACT,
-    )
-    def panel_rows() -> Iterator[list[dict[str, Any]]]:
-        if not take_snapshot:
-            return
-        for name in panels:
-            yield reader.keep(reader.panel(name), f"panel {name}")
+    seen_at = market.now().in_tz("UTC")
 
     @dlt.resource(
         write_disposition="merge",
@@ -427,6 +310,15 @@ def byma_snapshots_source(
     )
     def instruments() -> Iterator[list[dict[str, Any]]]:
         for name in panels:
-            yield [s.instrument().row() for s in reader.panel(name)]
+            yield [row.instrument(name, seen_at).row() for row in client.panel(name)]
 
-    return [quotes, panel_rows, instruments]
+    series = [(HISTORY, t) for t in dict.fromkeys(tickers)]
+    series += [(INDEX_HISTORY, Ticker.of(i)) for i in dict.fromkeys(include_indices)]
+    return [
+        instruments,
+        *(
+            CandleSeriesLoader(client, endpoint, ticker, spec(r), market).resource()
+            for endpoint, ticker in series
+            for r in resolutions
+        ),
+    ]

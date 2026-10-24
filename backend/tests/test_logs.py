@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
 from app import db
-from app.etl.sources.byma import endpoints
 from app.logs import MAX_RUN_WARNINGS, WarningCollector, capture_warnings, configure_logging
 from tests.byma_fixtures import PREFIX, FakeByma
 
@@ -90,12 +89,10 @@ def api_mock() -> Iterator[responses.RequestsMock]:
         yield mock
 
 
-def _run_pipeline(
-    client: TestClient, params: dict[str, Any], source: str = "byma_candles"
-) -> dict[str, Any]:
+def _run_pipeline(client: TestClient, params: dict[str, Any]) -> dict[str, Any]:
     pipeline_id = client.post(
         "/api/pipelines",
-        json={"name": "p", "source": source, "dataset": "byma", "params": params},
+        json={"name": "p", "source": "byma_candles", "dataset": "byma", "params": params},
     ).json()["id"]
     run_id = client.post(f"/api/pipelines/{pipeline_id}/run").json()["id"]
     return client.get(f"/api/runs/{run_id}").json()
@@ -107,7 +104,7 @@ def test_run_stores_warnings(client: TestClient, api_mock: responses.RequestsMoc
         fake.daily[k][1] = 0
     run = _run_pipeline(client, {"symbols": ["GGAL"], "start_date": "2026-09-01", "delay": 0})
     assert run["status"] == "success"
-    assert run["rows_loaded"] == 4
+    assert run["rows_loaded"] == 7  # 4 bars + 3 instruments
     assert run["warnings"] == [
         "GGAL 24HS D: dropped 1 all-zero bar(s) (no prices, no volume) on 2026-09-17"
     ]
@@ -123,10 +120,10 @@ def test_clean_run_has_empty_warnings(client: TestClient, api_mock: responses.Re
 def test_failed_run_keeps_earlier_warnings_but_not_the_failure(
     client: TestClient, api_mock: responses.RequestsMock
 ) -> None:
-    api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=True)
     api_mock.post(PREFIX + "etf", json=[])
     api_mock.post(PREFIX + "cedears", status=400, body="bad")
-    run = _run_pipeline(client, {"panels": ["etf", "cedears"], "delay": 0}, source="byma_snapshots")
+    params = {"panels": ["etf", "cedears"], "delay": 0, "retry_attempts": 1}
+    run = _run_pipeline(client, params)
     assert run["status"] == "failed"
     assert "HTTP 400" in run["error"]
     assert run["warnings"] == ["BYMA returned no rows for panel etf"]

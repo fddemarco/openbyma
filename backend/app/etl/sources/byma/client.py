@@ -4,6 +4,7 @@ Uses dlt's retrying requests client (connection errors, timeouts, 429 and 5xx
 are retried with exponential backoff). TLS verification stays on.
 """
 
+import logging
 import threading
 import time
 from collections.abc import Sequence
@@ -21,6 +22,8 @@ from app.etl.sources.byma.endpoints import (
 )
 from app.etl.sources.byma.models import MarketRow, SearchMatch
 from app.etl.sources.byma.settlement import Settlement, Ticker
+
+log = logging.getLogger(__name__)
 
 # Browser-like headers, copied from carvalab/openbymadata internal/api/client.go.
 BROWSER_HEADERS = {
@@ -73,6 +76,8 @@ class BymaApi(Protocol):
 
     def market_open(self) -> bool: ...
 
+    def panel(self, name: str) -> list[MarketRow]: ...
+
     def tickers_in(self, panels: Sequence[str], settlement: Settlement) -> list[Ticker]: ...
 
 
@@ -103,6 +108,7 @@ class BymaClient:
         # Caps in-flight requests when parallelized resources share this client.
         self._slots = threading.BoundedSemaphore(max_concurrency)
         self._last_call = 0.0
+        self._panels: dict[str, list[MarketRow]] = {}
 
     def url(self, endpoint: Endpoint) -> str:
         return self.base_url + API_PREFIX + endpoint.path
@@ -143,8 +149,17 @@ class BymaClient:
         return [SearchMatch.model_validate(m) for m in matches]
 
     def panel(self, name: str) -> list[MarketRow]:
-        """Rows of one panel (``leading-equity``, ``general-equity``, ``cedears``, ``etf``)."""
-        return [MarketRow.model_validate(r) for r in self.call(PANELS[name]) or []]
+        """Rows of one panel (``leading-equity``, ``general-equity``, ``cedears``, ``etf``).
+
+        Fetched once per client: a run reads the panels both for the ticker
+        universe and for ``instruments``.
+        """
+        if name not in self._panels:
+            rows = [MarketRow.model_validate(r) for r in self.call(PANELS[name]) or []]
+            if not rows:
+                log.warning("BYMA returned no rows for panel %s", name)
+            self._panels[name] = rows
+        return self._panels[name]
 
     def tickers_in(self, panels: Sequence[str], settlement: Settlement) -> list[Ticker]:
         """The ticker universe listed in ``panels`` for one settlement window."""

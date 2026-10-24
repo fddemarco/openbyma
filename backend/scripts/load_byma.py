@@ -1,11 +1,10 @@
 """Load BYMA data from the command line through the app's pipeline runner.
 
-Creates or updates the ``byma-candles`` / ``byma-snapshots`` pipeline rows, so
-CLI runs show up in the UI's run history. Stop ``make dev-api`` first: DuckDB
-allows one writer process per file.
+Creates or updates the ``byma-candles`` pipeline row, so CLI runs show up in
+the UI's run history. Stop ``make dev-api`` first: DuckDB allows one writer
+process per file.
 
     uv run python -m scripts.load_byma candles --symbols GGAL,YPFD --resolution D
-    uv run python -m scripts.load_byma snapshots --symbols GGAL,YPFD
 """
 
 import logging
@@ -23,15 +22,18 @@ from app.models import Pipeline, Run, RunStatus, require_id
 cli = typer.Typer(help=__doc__, no_args_is_help=True, add_completion=False)
 
 
-class SnapshotParams(BaseModel):
+@cli.callback()
+def main() -> None:
+    # A callback keeps `candles` a subcommand: Typer flattens single-command apps.
+    pass
+
+
+class CandleParams(BaseModel):
     """Source arguments set from the CLI; unset ones keep the pipeline's saved value."""
 
     symbols: list[str] | None = None
     settlement: str | None = None
     panels: list[str] | None = None
-
-
-class CandleParams(SnapshotParams):
     resolutions: list[str] | None = None
     start_date: str | None = None
     backfill_days: int | None = None
@@ -128,23 +130,6 @@ def candles(
         include_indices=comma_separated(indices),
     )
     load("byma_candles", params.model_dump(exclude_none=True), dataset, full_refresh)
-
-
-@cli.command()
-def snapshots(
-    symbols: Symbols = None,
-    panels: Panels = None,
-    settlement: SettlementOption = None,
-    dataset: Dataset = "byma",
-    full_refresh: FullRefresh = False,
-    verbose: Verbose = False,
-) -> None:
-    """Quotes for --symbols and full panel snapshots (append)."""
-    setup_logging(verbose)
-    params = SnapshotParams(
-        symbols=comma_separated(symbols), panels=comma_separated(panels), settlement=settlement
-    )
-    load("byma_snapshots", params.model_dump(exclude_none=True), dataset, full_refresh)
 
 
 if __name__ == "__main__":

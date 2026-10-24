@@ -51,17 +51,6 @@ def _seed_warehouse() -> None:
             "INSERT INTO byma.instruments VALUES ('GGAL','24HS','ARS'), ('YPFD','24HS','ARS'), "
             "('GGALD','24HS','USD')"
         )
-        duck_cursor.execute("CREATE TABLE byma.panels (symbol TEXT, snapshot_at TIMESTAMPTZ)")
-        duck_cursor.execute(
-            """
-            INSERT INTO byma.panels VALUES
-              ('GGAL', '2026-10-22 14:00:00+00'), ('YPFD', '2026-10-22 14:00:00+00'),
-              ('GGAL', '2026-10-22 15:00:00+00'),
-              ('GGAL', '2026-10-23 02:30:00+00')  -- 23:30 on the 22nd in Buenos Aires
-            """
-        )
-        duck_cursor.execute("CREATE TABLE byma.quotes (symbol TEXT, snapshot_at TIMESTAMPTZ)")
-        duck_cursor.execute("INSERT INTO byma.quotes VALUES ('GGAL', '2026-10-22 15:00:00+00')")
 
 
 def _seed_runs() -> int:
@@ -127,11 +116,10 @@ def test_calendar_aggregates(seeded: tuple[TestClient, int]) -> None:
     oct22 = days["2026-10-22"]
     assert oct22["tickers"] == 4 and oct22["traded"] == 3  # ILLQ had no volume
     assert oct22["index_close"] == 102000 and oct22["index_change"] == pytest.approx(0.02)
-    assert oct22["snapshots"] == 3  # 14:00, 15:00 (panels + quotes share it), 23:30 local
     assert (oct22["runs"], oct22["runs_failed"], oct22["runs_with_warnings"]) == (3, 1, 1)
     assert oct22["rows_loaded"] == 15
 
-    assert days["2026-10-23"]["snapshots"] == 0 and days["2026-10-23"]["runs"] == 0
+    assert days["2026-10-23"]["runs"] == 0
     assert days["2026-10-24"]["weekend"] and days["2026-10-24"]["runs"] == 1
     assert not days["2026-10-23"]["weekend"]
 
@@ -145,7 +133,6 @@ def test_calendar_aggregates(seeded: tuple[TestClient, int]) -> None:
     summary = body["summary"]
     assert summary["first_date"] == "2026-10-21" and summary["last_date"] == "2026-10-22"
     assert (summary["trading_days"], summary["tickers"], summary["bars"]) == (2, 4, 6)
-    assert summary["snapshots"] == 3
     assert (summary["runs"], summary["runs_failed"], summary["runs_with_warnings"]) == (4, 1, 1)
     assert summary["last_run_at"].startswith("2026-10-24T12:00")
 

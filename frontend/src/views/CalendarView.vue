@@ -114,7 +114,7 @@ const tickerTables = computed(() => {
       <p v-if="error" class="mb-2 text-sm text-red-600">{{ error }}</p>
 
       <!-- Summary for the month shown (date coverage is for the whole dataset). -->
-      <dl v-if="calendar" class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl v-if="calendar" class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div class="rounded-md border border-slate-200 p-2">
           <dt class="text-xs text-slate-500">Candle coverage</dt>
           <dd class="text-sm font-semibold">
@@ -133,10 +133,6 @@ const tickerTables = computed(() => {
               >/ {{ formatCompact(calendar.summary.bars) }}</span
             >
           </dd>
-        </div>
-        <div class="rounded-md border border-slate-200 p-2">
-          <dt class="text-xs text-slate-500">Snapshots</dt>
-          <dd class="text-xl font-semibold tabular-nums">{{ calendar.summary.snapshots }}</dd>
         </div>
         <div class="rounded-md border border-slate-200 p-2">
           <dt class="text-xs text-slate-500">Runs (✕ failed · ⚠ warnings)</dt>
@@ -167,7 +163,7 @@ const tickerTables = computed(() => {
         @select="(d: string) => go({ day: d })"
       />
 
-      <!-- Legend: shade = tickers traded; glyphs = runs/snapshots; text = Merval day move. -->
+      <!-- Legend: shade = tickers traded; glyphs = runs; text = Merval day move. -->
       <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
         <div v-if="legend.length" class="flex items-center gap-1">
           <span>Tickers traded:</span>
@@ -180,7 +176,7 @@ const tickerTables = computed(() => {
           </span>
         </div>
         <span>▲▼ Merval day change · ⤓ series break</span>
-        <span>✓ runs ok · ✕ failed · ⚠ with warnings · ◷ snapshots</span>
+        <span>✓ runs ok · ✕ failed · ⚠ with warnings</span>
         <span class="flex items-center gap-1"
           ><span class="inline-block h-3 w-5 rounded-sm border border-slate-100 bg-slate-50" />
           weekend</span
@@ -209,7 +205,6 @@ const tickerTables = computed(() => {
             Merval {{ formatPct(detail.day.index_change) }} (close
             {{ detail.day.index_close?.toLocaleString() }}).
           </template>
-          <template v-if="detail.day.snapshots"> {{ detail.day.snapshots }} snapshot(s).</template>
         </p>
 
         <div v-if="detail.day.tickers" class="mb-4 grid gap-4 md:grid-cols-3">

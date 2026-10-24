@@ -22,7 +22,7 @@ Layout: `transform/models/sources.yml` declares the dlt-loaded tables. `staging/
 
 Notes:
 - dbt runs on DuckDB, but the warehouse is meant to stay engine-agnostic: prefer standard SQL (window functions in a subquery instead of `qualify`, `count(*) filter (where ...)`, `cast(... as date)`) and use DuckDB-only features only when there is no portable form.
-- BYMA tables live in the `byma` schema (`candles`, `index_candles`, `quotes`, `panels`, `instruments`). Filter `volume > 0` for OHLC analysis (no-trade bars carry the close forward), and handle the index `M` series break on 2026-10-21.
+- BYMA tables live in the `byma` schema (`candles`, `index_candles`, `instruments`). Filter `volume > 0` for OHLC analysis (no-trade bars carry the close forward), and handle the index `M` series break on 2026-10-21.
 - Existing models: `stg_byma__candles` (adds `traded`), `stg_byma__index_candles`, `marts.daily_returns`, `marts.index_daily_returns` (flags `is_series_break`). Build on them instead of re-reading the sources. List new models in the README's "What's loaded" section.
 - The build fails while `byma.candles` / `byma.index_candles` don't exist (fresh `data/`): load `byma-candles` first.
 - Never connect to the DuckDB file from a second process while the API is running.

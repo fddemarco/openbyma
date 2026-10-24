@@ -13,14 +13,14 @@ description: Start the app locally, verify it works end-to-end, and debug common
 ## Smoke test (API)
 ```bash
 curl -s localhost:8000/api/health
-curl -s localhost:8000/api/pipelines | python3 -m json.tool        # byma-candles (1), byma-snapshots (2)
+curl -s localhost:8000/api/pipelines | python3 -m json.tool        # byma-candles (1)
 curl -s -X POST localhost:8000/api/pipelines/1/run                  # refresh candles
 curl -s localhost:8000/api/runs | python3 -m json.tool              # status, rows_loaded, warnings
 curl -s localhost:8000/api/data/tables
 curl -s "localhost:8000/api/calendar?start=2026-10-01&end=2026-10-31" | python3 -m json.tool
 curl -s localhost:5173/api/health                                   # through the Vite proxy
 ```
-Without the API running, load with the typer CLI instead: `make byma-candles` / `make byma-snapshots` (`cd backend && uv run python -m scripts.load_byma --help`).
+Without the API running, load with the typer CLI instead: `make byma-candles` (`cd backend && uv run python -m scripts.load_byma --help`).
 
 ## Logs
 Console plus `data/logs/app.log`. Set `LOG_LEVEL=DEBUG` in `.env` to see every BYMA request. Run warnings are on the Runs page and in `GET /api/runs`.

@@ -1,6 +1,6 @@
 """Per-day overview of what data exists and what the pipelines did.
 
-Combines the BYMA tables in DuckDB (candles, index candles, snapshots) with
+Combines the BYMA tables in DuckDB (candles, index candles) with
 run history in SQLite, keyed by Buenos Aires market date.
 """
 
@@ -11,7 +11,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pendulum import Date
 from pydantic import BaseModel
 from pydantic_extra_types.pendulum_dt import Date as PDate
-from sqlglot import exp
 from sqlmodel import Session, col, select
 
 from app.db import get_session
@@ -38,7 +37,6 @@ class CalendarDay(BaseModel):
     index_close: float | None = None
     index_change: float | None = None  # fraction vs the previous non-zero index close
     index_break: bool = False  # |move| > INDEX_BREAK: rebase or glitch, change withheld
-    snapshots: int = 0  # distinct snapshot times (panels or quotes)
     runs: int = 0
     runs_failed: int = 0
     runs_with_warnings: int = 0
@@ -53,7 +51,6 @@ class CalendarSummary(BaseModel):
     trading_days: int = 0  # days with candles in the requested range
     tickers: int = 0  # distinct tickers with candles in the range
     bars: int = 0
-    snapshots: int = 0
     runs: int = 0
     runs_failed: int = 0
     runs_with_warnings: int = 0
@@ -107,11 +104,6 @@ class _IndexDay(BaseModel):
     change: float | None  # None for the first point
 
 
-class _SnapshotDay(BaseModel):
-    day: PDate
-    snapshots: int
-
-
 class _Coverage(BaseModel):
     first_date: PDate | None
     last_date: PDate | None
@@ -147,7 +139,6 @@ class CalendarBuilder:
         }
         self._add_candles(days, start, end)
         self._add_index(days, start, end)
-        self._add_snapshots(days, start, end)
         runs = self._runs_between(start, end)
         for run in runs:
             day = days[self.market.market_date_of(run.started_at)]
@@ -162,7 +153,6 @@ class CalendarBuilder:
         summary = CalendarSummary(
             trading_days=sum(d.tickers > 0 for d in days),
             bars=sum(d.tickers for d in days),
-            snapshots=sum(d.snapshots for d in days),
             runs=len(runs),
             runs_failed=sum(d.runs_failed for d in days),
             runs_with_warnings=sum(d.runs_with_warnings for d in days),
@@ -253,27 +243,6 @@ class CalendarBuilder:
                 day.index_break = True
             else:
                 day.index_change = i.change
-
-    def _add_snapshots(self, days: dict[Date, CalendarDay], start: Date, end: Date) -> None:
-        tables = [t for t in ("panels", "quotes") if t in self.tables]
-        if not tables:
-            return
-        union = " UNION ".join(f"SELECT snapshot_at FROM {self._table(t)}" for t in tables)
-        timezone = exp.Literal.string(self.market.timezone.name).sql()
-        for snap in self.warehouse.rows(
-            _SnapshotDay,
-            f"""
-            SELECT day, count(DISTINCT snapshot_at) AS snapshots FROM (
-                SELECT snapshot_at, CAST(snapshot_at AT TIME ZONE {timezone} AS DATE) AS day
-                FROM ({union}) AS snapshots
-            ) AS by_day
-            WHERE day BETWEEN :start AND :end
-            GROUP BY day
-            """,
-            start=start,
-            end=end,
-        ):
-            days[snap.day].snapshots = snap.snapshots
 
     def _runs_between(self, start: Date, end: Date) -> list[Run]:
         # Widen by a day each side, then filter on the market date.

@@ -29,7 +29,6 @@ function describe(date: string, day: CalendarDay | undefined): string {
   else if (!day.weekend) parts.push("no candles");
   if (day.index_break) parts.push("Merval: series break (rebase?)");
   else if (day.index_change !== null) parts.push(`Merval ${formatPct(day.index_change)}`);
-  if (day.snapshots) parts.push(`${day.snapshots} snapshot(s)`);
   if (day.runs) {
     const ok = day.runs - day.runs_failed;
     parts.push(
@@ -91,7 +90,7 @@ function describe(date: string, day: CalendarDay | undefined): string {
               {{ formatPct(byDate[date]?.index_change) }}
             </template>
           </div>
-          <div v-if="byDate[date]?.runs || byDate[date]?.snapshots" class="flex flex-wrap gap-0.5">
+          <div v-if="byDate[date]?.runs" class="flex flex-wrap gap-0.5">
             <span
               v-if="(byDate[date]?.runs ?? 0) - (byDate[date]?.runs_failed ?? 0) > 0"
               class="rounded bg-white/90 px-1 text-[10px] font-medium text-emerald-800"
@@ -109,12 +108,6 @@ function describe(date: string, day: CalendarDay | undefined): string {
               class="rounded bg-white/90 px-1 text-[10px] font-medium text-amber-800"
               data-part="warnings"
               >⚠{{ byDate[date]?.runs_with_warnings }}</span
-            >
-            <span
-              v-if="byDate[date]?.snapshots"
-              class="rounded bg-white/90 px-1 text-[10px] font-medium text-slate-700"
-              data-part="snapshots"
-              >◷{{ byDate[date]?.snapshots }}</span
             >
           </div>
         </button>

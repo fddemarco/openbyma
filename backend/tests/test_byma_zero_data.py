@@ -1,4 +1,4 @@
-"""All-zero data from BYMA (weekends, holidays, untraded instruments): filters + warnings."""
+"""All-zero data from BYMA (weekends, holidays, untraded bars): filters + warnings."""
 
 import logging
 from collections.abc import Callable, Iterator
@@ -17,12 +17,10 @@ from app.etl.sources.byma import (
     MarketRow,
     Settlement,
     byma_candles_source,
-    byma_snapshots_source,
-    endpoints,
     format_days,
 )
 from app.market import MarketCalendar, is_weekend
-from tests.byma_fixtures import PREFIX, FakeByma, fixture_name, load
+from tests.byma_fixtures import FakeByma, load
 
 # Markets with a pinned clock (15:00 UTC = noon in Buenos Aires).
 SATURDAY = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 24, 15))
@@ -129,14 +127,9 @@ def test_candle_is_zero() -> None:
     assert not bar(volume=5).is_zero()  # volume without prices -> keep, someone traded
 
 
-def test_weekends_and_closed_reason() -> None:
+def test_weekends() -> None:
     week = [pendulum.date(2026, 10, d) for d in range(19, 26)]
     assert [is_weekend(d) for d in week] == [False] * 5 + [True] * 2
-    assert SATURDAY.closed_reason() == "Saturday 2026-10-24: weekend, the market is closed"
-    assert "Sunday" in SATURDAY.closed_reason(pendulum.date(2026, 10, 25))
-    assert MONDAY.closed_reason() == (
-        "Monday 2026-10-12: holiday, or the session has not started yet"
-    )
 
 
 def test_market_row_has_trading() -> None:
@@ -349,92 +342,3 @@ def test_client_errors_still_fail_the_run(
     fake.failing = {"YPFD 24HS": 400}
     with pytest.raises(Exception, match="HTTP 400"):
         run(candles(symbols=["GGAL", "YPFD"], retry_attempts=1))
-
-
-def snapshots(**options: Any) -> DltSource:
-    return byma_snapshots_source(delay=0, **options)
-
-
-@pytest.fixture
-def open_market(api_mock: responses.RequestsMock) -> responses.RequestsMock:
-    """BYMA reports the market open, so snapshot runs read quotes and panels."""
-    api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=True)
-    return api_mock
-
-
-def test_weekend_snapshot_all_zero(
-    open_market: responses.RequestsMock,
-    run: Callable[[DltSource], None],
-    tmp_path: Path,
-    warnings: Callable[[], list[str]],
-) -> None:
-    for panel in endpoints.PANELS:
-        open_market.post(PREFIX + panel, json=zeroed(panel))
-    quote = load(fixture_name(endpoints.QUOTE.path))
-    quote["data"] = [{**quote["data"][0], "settlementPrice": 0, "volume": 0, "volumeAmount": 0}]
-    open_market.post(PREFIX + endpoints.QUOTE.path, json=quote)
-    run(snapshots(symbols=["GGAL"], market=SATURDAY))
-
-    assert "panels" not in tables(tmp_path)
-    assert "quotes" not in tables(tmp_path)
-    assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
-    reason = "Saturday 2026-10-24: weekend, the market is closed"
-    assert sorted(warnings()) == sorted(
-        [f"panel {p}: all 3 row(s) are zero ({reason}); nothing appended" for p in endpoints.PANELS]
-        + [f"quote GGAL 24HS: all 1 row(s) are zero ({reason}); nothing appended"]
-    )
-
-
-def test_weekday_all_zero_mentions_holiday(
-    open_market: responses.RequestsMock,
-    run: Callable[[DltSource], None],
-    warnings: Callable[[], list[str]],
-) -> None:
-    open_market.post(PREFIX + "etf", json=zeroed("etf"))
-    run(snapshots(panels=["etf"], market=MONDAY))
-    assert warnings() == [
-        "panel etf: all 3 row(s) are zero (Monday 2026-10-12: holiday, or the session has "
-        "not started yet); nothing appended"
-    ]
-
-
-def test_partially_untraded_panel_is_not_a_warning(
-    open_market: responses.RequestsMock,
-    run: Callable[[DltSource], None],
-    tmp_path: Path,
-    warnings: Callable[[], list[str]],
-) -> None:
-    open_market.post(PREFIX + "etf", json=zeroed("etf", keep=1))
-    run(snapshots(panels=["etf"]))
-    assert warnings() == []
-    assert query(tmp_path, "select count(*) from byma.panels") == [(1,)]
-    assert query(tmp_path, "select count(*) from byma.instruments") == [(3,)]
-
-
-def test_empty_answers_warn(
-    open_market: responses.RequestsMock,
-    run: Callable[[DltSource], None],
-    tmp_path: Path,
-    warnings: Callable[[], list[str]],
-) -> None:
-    open_market.post(PREFIX + "etf", json=[])
-    open_market.post(PREFIX + endpoints.QUOTE.path, json={"data": []})
-    run(snapshots(symbols=["NOPE"], panels=["etf"]))
-    assert sorted(warnings()) == [
-        "BYMA returned no rows for panel etf",
-        "BYMA returned no rows for quote NOPE 24HS",
-    ]
-    assert not {"panels", "quotes", "instruments"} & tables(tmp_path)
-
-
-def test_skip_untraded_off_keeps_zero_rows_but_warns(
-    open_market: responses.RequestsMock,
-    run: Callable[[DltSource], None],
-    tmp_path: Path,
-    warnings: Callable[[], list[str]],
-) -> None:
-    open_market.post(PREFIX + "etf", json=zeroed("etf"))
-    run(snapshots(panels=["etf"], skip_untraded=False, market=SATURDAY))
-    assert query(tmp_path, "select count(*) from byma.panels") == [(3,)]
-    (message,) = warnings()
-    assert message.endswith("; kept (skip_untraded is off)")

@@ -9,7 +9,6 @@ from app.etl.sources.byma import (
     CandleBatch,
     HistoryPayload,
     MarketRow,
-    PanelSnapshot,
     SearchMatch,
     Settlement,
     Ticker,
@@ -186,16 +185,13 @@ def test_market_rows_for_all_panels(panel: str) -> None:
         assert isinstance(row.last_price, float)
 
 
-def test_panel_snapshot_to_instrument() -> None:
-    snapshot_time = pendulum.datetime(2026, 10, 22, 15)
-    raw = _panel_rows("cedears")[1]
-    snapshot = PanelSnapshot.model_validate(
-        {**raw, "panel": "cedears", "snapshot_at": snapshot_time}
-    )
-    instrument = snapshot.instrument()
-    assert instrument.symbol == snapshot.symbol
+def test_panel_row_to_instrument() -> None:
+    seen_at = pendulum.datetime(2026, 10, 22, 15)
+    row = MarketRow.model_validate(_panel_rows("cedears")[1])
+    instrument = row.instrument("cedears", seen_at)
+    assert instrument.symbol == row.symbol
     assert (instrument.panel, instrument.currency) == ("cedears", "EXT")
-    assert instrument.last_seen_at == snapshot_time
+    assert instrument.last_seen_at == seen_at
     assert {"symbol", "settlement", "panel", "currency", "market", "last_seen_at"} <= set(
         instrument.row()
     )

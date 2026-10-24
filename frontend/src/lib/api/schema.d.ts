@@ -270,11 +270,6 @@ export interface components {
        */
       index_break: boolean;
       /**
-       * Snapshots
-       * @default 0
-       */
-      snapshots: number;
-      /**
        * Runs
        * @default 0
        */
@@ -316,11 +311,6 @@ export interface components {
        * @default 0
        */
       bars: number;
-      /**
-       * Snapshots
-       * @default 0
-       */
-      snapshots: number;
       /**
        * Runs
        * @default 0

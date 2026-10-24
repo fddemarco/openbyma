@@ -5,7 +5,7 @@ description: Add a new dlt data source (API, file, database) that pipelines can 
 
 # Add a dlt source
 
-A source is a factory exported by `app.etl.sources` and registered in `SOURCES` (`backend/app/etl/registry.py`). A pipeline row in SQLite points at it by key and passes its `params` JSON as keyword arguments. Follow the root `CLAUDE.md` engineering conventions; `app/etl/sources/byma/` is the reference implementation.
+A source is a factory exported by `app.etl.sources` and registered in `SOURCES` (`backend/app/etl/registry.py`). A pipeline row in SQLite points at it by key and passes its `params` JSON as keyword arguments. Follow the root `CLAUDE.md` engineering conventions; `app/etl/sources/byma/` is the reference implementation. For a new BYMA endpoint, look up its path, `Options` header and body in [carvalab/openbymadata](https://github.com/carvalab/openbymadata) first (see "Reference for querying the BYMA API" in `backend/CLAUDE.md`).
 
 ## Layout
 
@@ -31,7 +31,7 @@ app/etl/sources/<name>/
        return [ItemLoader(client, market).resource()]
    ```
    - Every factory argument is configurable from the UI through `params`; give safe defaults. Dependencies such as clocks or clients are arguments too, so tests inject them.
-   - Choose `write_disposition` deliberately: `append` for snapshots and event logs, `merge` (needs a `primary_key`) for entities, `replace` for small reference tables.
+   - Choose `write_disposition` deliberately: `append` for event logs, `merge` (needs a `primary_key`) for entities, `replace` for small reference tables.
    - Incremental loads: `dlt.sources.incremental("<cursor>", initial_value=..., lag=...)` as a resource argument. When each entity needs its own cursor, create one resource per entity (all with the same `table_name`).
    - Set `columns` hints for types that matter, plus `schema_contract={"columns": "evolve", "data_type": "freeze"}` so an upstream type change fails loudly.
    - Log a WARNING for anything a user should know about (it is shown on the Runs page): empty or all-zero answers, skipped data, transient errors. Fail the run on errors that mean the request itself is wrong.

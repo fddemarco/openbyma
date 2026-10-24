@@ -32,13 +32,13 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | Format | `make fmt` |
 | Regenerate TS API types | `make gen-api` |
 | dbt build (API stopped) | `make dbt-build` |
-| Load BYMA data (API stopped; with the API up use `curl -X POST localhost:8000/api/pipelines/<id>/run`) | `make byma-candles` / `make byma-snapshots` (`ARGS="--symbols GGAL"`) |
+| Load BYMA data (API stopped; with the API up use `curl -X POST localhost:8000/api/pipelines/<id>/run`) | `make byma-candles` (`ARGS="--symbols GGAL"`) |
 | Live BYMA API smoke test | `make test-live` |
 
 Run Python through uv (`cd backend && uv run ...`) and JS through pnpm (`cd frontend && pnpm ...`). Never use pip or npm.
 
 ## BYMA data
-The `byma-candles` (id 1) and `byma-snapshots` (id 2) pipelines load into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats (no-trade bars, all-zero answers on closed days, the index `M` rebase). Keep its "What's loaded" section current. Open work (bugs, missing features, verification tasks) lives in `TODO.md`.
+The `byma-candles` pipeline (id 1) loads daily candles, index candles and instruments into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats (no-trade bars, all-zero answers on closed days, the index `M` rebase). Keep its "What's loaded" section current. Open work (bugs, missing features, verification tasks) lives in `TODO.md`. To query the BYMA API (endpoints, `Options` headers, request bodies), use [carvalab/openbymadata](https://github.com/carvalab/openbymadata) as the reference; `backend/CLAUDE.md` says where to look in it.
 
 ## Rules
 

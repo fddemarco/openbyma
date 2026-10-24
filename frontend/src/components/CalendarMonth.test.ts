@@ -13,7 +13,6 @@ function day(date: string, extra: Partial<CalendarDay> = {}): CalendarDay {
     index_close: null,
     index_change: null,
     index_break: false,
-    snapshots: 0,
     runs: 0,
     runs_failed: 0,
     runs_with_warnings: 0,
@@ -32,7 +31,6 @@ const days = [
     runs: 3,
     runs_failed: 1,
     runs_with_warnings: 1,
-    snapshots: 2,
   }),
   day("2026-10-23", { tickers: 96, traded: 14, index_change: 0.0437 }),
   day("2026-10-24", { runs: 7, runs_with_warnings: 1 }),
@@ -83,7 +81,6 @@ describe("CalendarMonth", () => {
     expect(c.querySelector('[data-part="ok"]')!.textContent).toBe("✓2");
     expect(c.querySelector('[data-part="failed"]')!.textContent).toBe("✕1");
     expect(c.querySelector('[data-part="warnings"]')!.textContent).toBe("⚠1");
-    expect(c.querySelector('[data-part="snapshots"]')!.textContent).toBe("◷2");
     expect(cell("2026-10-24").querySelector('[data-part="failed"]')).toBeNull();
     expect(cell("2026-10-25").querySelector('[data-part="ok"]')).toBeNull();
   });
@@ -91,7 +88,7 @@ describe("CalendarMonth", () => {
   it("describes each day for tooltips and screen readers", () => {
     renderMonth();
     expect(cell("2026-10-22").getAttribute("title")).toBe(
-      "2026-10-22 · 54 of 96 tickers traded · Merval −1.6% · 2 snapshot(s) · " +
+      "2026-10-22 · 54 of 96 tickers traded · Merval −1.6% · " +
         "3 run(s): 2 ok, 1 failed, 1 with warnings",
     );
     expect(cell("2026-10-25").getAttribute("title")).toBe("2026-10-25 (weekend)");

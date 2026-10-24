@@ -16,12 +16,12 @@ app/
       byma/        BYMA Open Data
         endpoints.py   Endpoint registry: path, method, Options header, default body
         settlement.py  Settlement (StrEnum: label <-> code), Ticker
-        models.py      Candle, CandleBatch, HistoryPayload, MarketRow, snapshots, Instrument, SearchMatch
+        models.py      Candle, CandleBatch, HistoryPayload, MarketRow (panel rows), Instrument, SearchMatch
         client.py      BymaApi protocol, BymaClient (retries, delay, concurrency cap), BymaAPIError
-        source.py      CandleSeriesLoader, SnapshotReader, LoadReport, the two @dlt.source factories
+        source.py      CandleSeriesLoader, LoadReport, the byma_candles @dlt.source factory
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
-  load_byma.py       typer CLI for the BYMA pipelines (`make byma-candles` / `make byma-snapshots`)
+  load_byma.py       typer CLI for the BYMA pipeline (`make byma-candles`)
 typings/           local .pyi stubs for untyped dependencies (read by ty and pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
                    BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
@@ -42,7 +42,7 @@ Package interfaces: import from `app.market`, `app.warehouse`, `app.etl`, `app.e
 - Logging: anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` (deduplicated, capped at 100) and shown in the UI.
 
 ## BYMA source
-- The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py` with the `Options` value the website sends for it (see carvalab/openbymadata `internal/api/endpoints.go`). An HTTP 400 usually means a wrong `Options` header.
+- The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py` with the `Options` value the website sends for it (see the reference below). An HTTP 400 usually means a wrong `Options` header.
 - Keep TLS verification on, and keep the literal `"Content-Type": "application/json"` key inside POST bodies (the API expects it).
 - API payloads are validated into the models; rows reach dlt only via `.row()` (nulls dropped so dlt never sees all-null columns).
 - Loaders depend on `BymaApi`, so tests can pass a fake. Transient HTTP errors (5xx/429) skip one series with a warning; 4xx errors fail the run.
@@ -52,3 +52,15 @@ Package interfaces: import from `app.market`, `app.warehouse`, `app.etl`, `app.e
 - `uv run ruff check --fix . && uv run ruff format .`
 - `uv run ty check && uv run pyrefly check`
 - `uv add <pkg>` / `uv add --dev <pkg>`
+
+## Reference for querying the BYMA API
+**[carvalab/openbymadata](https://github.com/carvalab/openbymadata)** (Go, MIT) is the reference client this source was ported from. Check it before calling an endpoint we don't use yet, or when a request fails:
+- `internal/api/endpoints.go`: every known path and its `Options` header.
+- `internal/api/client.go`: base URL and the browser-like headers.
+- `internal/api/{history,quote,market,securities,bonds,derivatives,company,search}.go`: request params and bodies per endpoint, and how responses are parsed.
+- `internal/api/testdata/*.json`: recorded responses, one per endpoint (file name = path with `/` replaced by `_`). Copy the ones you need into `tests/fixtures/byma/` and keep its LICENSE file.
+- `docs/MAINTAINING.md`, `DEBUG.md`: how they track API changes.
+
+Fetch files with `curl -sL https://raw.githubusercontent.com/carvalab/openbymadata/main/<path>`.
+
+When an endpoint isn't there, the website itself is the source of truth. Download `https://open.bymadata.com.ar/` into the scratchpad, find its `main.<hash>.js` and search it. Request bodies sit next to each path, and the HTTP interceptor holds the lists of paths per `Options` value (`technical-details`, `renta-variable`, `dashboard`, ...). Probe live endpoints with one request at a time, using `BymaClient` and a temporary `Endpoint`. The upstream answers 503 when it is hit too hard.

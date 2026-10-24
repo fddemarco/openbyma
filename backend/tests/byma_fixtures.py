@@ -47,7 +47,6 @@ class FakeByma:
             responses.GET, PREFIX + endpoints.INDEX_HISTORY.path, callback=self._history
         )
         api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=market_open)
-        api_mock.post(PREFIX + endpoints.QUOTE.path, json=load(fixture_name(endpoints.QUOTE.path)))
         for panel in endpoints.PANELS:
             api_mock.post(PREFIX + panel, json=load(panel))
 

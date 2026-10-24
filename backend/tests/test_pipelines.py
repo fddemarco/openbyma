@@ -4,7 +4,6 @@ from fastapi.testclient import TestClient
 def test_crud(client: TestClient) -> None:
     assert client.get("/api/pipelines/sources").json() == [
         "byma_candles",
-        "byma_snapshots",
         "example",
     ]
 

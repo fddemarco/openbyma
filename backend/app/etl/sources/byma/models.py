@@ -187,25 +187,16 @@ class MarketRow(BaseModel):
         # dlt warns about (and can't type) columns that only ever receive nulls.
         return self.model_dump(exclude_none=True)
 
-
-class QuoteSnapshot(MarketRow):
-    snapshot_at: DateTime
-
-
-class PanelSnapshot(MarketRow):
-    panel: str
-    snapshot_at: DateTime
-
-    def instrument(self) -> "Instrument":
+    def instrument(self, panel: str, seen_at: pendulum.DateTime) -> "Instrument":
         return Instrument(
             symbol=self.symbol,
             settlement=self.settlement,
-            panel=self.panel,
+            panel=panel,
             security_type=self.security_type,
             security_sub_type=self.security_sub_type,
             currency=self.currency,
             market=self.market,
-            last_seen_at=self.snapshot_at,
+            last_seen_at=seen_at,
         )
 
 
