@@ -55,7 +55,9 @@ def test_configure_logging_is_idempotent_and_writes_file(tmp_path, monkeypatch):
         app_logger = logging.getLogger("app")
         assert app_logger.level == logging.INFO
         assert sum(h.get_name() == "openbyma" for h in app_logger.handlers) == 1
-        assert sum(h.get_name() == "openbyma" for h in logging.getLogger().handlers) == 1
+        assert (
+            sum(h.get_name() == "openbyma" for h in logging.getLogger().handlers) <= 1
+        )  # skipped when another root handler exists
         logging.getLogger("app.test").info("hello file")
         for h in app_logger.handlers:
             h.flush()

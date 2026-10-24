@@ -19,6 +19,14 @@ make dev            # API http://localhost:8000/docs · UI http://localhost:5173
 - **Pipelines** page: the configured BYMA pipelines. Click **Run** to refresh, or edit the params (JSON).
 - **Runs** page: status, rows loaded, warnings (amber `⚠ N` badge) and the full error for failed runs. Click a row to expand it.
 - **Data** page: browse every DuckDB table (preview of up to 1000 rows).
+- **Calendar** page: a month view of what data exists and what the pipelines did on each market date. Use it to get context before analysing:
+  - **cell shade** (blue, darker = more): how many tickers traded that day (legend under the grid). White means no trading data; gray means a weekend.
+  - **top-right number:** tickers traded.
+  - **▲/▼ %:** Merval day change. **⤓ break** marks a jump larger than 50% (the October rebase), shown instead of a fake return.
+  - **✓ / ✕ / ⚠ / ◷:** successful, failed and warning runs, and snapshots taken that day (by Buenos Aires date).
+  - **summary tiles:** candle coverage of the whole dataset, plus trading days, tickers, bars, snapshots and runs for the month.
+  - **clicking a day** opens most traded (ARS turnover), top gainers and losers, and that day's runs with their errors and warnings.
+  - The month and day are in the URL (`/calendar?month=2026-10&day=2026-10-22`), so a view can be bookmarked. The API behind it is `GET /api/calendar?start=&end=` and `GET /api/calendar/{day}`.
 
 ## What's loaded
 

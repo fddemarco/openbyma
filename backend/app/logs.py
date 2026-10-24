@@ -40,9 +40,10 @@ def configure_logging(level: str | None = None) -> None:
     file_handler.setFormatter(logging.Formatter(FORMAT))
     app_logger.addHandler(file_handler)
 
-    # Console output: one stderr handler on the root logger (uvicorn and dlt share it).
+    # Console output: one stderr handler on the root logger, unless a library
+    # (e.g. dbt on import) already installed one, which would print twice.
     root = logging.getLogger()
-    if not any(h.get_name() == _HANDLER_NAME for h in root.handlers):
+    if not root.handlers:
         console = logging.StreamHandler()
         console.set_name(_HANDLER_NAME)
         console.setFormatter(logging.Formatter(FORMAT))

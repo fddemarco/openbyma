@@ -160,6 +160,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/calendar": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Calendar
+     * @description Daily aggregates for ``[start, end]`` (default: the current month, market time).
+     */
+    get: operations["get_calendar_api_calendar_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/calendar/{day}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Day
+     * @description What happened on one market date: most traded tickers, movers, pipeline runs.
+     */
+    get: operations["get_day_api_calendar__day__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/transform/run": {
     parameters: {
       query?: never;
@@ -181,12 +221,153 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** Calendar */
+    Calendar: {
+      /**
+       * Start
+       * Format: date
+       */
+      start: string;
+      /**
+       * End
+       * Format: date
+       */
+      end: string;
+      /** Dataset */
+      dataset: string;
+      /** Max Traded */
+      max_traded: number;
+      /** Days */
+      days: components["schemas"]["CalendarDay"][];
+      summary: components["schemas"]["CalendarSummary"];
+    };
+    /** CalendarDay */
+    CalendarDay: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      /** Weekend */
+      weekend: boolean;
+      /**
+       * Tickers
+       * @default 0
+       */
+      tickers: number;
+      /**
+       * Traded
+       * @default 0
+       */
+      traded: number;
+      /** Index Close */
+      index_close: number | null;
+      /** Index Change */
+      index_change: number | null;
+      /**
+       * Index Break
+       * @default false
+       */
+      index_break: boolean;
+      /**
+       * Snapshots
+       * @default 0
+       */
+      snapshots: number;
+      /**
+       * Runs
+       * @default 0
+       */
+      runs: number;
+      /**
+       * Runs Failed
+       * @default 0
+       */
+      runs_failed: number;
+      /**
+       * Runs With Warnings
+       * @default 0
+       */
+      runs_with_warnings: number;
+      /**
+       * Rows Loaded
+       * @default 0
+       */
+      rows_loaded: number;
+    };
+    /** CalendarSummary */
+    CalendarSummary: {
+      /** First Date */
+      first_date: string | null;
+      /** Last Date */
+      last_date: string | null;
+      /**
+       * Trading Days
+       * @default 0
+       */
+      trading_days: number;
+      /**
+       * Tickers
+       * @default 0
+       */
+      tickers: number;
+      /**
+       * Bars
+       * @default 0
+       */
+      bars: number;
+      /**
+       * Snapshots
+       * @default 0
+       */
+      snapshots: number;
+      /**
+       * Runs
+       * @default 0
+       */
+      runs: number;
+      /**
+       * Runs Failed
+       * @default 0
+       */
+      runs_failed: number;
+      /**
+       * Runs With Warnings
+       * @default 0
+       */
+      runs_with_warnings: number;
+      /** Last Run At */
+      last_run_at: string | null;
+      /** Last Success At */
+      last_success_at: string | null;
+    };
     /** Column */
     Column: {
       /** Name */
       name: string;
       /** Type */
       type: string;
+    };
+    /** DayDetail */
+    DayDetail: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      day: components["schemas"]["CalendarDay"];
+      /** Most Traded */
+      most_traded: components["schemas"]["TickerDay"][];
+      /** Gainers */
+      gainers: components["schemas"]["TickerDay"][];
+      /** Losers */
+      losers: components["schemas"]["TickerDay"][];
+      /** Runs */
+      runs: components["schemas"]["RunRead"][];
+      /** Pipeline Names */
+      pipeline_names: {
+        [key: string]: string;
+      };
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -315,6 +496,21 @@ export interface components {
       columns: components["schemas"]["Column"][];
       /** Rows */
       rows: unknown[][];
+    };
+    /** TickerDay */
+    TickerDay: {
+      /** Symbol */
+      symbol: string;
+      /** Currency */
+      currency: string | null;
+      /** Close */
+      close: number;
+      /** Volume */
+      volume: number;
+      /** Turnover */
+      turnover: number;
+      /** Change */
+      change: number | null;
     };
     /** TransformResult */
     TransformResult: {
@@ -683,6 +879,73 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TablePreview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_calendar_api_calendar_get: {
+    parameters: {
+      query?: {
+        start?: string | null;
+        end?: string | null;
+        dataset?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Calendar"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_day_api_calendar__day__get: {
+    parameters: {
+      query?: {
+        dataset?: string;
+        top?: number;
+      };
+      header?: never;
+      path: {
+        day: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DayDetail"];
         };
       };
       /** @description Validation Error */

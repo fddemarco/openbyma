@@ -11,6 +11,10 @@ export type Run = Schemas["RunRead"];
 export type RunStatus = Schemas["RunStatus"];
 export type Table = Schemas["Table"];
 export type TablePreview = Schemas["TablePreview"];
+export type Calendar = Schemas["Calendar"];
+export type CalendarDay = Schemas["CalendarDay"];
+export type DayDetail = Schemas["DayDetail"];
+export type TickerDay = Schemas["TickerDay"];
 
 /** Pull a readable message out of a FastAPI error body. */
 export function errorMessage(error: unknown): string {
