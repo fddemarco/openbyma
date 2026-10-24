@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev dev-api dev-web test test-api test-web lint fmt gen-api build clean dbt-build
+.PHONY: help install dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles byma-snapshots
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -29,6 +29,9 @@ test-api:
 test-web:
 	cd frontend && pnpm test
 
+test-live: ## Smoke-test the live BYMA API (network)
+	cd backend && uv run pytest -m live
+
 lint: ## Lint + typecheck everything
 	cd backend && uv run ruff check . && uv run ruff format --check .
 	cd frontend && pnpm lint
@@ -46,6 +49,12 @@ build: ## Production build of the frontend
 
 dbt-build: ## Run dbt build directly (stop `make dev-api` first: DuckDB is single-writer)
 	cd backend && uv run dbt build --project-dir ../transform --profiles-dir ../transform
+
+byma-candles: ## Load BYMA candles (stop dev-api first), e.g. ARGS="--symbols GGAL --resolution D,5"
+	cd backend && uv run python -m scripts.load_byma candles $(ARGS)
+
+byma-snapshots: ## Load BYMA quotes + panels (stop dev-api first), e.g. ARGS="--symbols GGAL"
+	cd backend && uv run python -m scripts.load_byma snapshots $(ARGS)
 
 clean: ## Delete local data (SQLite, DuckDB, dlt state)
 	rm -rf data

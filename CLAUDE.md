@@ -31,6 +31,8 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | Format | `make fmt` |
 | Regenerate TS API types | `make gen-api` |
 | dbt build (API stopped) | `make dbt-build` |
+| Load BYMA data (API stopped) | `make byma-candles` / `make byma-snapshots` (`ARGS="--symbols GGAL"`) |
+| Live BYMA API smoke test | `make test-live` |
 
 Run Python through uv (`cd backend && uv run ...`) and JS through pnpm (`cd frontend && pnpm ...`). Never use pip or npm.
 

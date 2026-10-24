@@ -71,6 +71,11 @@ def history_to_rows(
     return rows
 
 
+def is_daily_series(rows: list[dict[str, Any]]) -> bool:
+    """True when every bar is stamped at midnight Buenos Aires (a daily bar)."""
+    return all(r["ts_utc"].astimezone(MARKET_TZ).time() == time(0) for r in rows)
+
+
 # API field -> column name for quote and panel rows. Unlisted fields are kept
 # under their snake_cased API name.
 FIELD_MAP = {
@@ -154,6 +159,11 @@ def normalise_quote(raw: dict[str, Any]) -> dict[str, Any]:
             value = parse_settlement(value)[1]
         row[col] = value
     return row
+
+
+def has_trading(row: dict[str, Any]) -> bool:
+    """False for the all-zero rows BYMA serves when nothing traded (e.g. weekends)."""
+    return bool(row.get("last_price") or row.get("volume"))
 
 
 # Panel rows and quotes share the same field set.

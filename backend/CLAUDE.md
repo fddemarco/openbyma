@@ -11,9 +11,12 @@ app/
   etl/
     registry.py  SOURCES: source key -> dlt source factory
     sources/     one module per dlt source
+      byma/      BYMA Open Data: endpoints.py (registry incl. Options header), client.py, transforms.py, source.py
     runner.py    executes a pipeline run with dlt and records the result
 scripts/export_openapi.py   writes ../frontend/openapi.json (used by `make gen-api`)
+scripts/load_byma.py        CLI for the BYMA pipelines (`make byma-candles` / `make byma-snapshots`)
 tests/           pytest; the `client` fixture gives a TestClient on a tmp DATA_DIR
+                 BYMA tests mock HTTP with `responses` + fixtures in tests/fixtures/byma (MIT, keep LICENSE file)
 ```
 
 ## Conventions
@@ -24,6 +27,11 @@ tests/           pytest; the `client` fixture gives a TestClient on a tmp DATA_D
 - New SQLite table: add a `table=True` model in `models.py`. `init_db()` creates tables on startup, and there are no migrations. For schema changes to existing tables during development, run `make clean` or add Alembic when the project needs it.
 - DuckDB SQL: always pass values as parameters (`?`). Quote identifiers with `_quote()` from `routers/data.py`.
 - In TestClient, background tasks run before the response returns, so tests can assert on a run's final state right away.
+
+## BYMA source
+- The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py`, with the `Options` value the website sends for it (copy it from carvalab/openbymadata `internal/api/endpoints.go`). An HTTP 400 usually means a wrong `Options` header.
+- Keep TLS verification on. Keep the literal `"Content-Type": "application/json"` key inside POST bodies, because the API expects it.
+- `pytest -m live` (`make test-live`) hits the real API. It is excluded from the default run.
 
 ## Commands (from backend/)
 - `uv run pytest -q`, or `uv run pytest tests/test_etl.py -k name`

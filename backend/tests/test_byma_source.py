@@ -9,7 +9,8 @@ import responses
 
 from app.etl.sources.byma import byma_candles_source, byma_snapshots_source
 from app.etl.sources.byma import endpoints as ep
-from app.etl.sources.byma.source import date_chunks, market_start
+from app.etl.sources.byma.source import MAX_HISTORY_DAYS, date_chunks, market_start
+from app.etl.sources.byma.transforms import MARKET_TZ, has_trading, normalise_panel_row
 from tests.byma_fixtures import fixture_name, load
 
 PREFIX = ep.BASE_URL + ep.API_PREFIX
@@ -62,6 +63,11 @@ def make_pipeline(tmp_path):
         )
 
     return make
+
+
+def _rows(panel: str) -> list[dict]:
+    fixture = load(panel)
+    return fixture["data"] if isinstance(fixture, dict) else fixture
 
 
 def query(tmp_path, sql: str):
@@ -149,6 +155,35 @@ def test_history_requests_are_chunked(rsps, make_pipeline):
     assert all(windows[i][1] == windows[i + 1][0] for i in range(len(windows) - 1))
 
 
+def _first_from(fake, symbol="GGAL 24HS") -> int:
+    return min(int(c["from"]) for c in fake.history_calls if c["symbol"] == symbol)
+
+
+def test_default_first_load_is_two_weeks(rsps, make_pipeline):
+    fake = FakeByma(rsps)
+    make_pipeline().run(byma_candles_source(symbols=["GGAL"], delay=0))
+    today = datetime.now(MARKET_TZ).date()
+    assert _first_from(fake) == int(market_start(today - timedelta(days=14)).timestamp())
+    assert len(fake.history_calls) == 1
+
+
+def test_start_date_is_clamped_to_retention(rsps, make_pipeline):
+    fake = FakeByma(rsps)
+    make_pipeline().run(byma_candles_source(symbols=["GGAL"], start_date="2015-01-01", delay=0))
+    today = datetime.now(MARKET_TZ).date()
+    oldest = market_start(today - timedelta(days=MAX_HISTORY_DAYS))
+    assert _first_from(fake) == int(oldest.timestamp())
+
+
+def test_intraday_answered_with_daily_bars_is_not_stored(rsps, make_pipeline, tmp_path):
+    fake = FakeByma(rsps)
+    fake.intraday_ts = DAILY["t"]  # what the live API does for 1/5/60 today
+    pipeline = make_pipeline()
+    pipeline.run(candles(symbols=["GGAL"], resolutions=["D", "5"]))
+    assert {c["resolution"] for c in fake.history_calls} == {"D", "5"}
+    assert query(tmp_path, "select resolution, count(*) from byma.candles group by 1") == [("D", 5)]
+
+
 def test_date_chunks():
     start = datetime(2024, 1, 1, tzinfo=UTC)
     chunks = list(date_chunks(start, start + timedelta(days=10), 4))
@@ -170,19 +205,33 @@ def test_snapshots_load(rsps, make_pipeline, tmp_path):
     assert query(tmp_path, "select symbol, last_price, volume, trades from byma.quotes") == [
         ("GGAL", 5830.0, 921069, 2966)
     ]
-    assert query(tmp_path, "select panel, count(*) from byma.panels group by 1 order by 1") == [
-        ("cedears", 3),
-        ("etf", 3),
-        ("general-equity", 3),
-        ("leading-equity", 3),
-    ]
+    traded = {p: sum(map(has_trading, map(normalise_panel_row, _rows(p)))) for p in ep.PANELS}
+    assert traded["cedears"] == 2  # the fixture has one untraded CEDEAR row
+    expected = sorted(traded.items())
+    assert query(tmp_path, "select panel, count(*) from byma.panels group by 1 order by 1") == (
+        expected
+    )
     assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
 
     # Snapshots append; instruments merge on (symbol, settlement).
     pipeline.run(byma_snapshots_source(symbols=["GGAL"], delay=0))
-    assert query(tmp_path, "select count(*) from byma.panels") == [(24,)]
+    assert query(tmp_path, "select count(*) from byma.panels") == [(2 * sum(traded.values()),)]
     assert query(tmp_path, "select count(distinct snapshot_at) from byma.quotes") == [(2,)]
     assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
+
+
+def test_snapshots_skip_untraded_rows_but_keep_instruments(rsps, make_pipeline, tmp_path):
+    zeroed = load("leading-equity")
+    for r in zeroed["data"]:
+        r.update(settlementPrice=0, volume=0, volumeAmount=0)
+    rsps.post(PREFIX + "leading-equity", json=zeroed)
+    rsps.post(PREFIX + ep.QUOTE.path, json=load(fixture_name(ep.QUOTE.path)))
+    pipeline = make_pipeline()
+    pipeline.run(byma_snapshots_source(symbols=["GGAL"], panels=["leading-equity"], delay=0))
+    assert query(tmp_path, "select count(*) from byma.quotes") == [(1,)]
+    assert query(tmp_path, "select count(*) from byma.instruments") == [(3,)]
+    tables = {t[0] for t in query(tmp_path, "select table_name from duckdb_tables()")}
+    assert "panels" not in tables  # nothing traded, nothing appended
 
 
 def test_byma_pipeline_through_api(client, rsps):
@@ -198,3 +247,25 @@ def test_byma_pipeline_through_api(client, rsps):
     assert run["rows_loaded"] == 5
     tables = client.get("/api/data/tables").json()
     assert {"schema_name": "byma", "table_name": "candles", "row_count": 5} in tables
+
+
+def test_cli_creates_pipeline_and_runs(rsps, tmp_path, monkeypatch):
+    from app import db, warehouse
+    from app.config import get_settings
+    from scripts import load_byma
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    warehouse.close()
+    try:
+        FakeByma(rsps)
+        argv = ["candles", "--symbols", "GGAL", "--since", "2026-09-01", "--resolution", "D"]
+        assert load_byma.main(argv) == 0
+        assert load_byma.main([*argv, "--full-refresh"]) == 0
+        with warehouse.cursor() as cur:
+            assert cur.execute("select count(*) from byma.candles").fetchall() == [(5,)]
+    finally:
+        warehouse.close()
+        get_settings.cache_clear()
+        db.get_engine.cache_clear()
