@@ -4,7 +4,7 @@ Track, analyze and alert on BYMA (Bolsas y Mercados Argentinos) market data.
 
 **Stack:** FastAPI · SQLModel/SQLite (config, run history) · dlt → DuckDB (market data) · dbt-duckdb · Vue 3 + TypeScript + Tailwind
 
-**Status (2026-10-24):** loading is done (daily candles, quotes, panels, instruments). Analytics (dbt models), alerts, recommendations and charts are not built yet. See [Open items](#open-items).
+**Status (2026-10-24):** loading, run warnings and the data calendar are done. Analytics (dbt models), alerts, recommendations and charts are not built yet. See [`TODO.md`](TODO.md).
 
 ## Requirements
 - [uv](https://docs.astral.sh/uv/) (manages Python 3.12 automatically)
@@ -208,11 +208,7 @@ Market dates (Buenos Aires clock, weekends) live in `backend/app/market/`. `back
 | Rate limiting | No 429s seen. A YTD load of ~100 tickers (about 210 requests, 4 concurrent, 0.2 s apart) takes under a minute; one later full run hit a transient HTTP 503 on a single series, which is now skipped with a warning. |
 
 ## Open items
-- **dbt:** `transform/` still has the template's sample models (`stg_orders`, `daily_revenue`), which read `raw.orders`, a table only the `example` source creates. Until they are replaced with BYMA models, `make dbt-build` and `POST /api/transform/run` fail. The next step is staging and mart models over `byma.candles`: traded-day filter, returns, moving averages, volume ratios.
-- **Snapshots after the close:** weekend and holiday runs append nothing now, but weekday runs after 17 hs still append the closing values again. Gate `byma_snapshots` on BYMA's `market-open` endpoint.
-- **Intraday candles:** recheck `--resolution 5` during market hours.
-- **Scheduler, alerts, recommendations, charts:** not built.
-- The template's `example` source is still registered (handy for UI experiments). Remove it from `backend/app/etl/registry.py` when it's no longer needed.
+Bugs, missing features and verification tasks are tracked in [`TODO.md`](TODO.md). In Claude Code, run `/finish-session` at the end of a session to update it.
 
 ## Development
 ```bash

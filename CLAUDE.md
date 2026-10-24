@@ -38,7 +38,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 Run Python through uv (`cd backend && uv run ...`) and JS through pnpm (`cd frontend && pnpm ...`). Never use pip or npm.
 
 ## BYMA data
-The `byma-candles` (id 1) and `byma-snapshots` (id 2) pipelines load into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats (no-trade bars, all-zero answers on closed days, the index `M` rebase). Keep its "What's loaded" and "Open items" sections current.
+The `byma-candles` (id 1) and `byma-snapshots` (id 2) pipelines load into the DuckDB schema `byma`. The README has the tables, params, daily workflow and data caveats (no-trade bars, all-zero answers on closed days, the index `M` rebase). Keep its "What's loaded" section current. Open work (bugs, missing features, verification tasks) lives in `TODO.md`.
 
 ## Rules
 
@@ -81,5 +81,6 @@ Use these project skills (in `.claude/skills/`) for common tasks:
 - `add-page`: add a UI page
 - `run-dev`: start, verify and debug the app locally
 - `add-dbt-model`: add a dbt model
+- `finish-session`: end a session by updating `TODO.md` (remove what was done, add new bugs and missing features)
 
 See also `backend/CLAUDE.md` and `frontend/CLAUDE.md`.
