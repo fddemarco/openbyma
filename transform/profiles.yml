@@ -1,0 +1,8 @@
+warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Passed by the API / Makefile so dbt shares the same file as dlt.
+      path: "{{ var('duckdb_path', '../data/warehouse.duckdb') }}"
+      threads: 1

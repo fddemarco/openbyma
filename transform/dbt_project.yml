@@ -1,0 +1,17 @@
+name: openbyma
+version: "1.0.0"
+profile: warehouse
+
+model-paths: ["models"]
+target-path: "../data/dbt/target"
+log-path: "../data/dbt/logs"
+packages-install-path: "../data/dbt/packages"
+
+models:
+  openbyma:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
