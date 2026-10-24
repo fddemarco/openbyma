@@ -62,8 +62,12 @@ class CandleBatch(BaseModel):
     def useful(self) -> list[Candle]:
         return [c for c in self.candles if not c.is_zero()]
 
-    def zero_days(self) -> list[Date]:
-        return [c.trade_date for c in self.candles if c.is_zero()]
+    def zero_candles(self, after: DateTime | None = None) -> list[Candle]:
+        """All-zero bars, only those stamped after ``after`` when given."""
+        return [c for c in self.candles if c.is_zero() and (after is None or c.ts_utc > after)]
+
+    def zero_days(self, after: DateTime | None = None) -> list[Date]:
+        return [c.trade_date for c in self.zero_candles(after)]
 
     def weekend_days(self) -> list[Date]:
         """Bars *with data* dated on a weekend (never seen; would mean the API changed)."""

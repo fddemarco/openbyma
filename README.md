@@ -4,7 +4,7 @@ Track, analyze and alert on BYMA (Bolsas y Mercados Argentinos) market data.
 
 **Stack:** FastAPI · SQLModel/SQLite (config, run history) · dlt → DuckDB (market data) · dbt-duckdb · Vue 3 + TypeScript + Tailwind
 
-**Status (2026-10-24):** loading, run warnings and the data calendar are done. Analytics (dbt models), alerts, recommendations and charts are not built yet. See [`TODO.md`](TODO.md).
+**Status (2026-10-24):** loading, run warnings, the data calendar and the first dbt models (daily returns) are done. Further analytics, alerts, recommendations and charts are not built yet. See [`TODO.md`](TODO.md).
 
 ## Requirements
 - [uv](https://docs.astral.sh/uv/) (manages Python 3.12 automatically)
@@ -40,6 +40,15 @@ Everything lands in the DuckDB schema `byma` in `data/warehouse.duckdb`. That fi
 | `quotes` | point-in-time quote per configured symbol (append, `snapshot_at`) | empty until the first trading-hours run |
 | `panels` | point-in-time rows of the four panels (append, `snapshot_at`) | empty until the first trading-hours run |
 
+dbt models (`make dbt-build` with the API stopped, or `curl -X POST localhost:8000/api/transform/run`) build on those tables. They fail until `byma-candles` has loaded `candles` and `index_candles`.
+
+| Model | Contents |
+|---|---|
+| `staging.stg_byma__candles` (view) | `byma.candles` plus a `traded` flag (`volume > 0`) |
+| `staging.stg_byma__index_candles` (view) | `byma.index_candles` without the always-zero volume |
+| `marts.daily_returns` | daily bars of traded days per ticker, `turnover`, `previous_close` and `daily_return` (fraction) since the previous traded day |
+| `marts.index_daily_returns` | daily index closes and returns; `is_series_break` marks moves above 50 % (the `M` rebase) and their return is null |
+
 Two pipelines are configured. They are SQLite rows, editable in the UI:
 
 | Pipeline | Source | Params |
@@ -60,7 +69,7 @@ The market is open on Argentine business days, about 10–17 hs Buenos Aires tim
 
 `byma-candles` is incremental. Each ticker keeps its own cursor, and every run re-fetches only the last 3 days, so late corrections are merged and nothing is duplicated. Running it on a weekend or holiday is harmless.
 
-`byma-snapshots` appends one row per ticker per run. On non-trading days BYMA returns all-zero rows, which are skipped. **Careful:** after the close on a trading day the rows keep the day's final values, so every run after 17 hs appends another copy of the closing snapshot. Schedule it only during market hours.
+`byma-snapshots` appends one row per ticker per run. Before each run it asks BYMA whether the market is open; when it is closed, `quotes` and `panels` are skipped (with a warning) and only `instruments` is refreshed. Otherwise every run after 17 hs would append another copy of the closing snapshot, since BYMA keeps the day's final values. Set `"skip_when_closed": false` in the params to snapshot anyway. All-zero rows (non-trading days) are skipped too.
 
 ### Two ways to trigger runs (DuckDB has one writer)
 DuckDB allows only **one process** to write to `data/warehouse.duckdb`. Pick the way that matches whether the API is running:
@@ -113,6 +122,7 @@ A ticker added later is backfilled on its own, from `start_date` if set, otherwi
 - `settlement`.
 - `panels`: all four by default (`leading-equity`, `general-equity`, `cedears`, `etf`).
 - `skip_untraded`: true by default.
+- `skip_when_closed`: true by default; skips `quotes`/`panels` when BYMA reports the market closed.
 
 ### Reading the data
 - **No-trade days:** a bar with `volume = 0` means the ticker didn't trade that day. BYMA sets `open/high/low = 0` and carries the previous `close` forward (about 8,400 of the loaded bars). **Filter `volume > 0`** for OHLC analysis. Bars with *everything* zero carry no information and are dropped at load time with a warning.
@@ -156,10 +166,11 @@ Warnings you will see:
 
 | Warning | Meaning | What was done |
 |---|---|---|
+| `BYMA reports the market closed at …; quotes and panels skipped, instruments refreshed` | The snapshot ran outside market hours. | Nothing appended to `panels`/`quotes`; `instruments` still refreshed. |
 | `panel X: all N row(s) are zero (Saturday …: weekend, the market is closed)` | The snapshot ran while the market was closed. On a weekday the message says holiday, or the session hasn't started. | Nothing appended to `panels`/`quotes`; `instruments` still refreshed. |
 | `quote GGAL 24HS: all 1 row(s) are zero (…)` | Same, for a configured quote. | Not appended. |
 | `BYMA returned no rows for panel X` / `quote XYZ` | An empty answer: an unknown symbol, or the API changed. | Nothing loaded. |
-| `GGAL 24HS D: dropped N all-zero bar(s) (no prices, no volume) on …` | BYMA served a bar with no information at all (e.g. index `M` on 2026-10-19/20). | Bars dropped. No-trade bars with the close carried forward are kept. |
+| `GGAL 24HS D: dropped N all-zero bar(s) (no prices, no volume) on …` | BYMA served a bar with no information at all (e.g. index `M` on 2026-10-19/20). | Bars dropped. No-trade bars with the close carried forward are kept. Each series remembers its newest dropped bar, so later runs neither re-fetch from before it nor warn about it again. |
 | `… N bar(s) with data dated on a weekend (kept, unexpected)` | It has never been seen; it would mean the API changed. | Kept. |
 | `… BYMA served daily bars for an intraday resolution; skipped` | See the intraday note below. | Skipped. |
 | `GGAL 24HS D: BYMA answered HTTP 503 after retries; series skipped until the next run` | A transient upstream error (5xx or 429) on one series. Seen once live during a full load. | That series stops for this run; its cursor is intact, so the next run catches up. Other series load normally. A 4xx still fails the run. |
@@ -229,7 +240,7 @@ make clean          # wipe local data (SQLite, DuckDB, dlt state)
 ```
 backend/    FastAPI app (app/: market, warehouse, etl, routers), CLI (scripts/), stubs (typings/), tests
 frontend/   Vue 3 + Vite
-transform/  dbt project on the same DuckDB file (still template samples)
+transform/  dbt project on the same DuckDB file (staging views + marts over byma.*)
 data/       local state: app.sqlite, warehouse.duckdb, dlt/ (gitignored)
 .github/    weekday live-API smoke test
 .claude/    Claude Code skills + auto-format hook

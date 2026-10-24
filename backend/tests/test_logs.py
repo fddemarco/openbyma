@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
 from app import db
+from app.etl.sources.byma import endpoints
 from app.logs import MAX_RUN_WARNINGS, WarningCollector, capture_warnings, configure_logging
 from tests.byma_fixtures import PREFIX, FakeByma
 
@@ -122,6 +123,7 @@ def test_clean_run_has_empty_warnings(client: TestClient, api_mock: responses.Re
 def test_failed_run_keeps_earlier_warnings_but_not_the_failure(
     client: TestClient, api_mock: responses.RequestsMock
 ) -> None:
+    api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=True)
     api_mock.post(PREFIX + "etf", json=[])
     api_mock.post(PREFIX + "cedears", status=400, body="bad")
     run = _run_pipeline(client, {"panels": ["etf", "cedears"], "delay": 0}, source="byma_snapshots")

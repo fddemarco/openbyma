@@ -81,6 +81,7 @@ Use these project skills (in `.claude/skills/`) for common tasks:
 - `add-page`: add a UI page
 - `run-dev`: start, verify and debug the app locally
 - `add-dbt-model`: add a dbt model
+- `start-session`: begin a session by gathering context (`TODO.md`, git, environment, data, market hours) and offering next-step options
 - `finish-session`: end a session by updating `TODO.md` (remove what was done, add new bugs and missing features)
 
 See also `backend/CLAUDE.md` and `frontend/CLAUDE.md`.

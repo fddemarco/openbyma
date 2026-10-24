@@ -1,7 +1,19 @@
 version: 2
 
 models:
-  - name: stg_orders
+  - name: stg_byma__candles
+    description: Ticker bars from byma.candles, with a traded flag.
     columns:
-      - name: order_id
-        data_tests: [unique, not_null]
+      - name: symbol
+        data_tests: [not_null]
+      - name: trade_date
+        data_tests: [not_null]
+      - name: close
+        data_tests: [not_null]
+  - name: stg_byma__index_candles
+    description: Index bars from byma.index_candles (volume is always 0, so it is left out).
+    columns:
+      - name: symbol
+        data_tests: [not_null]
+      - name: trade_date
+        data_tests: [not_null]

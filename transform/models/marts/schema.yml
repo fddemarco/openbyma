@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: daily_returns
+    description: Daily bars of traded days per ticker, with turnover and the return since the previous traded day.
+    columns:
+      - name: candle_id
+        data_tests: [unique, not_null]
+      - name: daily_return
+        description: Fraction (0.012 = +1.2 %); null on a ticker's first traded day.
+  - name: index_daily_returns
+    description: Daily index closes and returns; series breaks (moves above 50 %) get a null return.
+    columns:
+      - name: candle_id
+        data_tests: [unique, not_null]
+      - name: is_series_break
+        data_tests: [not_null]

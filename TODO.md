@@ -2,17 +2,15 @@
 
 Open bugs, missing features and verification tasks. Maintained with the `finish-session` skill: done items are removed (git history keeps them), new findings are added.
 
-_Last updated: 2026-10-24 · up to commit `b58b4cd`_
+_Last updated: 2026-10-24 · uncommitted changes on top of `d47b430`_
 
 ## Bugs
 
-- [ ] **dbt build fails.** `transform/` still has the template's sample models (`stg_orders`, `daily_revenue`) reading `raw.orders`, which only the `example` source creates, so `make dbt-build` and `POST /api/transform/run` fail. Replace them with BYMA models (see Missing features) and remove the samples.
-- [ ] **Snapshots after the close duplicate closing values.** On weekdays after 17 hs, BYMA keeps the final values in quotes and panels, so every scheduled `byma-snapshots` run appends the same closing snapshot again. Fix: check BYMA's `market-open` endpoint in `byma_snapshots_source` and skip `quotes`/`panels` when closed (still refresh `instruments`).
-- [ ] **Stale cursor for series whose last bar is all-zero.** A series whose newest bar was all-zero keeps its cursor at that date (e.g. `DGCED`, stuck at 2026-04-07), so every run re-fetches the whole window since then and logs the same "dropped 1 all-zero bar(s)" warning again. Fix: advance the series' incremental state past dropped bars, or warn only about bars newer than the stored cursor.
+_None open._
 
 ## Missing features
 
-- [ ] **dbt models over `byma.candles`:** traded-day filter (`volume > 0`), returns, moving averages, volatility, volume ratios; handle the index `M` series break on 2026-10-21.
+- [ ] **More dbt models over `byma.candles`:** moving averages, volatility and volume ratios, built on `marts.daily_returns` (traded days and daily returns are done; `marts.index_daily_returns` flags the `M` break).
 - [ ] **Scheduler:** trigger `byma-candles` after the close and `byma-snapshots` during market hours (10–17 hs Buenos Aires, business days). Today this needs an external cron (README "Scheduling").
 - [ ] **Alerts:** rules (price or percent-change thresholds, moving-average crosses, volume spikes) evaluated after each load, with results shown in the UI.
 - [ ] **Recommendations:** signal-based scoring built on the dbt models.
@@ -23,4 +21,6 @@ _Last updated: 2026-10-24 · up to commit `b58b4cd`_
 ## Verification
 
 - [ ] **Intraday candles during a session:** run `make byma-candles ARGS="--symbols GGAL --resolution 5"` on a weekday between 10 and 17 hs. Outside market hours the API answers 1/5/60-minute requests with daily bars (skipped with a warning); check whether real intraday bars appear for the current day.
+- [ ] **Weekday live-API workflow:** `.github/workflows/byma-live.yml` (runs `pytest -m live` Mon–Fri at 21:30 UTC) has never run because the repo has no GitHub remote. After pushing, trigger it once with `workflow_dispatch` and confirm it passes.
+- [ ] **Snapshots around the session edges:** `byma-snapshots` now skips quotes and panels when BYMA's `market-open` answers false (checked live only on a Saturday). On a business day, run it just after 10 hs and just after 17 hs and check that `market-open` flips at the open and close, and that the first in-session snapshot isn't the previous day's close (data is delayed ~20 min).
 - [ ] **Calendar page in a browser:** it has unit and component tests but was never seen rendered (no headless browser in this environment). Check shading, legend, glyphs, the day panel, and the 390 px mobile layout.

@@ -45,6 +45,7 @@ SCHEMA_CONTRACT: Any = {"columns": "evolve", "data_type": "freeze"}
 
 CANDLE_KEY = ("symbol", "settlement", "resolution", "ts_utc")
 INDEX_CANDLE_KEY = ("symbol", "resolution", "ts_utc")  # indices have no settlement
+ZERO_STATE_KEY = "last_zero_bar_ts"  # Unix seconds, in each series' resource state
 CANDLE_COLUMNS: Any = {
     "symbol": {"data_type": "text", "nullable": False},
     "settlement": {"data_type": "text"},
@@ -99,15 +100,22 @@ class LoadReport(BaseModel):
     """What happened while loading one series; logs the warnings at the end."""
 
     label: str
+    zero_warned_until: DateTimeField | None = None
     loaded: int = 0
     served_daily: bool = False
     zero_days: list[DateField] = Field(default_factory=list)
     weekend_days: list[DateField] = Field(default_factory=list)
+    last_zero_at: DateTimeField | None = None
 
     def add(self, batch: CandleBatch) -> None:
-        self.zero_days += batch.zero_days()
+        # Zero bars at or before ``zero_warned_until`` were reported by an earlier run.
+        self.zero_days += batch.zero_days(after=self.zero_warned_until)
         self.weekend_days += batch.weekend_days()
         self.loaded += len(batch.useful())
+        zeros = batch.zero_candles()
+        if zeros:
+            # Windows are fetched oldest first, so each batch's newest zero bar is the latest.
+            self.last_zero_at = max(c.ts_utc for c in zeros)
 
     def log(self, since: DateTime) -> None:
         if self.served_daily:
@@ -167,9 +175,8 @@ class CandleSeriesLoader:
             and not self.spec.market_open()
         )
 
-    def fetch(self, since: DateTime) -> Iterator[list[dict[str, Any]]]:
-        """Yield row batches from ``since`` until now, chunked; log a report at the end."""
-        report = LoadReport(label=self.label())
+    def fetch(self, since: DateTime, report: LoadReport) -> Iterator[list[dict[str, Any]]]:
+        """Yield row batches from ``since`` until now, chunked; log ``report`` at the end."""
         for window_start, window_end in date_chunks(since, self.market.now(), self.spec.chunk_days):
             params = {
                 "symbol": self.ticker.history_symbol(),
@@ -231,7 +238,20 @@ class CandleSeriesLoader:
                 return
             # last_value already has the lookback lag applied (re-fetches late corrections).
             since = pendulum.instance(cursor.last_value) if cursor.last_value else self.spec.start
-            yield from self.fetch(since)
+            # Dropped all-zero bars never move the cursor, so a series whose newest bars
+            # are all zero would be re-fetched (and warned about) from the cursor on every
+            # run. The newest one seen is kept in the resource state and starts the next fetch.
+            state = dlt.current.resource_state()
+            stored_zero = state.get(ZERO_STATE_KEY)
+            warned_until = pendulum.from_timestamp(stored_zero) if stored_zero else None
+            if warned_until is not None:
+                since = max(since, warned_until - self.spec.lookback)
+            report = LoadReport(label=self.label(), zero_warned_until=warned_until)
+            yield from self.fetch(since, report)
+            if report.last_zero_at is not None and (
+                warned_until is None or report.last_zero_at > warned_until
+            ):
+                state[ZERO_STATE_KEY] = int(report.last_zero_at.timestamp())
 
         return series
 
@@ -351,6 +371,7 @@ def byma_snapshots_source(
     delay: float = 0.2,
     timeout: float = 20,
     skip_untraded: bool = True,
+    skip_when_closed: bool = True,
     market: MarketClock = BYMA,
 ) -> list[DltResource]:
     """Point-in-time quotes (per configured symbol) and full panel snapshots.
@@ -359,18 +380,31 @@ def byma_snapshots_source(
     cumulative volume. ``instruments`` is the ticker universe seen in panels.
     ``skip_untraded`` drops snapshot rows with no price and no volume (outside
     trading days BYMA zeroes every row); ``instruments`` always gets all rows.
+    ``skip_when_closed`` skips quotes and panels when BYMA reports the market
+    closed: after the close they keep the day's final values, so every later
+    run would append the same closing snapshot again.
     """
     unknown = set(panels) - set(PANELS)
     if unknown:
         raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(PANELS)}")
     window = Settlement.parse(settlement)
-    reader = SnapshotReader(BymaClient(timeout=timeout, delay=delay), skip_untraded, market)
+    client = BymaClient(timeout=timeout, delay=delay)
+    reader = SnapshotReader(client, skip_untraded, market)
     tickers = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
+    take_snapshot = not skip_when_closed or client.market_open()
+    if not take_snapshot:
+        log.warning(
+            "BYMA reports the market closed at %s; quotes and panels skipped, "
+            "instruments refreshed",
+            market.now().format("YYYY-MM-DD HH:mm"),
+        )
 
     @dlt.resource(
         write_disposition="append", columns=SNAPSHOT_COLUMNS, schema_contract=SCHEMA_CONTRACT
     )
     def quotes() -> Iterator[list[dict[str, Any]]]:
+        if not take_snapshot:
+            return
         for symbol in tickers:
             yield reader.keep(reader.quote(symbol, window), f"quote {symbol} {window}")
 
@@ -381,6 +415,8 @@ def byma_snapshots_source(
         schema_contract=SCHEMA_CONTRACT,
     )
     def panel_rows() -> Iterator[list[dict[str, Any]]]:
+        if not take_snapshot:
+            return
         for name in panels:
             yield reader.keep(reader.panel(name), f"panel {name}")
 

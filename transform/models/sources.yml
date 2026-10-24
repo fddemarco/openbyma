@@ -1,7 +1,9 @@
 version: 2
 
 sources:
-  - name: raw
-    schema: raw
+  - name: byma
+    schema: byma
+    description: BYMA tables loaded by dlt (backend/app/etl/sources/byma).
     tables:
-      - name: orders
+      - name: candles
+      - name: index_candles

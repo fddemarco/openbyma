@@ -257,7 +257,7 @@ def test_index_zero_bars_dropped(
     )
 
 
-def test_zero_bar_warned_again_inside_lookback(
+def test_zero_bar_inside_lookback_is_warned_once(
     api_mock: responses.RequestsMock,
     run: Callable[[DltSource], None],
     warnings: Callable[[], list[str]],
@@ -266,7 +266,50 @@ def test_zero_bar_warned_again_inside_lookback(
     fake = FakeByma(api_mock)
     set_bar(fake, 4)  # last bar zero: stays inside the 3-day lookback window
     run(candles(symbols=["GGAL"]))
+    assert len(warnings()) == 1
     caplog.clear()
+    run(candles(symbols=["GGAL"]))
+    assert warnings() == []
+
+
+def test_series_of_only_zero_bars_resumes_after_them(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    warnings: Callable[[], list[str]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeByma(api_mock)
+    for i in range(5):
+        set_bar(fake, i)
+    run(candles(symbols=["GGAL"]))
+    assert fake.history_calls[0]["from"] == str(int(pendulum.datetime(2026, 9, 1, 3).timestamp()))
+    caplog.clear()
+    fake.history_calls.clear()
+
+    run(candles(symbols=["GGAL"]))
+    assert warnings() == []
+    # The last zero bar (09-22) minus the 3-day lookback, not start_date again.
+    assert fake.history_calls[0]["from"] == str(int(pendulum.datetime(2026, 9, 19, 3).timestamp()))
+
+
+def test_newer_zero_bar_is_warned(
+    api_mock: responses.RequestsMock,
+    run: Callable[[DltSource], None],
+    warnings: Callable[[], list[str]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeByma(api_mock)
+    set_bar(fake, 3)
+    set_bar(fake, 4)
+    full = {k: list(v) for k, v in fake.daily.items()}
+    fake.daily = {k: v[:4] for k, v in full.items()}  # 09-22 not published yet
+    run(candles(symbols=["GGAL"]))
+    assert warnings() == [
+        "GGAL 24HS D: dropped 1 all-zero bar(s) (no prices, no volume) on 2026-09-21"
+    ]
+    caplog.clear()
+
+    fake.daily = full
     run(candles(symbols=["GGAL"]))
     assert warnings() == [
         "GGAL 24HS D: dropped 1 all-zero bar(s) (no prices, no volume) on 2026-09-22"
@@ -312,17 +355,24 @@ def snapshots(**options: Any) -> DltSource:
     return byma_snapshots_source(delay=0, **options)
 
 
+@pytest.fixture
+def open_market(api_mock: responses.RequestsMock) -> responses.RequestsMock:
+    """BYMA reports the market open, so snapshot runs read quotes and panels."""
+    api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=True)
+    return api_mock
+
+
 def test_weekend_snapshot_all_zero(
-    api_mock: responses.RequestsMock,
+    open_market: responses.RequestsMock,
     run: Callable[[DltSource], None],
     tmp_path: Path,
     warnings: Callable[[], list[str]],
 ) -> None:
     for panel in endpoints.PANELS:
-        api_mock.post(PREFIX + panel, json=zeroed(panel))
+        open_market.post(PREFIX + panel, json=zeroed(panel))
     quote = load(fixture_name(endpoints.QUOTE.path))
     quote["data"] = [{**quote["data"][0], "settlementPrice": 0, "volume": 0, "volumeAmount": 0}]
-    api_mock.post(PREFIX + endpoints.QUOTE.path, json=quote)
+    open_market.post(PREFIX + endpoints.QUOTE.path, json=quote)
     run(snapshots(symbols=["GGAL"], market=SATURDAY))
 
     assert "panels" not in tables(tmp_path)
@@ -336,11 +386,11 @@ def test_weekend_snapshot_all_zero(
 
 
 def test_weekday_all_zero_mentions_holiday(
-    api_mock: responses.RequestsMock,
+    open_market: responses.RequestsMock,
     run: Callable[[DltSource], None],
     warnings: Callable[[], list[str]],
 ) -> None:
-    api_mock.post(PREFIX + "etf", json=zeroed("etf"))
+    open_market.post(PREFIX + "etf", json=zeroed("etf"))
     run(snapshots(panels=["etf"], market=MONDAY))
     assert warnings() == [
         "panel etf: all 3 row(s) are zero (Monday 2026-10-12: holiday, or the session has "
@@ -349,12 +399,12 @@ def test_weekday_all_zero_mentions_holiday(
 
 
 def test_partially_untraded_panel_is_not_a_warning(
-    api_mock: responses.RequestsMock,
+    open_market: responses.RequestsMock,
     run: Callable[[DltSource], None],
     tmp_path: Path,
     warnings: Callable[[], list[str]],
 ) -> None:
-    api_mock.post(PREFIX + "etf", json=zeroed("etf", keep=1))
+    open_market.post(PREFIX + "etf", json=zeroed("etf", keep=1))
     run(snapshots(panels=["etf"]))
     assert warnings() == []
     assert query(tmp_path, "select count(*) from byma.panels") == [(1,)]
@@ -362,13 +412,13 @@ def test_partially_untraded_panel_is_not_a_warning(
 
 
 def test_empty_answers_warn(
-    api_mock: responses.RequestsMock,
+    open_market: responses.RequestsMock,
     run: Callable[[DltSource], None],
     tmp_path: Path,
     warnings: Callable[[], list[str]],
 ) -> None:
-    api_mock.post(PREFIX + "etf", json=[])
-    api_mock.post(PREFIX + endpoints.QUOTE.path, json={"data": []})
+    open_market.post(PREFIX + "etf", json=[])
+    open_market.post(PREFIX + endpoints.QUOTE.path, json={"data": []})
     run(snapshots(symbols=["NOPE"], panels=["etf"]))
     assert sorted(warnings()) == [
         "BYMA returned no rows for panel etf",
@@ -378,12 +428,12 @@ def test_empty_answers_warn(
 
 
 def test_skip_untraded_off_keeps_zero_rows_but_warns(
-    api_mock: responses.RequestsMock,
+    open_market: responses.RequestsMock,
     run: Callable[[DltSource], None],
     tmp_path: Path,
     warnings: Callable[[], list[str]],
 ) -> None:
-    api_mock.post(PREFIX + "etf", json=zeroed("etf"))
+    open_market.post(PREFIX + "etf", json=zeroed("etf"))
     run(snapshots(panels=["etf"], skip_untraded=False, market=SATURDAY))
     assert query(tmp_path, "select count(*) from byma.panels") == [(3,)]
     (message,) = warnings()

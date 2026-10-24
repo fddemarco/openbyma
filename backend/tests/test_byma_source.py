@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -224,6 +225,7 @@ def test_snapshots_skip_untraded_rows_but_keep_instruments(
     zeroed = load("leading-equity")
     for r in zeroed["data"]:
         r.update(settlementPrice=0, volume=0, volumeAmount=0)
+    api_mock.get(PREFIX + endpoints.MARKET_OPEN.path, json=True)
     api_mock.post(PREFIX + "leading-equity", json=zeroed)
     api_mock.post(PREFIX + endpoints.QUOTE.path, json=load(fixture_name(endpoints.QUOTE.path)))
     pipeline = make_pipeline()
@@ -232,6 +234,35 @@ def test_snapshots_skip_untraded_rows_but_keep_instruments(
     assert query(tmp_path, "select count(*) from byma.instruments") == [(3,)]
     tables = {t[0] for t in query(tmp_path, "select table_name from duckdb_tables()")}
     assert "panels" not in tables
+
+
+def test_snapshots_skip_quotes_and_panels_when_market_closed(
+    api_mock: responses.RequestsMock,
+    make_pipeline: PipelineFactory,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    FakeByma(api_mock, market_open=False)
+    after_close = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 23, 21, 30))
+    make_pipeline().run(byma_snapshots_source(symbols=["GGAL"], delay=0, market=after_close))
+
+    tables = {t[0] for t in query(tmp_path, "select table_name from duckdb_tables()")}
+    assert not {"quotes", "panels"} & tables
+    assert query(tmp_path, "select count(*) from byma.instruments") == [(12,)]
+    assert not any(endpoints.QUOTE.path in (c.request.url or "") for c in api_mock.calls)
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warnings == [
+        "BYMA reports the market closed at 2026-10-23 18:30; quotes and panels skipped, "
+        "instruments refreshed"
+    ]
+
+
+def test_snapshots_when_closed_can_be_forced(
+    api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
+) -> None:
+    FakeByma(api_mock, market_open=False)
+    make_pipeline().run(byma_snapshots_source(symbols=["GGAL"], delay=0, skip_when_closed=False))
+    assert query(tmp_path, "select count(*) from byma.quotes") == [(1,)]
 
 
 def test_byma_pipeline_through_api(client: TestClient, api_mock: responses.RequestsMock) -> None:
