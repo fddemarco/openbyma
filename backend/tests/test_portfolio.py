@@ -118,6 +118,9 @@ def test_optimize_backtests_every_strategy(
         # Walk-forward folds of 20 bars after the 60-bar training window; a partial last fold
         # is dropped.
         assert len(entry["equity"]) == (returns - 60) // 20 * 20
+        dates = [point["trade_date"] for point in entry["equity"]]
+        assert dates == sorted(set(dates)), "equity dates must strictly increase (charts need it)"
+        assert dates[0] == result["benchmark"][0]["trade_date"]
         assert entry["metrics"]["annualized_volatility"] > 0
     equal = by_strategy["equal_weight"]["weights"]
     assert [weight["weight"] for weight in equal] == pytest.approx([1 / 3] * 3)

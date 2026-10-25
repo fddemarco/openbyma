@@ -132,7 +132,9 @@ class PortfolioOptimizer:
                 error=str(error),
             )
         period_returns = np.asarray(prediction.returns, dtype=np.float64)
-        observations = np.asarray(prediction.observations, dtype=np.int64)
+        # On a numpy matrix, skfolio numbers each fold's observations from 0; the folds' test
+        # indices are the rows of `dates`.
+        observations = np.concatenate([test for _, test in walk_forward.split(matrix)])
         equity = np.cumprod(1 + period_returns)
         weights = np.asarray(current.weights_, dtype=np.float64)
         return models.StrategyResult(
