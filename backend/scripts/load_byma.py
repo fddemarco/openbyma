@@ -1,10 +1,11 @@
-"""Load BYMA data from the command line through the app's pipeline runner.
+"""Load BYMA data and build indicators from the command line through the pipeline runner.
 
-Creates or updates the ``byma-candles`` pipeline row, so CLI runs show up in
+Creates or updates the ``byma-candles`` / ``indicators`` pipeline rows, so CLI runs show up in
 the UI's run history. Stop ``make dev-api`` first: DuckDB allows one writer
 process per file.
 
     uv run python -m scripts.load_byma candles --symbols GGAL,YPFD --resolution D
+    uv run python -m scripts.load_byma indicators
 """
 
 import logging
@@ -130,6 +131,19 @@ def candles(
         include_indices=comma_separated(indices),
     )
     load("byma_candles", params.model_dump(exclude_none=True), dataset, full_refresh)
+
+
+@cli.command()
+def indicators(
+    benchmark: Annotated[
+        str, typer.Option(help="Index symbol for beta and relative strength.")
+    ] = "M",
+    dataset: Dataset = "analytics",
+    verbose: Verbose = False,
+) -> None:
+    """Rebuild analytics.indicators from the dbt marts (run dbt first)."""
+    setup_logging(verbose)
+    load("indicators", {"benchmark": benchmark}, dataset, full_refresh=False)
 
 
 if __name__ == "__main__":

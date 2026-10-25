@@ -2,7 +2,7 @@
 
 Open bugs, missing features and verification tasks. Maintained with the `finish-session` skill: done items are removed (git history keeps them), new findings are added.
 
-_Last updated: 2026-10-24 · uncommitted changes on top of `d47b430`_
+_Last updated: 2026-10-25 · uncommitted changes on top of `df36f98`_
 
 ## Bugs
 
@@ -10,15 +10,21 @@ _None open._
 
 ## Missing features
 
-- [ ] **More dbt models over `byma.candles`:** moving averages, volatility and volume ratios, built on `marts.daily_returns` (traded days and daily returns are done; `marts.index_daily_returns` flags the `M` break).
-- [ ] **Scheduler:** trigger `byma-candles` after the close on business days (about 18:30 Buenos Aires). Today this needs an external cron (README "Scheduling").
-- [ ] **Alerts:** rules (price or percent-change thresholds, moving-average crosses, volume spikes) evaluated after each load, with results shown in the UI.
-- [ ] **Recommendations:** signal-based scoring built on the dbt models.
-- [ ] **Charts:** per-ticker price and volume charts, plus a watchlist.
+- [ ] **Scheduler:** trigger `byma-candles` after the close on business days (about 18:30 Buenos Aires), then `POST /api/transform/run`, then the `indicators` pipeline (id 2), in that order. Today this needs an external cron (README "Scheduling") and three manual steps.
+- [ ] **Alerts:** per ticker, a low and a high price to buy and to sell at (prefilled from the ticker page's buy/sell targets), checked after each `byma-candles` load, with a history shown in the UI. Notify through a Telegram bot first: it only needs `TELEGRAM_BOT_TOKEN` and a chat id in `.env`, and one HTTPS call. Email (SMTP settings, deliverability) can be a second channel behind the same `Notifier` protocol. Later rules: percent-change thresholds, moving-average crosses, volume spikes (the columns exist in `analytics.indicators`).
+- [ ] **Bookkeeping:** record buys and sells (ticker, settlement, date, quantity, price, fees, currency) in SQLite, and show positions, average cost, realized and unrealized gains and losses (marked to the latest close in `analytics.indicators`), and a trade history page. Dividends, splits and ARS/USD conversion are open questions.
+- [ ] **Bookmarks (watchlist):** bookmark tickers from the ticker page, the Indicators table and the search box, stored in SQLite; a filter on the Indicators page and a watchlist list for quick review.
+- [ ] **Search by company name and local ticker:** `GET /api/search` and the header `TickerSearch` already have `name` and `local_symbol` fields, but they are always null: only BYMA tickers are loaded. Load company names (the BYMA `instruments-for-header-search` endpoint returns a `description`; `BymaClient.search` already calls it) and, for CEDEARs, the underlying's home-exchange ticker. Then add prefix matching on them in `app/routers/search.py` (set `matched` accordingly).
+- [ ] **Better buy/sell targets:** the targets in `app/targets/` are statistical bands (volatility by default, trend, ATR), at horizons 2, 4, 8 and 16 bars. Next steps to decide: targets from the portfolio optimizer (expected returns of the chosen strategy), from mean reversion (z-score / half-life) or support and resistance (Donchian, pivots), a calibration report over many past analysis dates (the hit rate is computed per date today), and configurable horizons in the UI (the API takes `horizons`).
+- [ ] **Recommendations:** signal-based scoring built on `analytics.indicators` (regimes, momentum, mean reversion) and the portfolio allocation.
+- [ ] **More portfolio tools:** benchmark tracking and Black-Litterman views (skfolio `BenchmarkTracker`, `BlackLitterman` prior), transaction costs and turnover limits in the backtest, and saving a chosen allocation to compare later against the trackio runs.
+- [ ] **Longer history for indicators:** the YTD load (~200 bars) leaves `sma_200`, `momentum_12_1`, `max_drawdown_252` and `vol_regime_pctile` mostly empty. Backfill with `make byma-candles ARGS="--since 2024-11-01 --full-refresh"` (up to 730 days), then `make dbt-build && make indicators`, and update README "What's loaded".
 - [ ] **Endpoint discovery script** (optional, from the original plan): download the website's `main.*.js`, extract endpoints and `Options` values, and diff them against `endpoints.py`.
 - [ ] **Remove the template `example` source** from `app/etl/sources` and `SOURCES` once it is no longer useful for UI experiments.
+- [ ] **Convert older modules to Google-style imports:** most routers, `app/etl` and the BYMA source still use `from module import Name` (see "Imports" in `CLAUDE.md`). Convert them when they are next changed.
 
 ## Verification
 
 - [ ] **Weekday live-API workflow:** `.github/workflows/byma-live.yml` (runs `pytest -m live` Mon–Fri at 21:30 UTC) has never run because the repo has no GitHub remote. After pushing, trigger it once with `workflow_dispatch` and confirm it passes.
-- [ ] **Calendar page in a browser:** it has unit and component tests but was never seen rendered (no headless browser in this environment). Check shading, legend, glyphs, the day panel, and the 390 px mobile layout.
+- [ ] **New pages in a browser:** the Calendar, Indicators, ticker (`/indicators/GGAL`) and Portfolio pages have component tests with the chart library mocked, but were never seen rendered (no headless browser here). Check candlesticks, volume, overlays and panes, pattern markers, the target cone, the ⓘ tooltips (hover, click, Escape), the search combobox, the equity chart and weights table, and the 390 px mobile layout.
+- [ ] **trackio dashboard embed:** `make trackio` serves http://localhost:7860 (checked: HTTP 200) and runs are logged to `data/trackio`, but the iframe on the Portfolio page was not seen in a browser. If the dashboard refuses to be framed, keep only the link.

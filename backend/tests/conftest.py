@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -6,6 +7,14 @@ from fastapi.testclient import TestClient
 
 from app import db, warehouse
 from app.config import get_settings
+
+
+@pytest.fixture(scope="session", autouse=True)
+def trackio_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """trackio fixes its data directory when first imported, so set it once per session."""
+    directory = tmp_path_factory.mktemp("trackio")
+    os.environ["TRACKIO_DIR"] = str(directory)
+    return directory
 
 
 @pytest.fixture

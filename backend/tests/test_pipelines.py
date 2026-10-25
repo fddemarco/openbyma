@@ -5,6 +5,7 @@ def test_crud(client: TestClient) -> None:
     assert client.get("/api/pipelines/sources").json() == [
         "byma_candles",
         "example",
+        "indicators",
     ]
 
     r = client.post("/api/pipelines", json={"name": "demo", "source": "example"})

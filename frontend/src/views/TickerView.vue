@@ -1,0 +1,263 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import InfoTip from "@/components/InfoTip.vue";
+import PriceChart from "@/components/PriceChart.vue";
+import TargetsPanel from "@/components/TargetsPanel.vue";
+import {
+  api,
+  errorMessage,
+  type IndicatorInfo,
+  type TargetMethod,
+  type TargetSet,
+  type TickerIndicators,
+} from "@/lib/api/client";
+import { formatPct } from "@/lib/calendar";
+import {
+  FAMILY_LABELS,
+  TREND_BADGES,
+  VOLATILITY_BADGES,
+  formatValue,
+  groupByFamily,
+  parseList,
+  serializeList,
+  studies,
+  valueOf,
+} from "@/lib/indicators";
+import { DEFAULT_HORIZONS, METHODS } from "@/lib/targets";
+
+const DEFAULT_OVERLAYS = ["sma_50", "sma_200", "bollinger"];
+const DEFAULT_PANES = ["rsi_14", "macd"];
+
+const route = useRoute();
+const router = useRouter();
+
+const catalog = ref<IndicatorInfo[]>([]);
+const ticker = ref<TickerIndicators | null>(null);
+const error = ref<string | null>(null);
+const loading = ref(false);
+
+const symbol = computed(() => String(route.params.symbol ?? ""));
+const settlement = computed(() => String(route.query.settlement ?? "24HS"));
+const overlayIds = computed(() => parseList(route.query.overlays, DEFAULT_OVERLAYS));
+const paneIds = computed(() => parseList(route.query.panes, DEFAULT_PANES));
+const showPatterns = computed(() => route.query.patterns !== "0");
+
+const allStudies = computed(() => studies(catalog.value));
+const colorSlots = computed(() =>
+  Object.fromEntries(allStudies.value.map((study, index) => [study.id, index])),
+);
+const overlayChoices = computed(() => allStudies.value.filter((study) => study.pane === "price"));
+const paneChoices = computed(() => allStudies.value.filter((study) => study.pane === "separate"));
+const selectedOverlays = computed(() =>
+  overlayChoices.value.filter((study) => overlayIds.value.includes(study.id)),
+);
+const selectedPanes = computed(() =>
+  paneIds.value.flatMap((id) => paneChoices.value.filter((study) => study.id === id)),
+);
+const families = computed(() => groupByFamily(catalog.value));
+const latest = computed(() => ticker.value?.bars.at(-1) ?? null);
+const firstDate = computed(() => ticker.value?.bars[0]?.trade_date ?? null);
+
+function toggle(key: "overlays" | "panes", id: string) {
+  const current = key === "overlays" ? overlayIds.value : paneIds.value;
+  const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+  router.replace({ query: { ...route.query, [key]: serializeList(next) } });
+}
+
+function togglePatterns() {
+  router.replace({ query: { ...route.query, patterns: showPatterns.value ? "0" : undefined } });
+}
+
+const targets = ref<TargetSet | null>(null);
+const targetsError = ref<string | null>(null);
+const targetMethod = computed<TargetMethod>(() => {
+  const value = String(route.query.method ?? "volatility");
+  return value in METHODS ? (value as TargetMethod) : "volatility";
+});
+const confidence = computed(() => Number(route.query.confidence ?? 0.8) || 0.8);
+const asOf = computed(() => String(route.query.as_of ?? ""));
+
+function changeTargets(change: { method?: TargetMethod; confidence?: number; asOf?: string }) {
+  const query: Record<string, string | undefined> = {};
+  if (change.method) query.method = change.method;
+  if (change.confidence) query.confidence = String(change.confidence);
+  if (change.asOf !== undefined) query.as_of = change.asOf || undefined;
+  router.replace({ query: { ...route.query, ...query } });
+}
+
+async function loadTargets() {
+  const { data, error: requestError } = await api.GET("/api/indicators/{symbol}/targets", {
+    params: {
+      path: { symbol: symbol.value },
+      query: {
+        settlement: settlement.value,
+        method: targetMethod.value,
+        confidence: confidence.value,
+        horizons: DEFAULT_HORIZONS,
+        as_of: asOf.value || undefined,
+      },
+    },
+  });
+  targetsError.value = requestError ? errorMessage(requestError) : null;
+  targets.value = data ?? null;
+}
+
+async function load() {
+  loading.value = true;
+  error.value = null;
+  const [catalogResponse, tickerResponse] = await Promise.all([
+    catalog.value.length ? null : api.GET("/api/indicators/catalog"),
+    api.GET("/api/indicators/{symbol}", {
+      params: { path: { symbol: symbol.value }, query: { settlement: settlement.value } },
+    }),
+  ]);
+  if (catalogResponse?.data) catalog.value = catalogResponse.data;
+  if (tickerResponse.error) {
+    error.value = errorMessage(tickerResponse.error);
+    ticker.value = null;
+  } else ticker.value = tickerResponse.data;
+  loading.value = false;
+}
+
+onMounted(() => Promise.all([load(), loadTargets()]));
+watch([symbol, settlement], () => Promise.all([load(), loadTargets()]));
+watch([targetMethod, confidence, asOf], loadTargets);
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-baseline gap-3">
+      <RouterLink to="/indicators" class="text-sm text-indigo-600 hover:underline"
+        >← Indicators</RouterLink
+      >
+      <h1 class="text-xl font-semibold">{{ symbol }}</h1>
+      <span class="text-sm text-slate-500">
+        {{ settlement }}
+        <template v-if="ticker?.currency"> · {{ ticker.currency }}</template>
+        <template v-if="ticker?.panel"> · {{ ticker.panel }}</template>
+      </span>
+      <template v-if="latest">
+        <span class="font-mono text-lg">{{ formatValue(latest.close) }}</span>
+        <span
+          class="text-sm"
+          :class="(latest.daily_return ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700'"
+          >{{ formatPct(latest.daily_return) }}</span
+        >
+        <span
+          v-if="latest.trend_regime"
+          class="text-sm"
+          :class="TREND_BADGES[latest.trend_regime].tone"
+        >
+          {{ TREND_BADGES[latest.trend_regime].icon }}
+          {{ TREND_BADGES[latest.trend_regime].text }}
+        </span>
+        <span v-if="latest.vol_regime" class="text-sm text-slate-600">
+          {{ VOLATILITY_BADGES[latest.vol_regime].icon }}
+          {{ VOLATILITY_BADGES[latest.vol_regime].text }}
+        </span>
+      </template>
+    </div>
+
+    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
+    <p v-else-if="loading && !ticker" class="text-sm text-slate-500">Loading…</p>
+
+    <div v-if="ticker" class="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <section class="card min-w-0 space-y-3">
+        <details class="text-sm" open>
+          <summary class="cursor-pointer font-semibold text-slate-700">
+            Indicators on the chart
+          </summary>
+          <div class="mt-2 space-y-2">
+            <fieldset>
+              <legend class="text-xs font-semibold text-slate-500 uppercase">On the price</legend>
+              <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                <label
+                  v-for="study in overlayChoices"
+                  :key="study.id"
+                  class="inline-flex items-center gap-1"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="overlayIds.includes(study.id)"
+                    @change="toggle('overlays', study.id)"
+                  />
+                  {{ study.label }}
+                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]" />
+                </label>
+                <label class="inline-flex items-center gap-1">
+                  <input type="checkbox" :checked="showPatterns" @change="togglePatterns" />
+                  Candlestick patterns (▲ / ▼)
+                </label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="text-xs font-semibold text-slate-500 uppercase">Panes below</legend>
+              <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                <label
+                  v-for="study in paneChoices"
+                  :key="study.id"
+                  class="inline-flex items-center gap-1"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="paneIds.includes(study.id)"
+                    @change="toggle('panes', study.id)"
+                  />
+                  {{ study.label }}
+                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]" />
+                </label>
+              </div>
+            </fieldset>
+          </div>
+        </details>
+        <PriceChart
+          :bars="ticker.bars"
+          :overlays="selectedOverlays"
+          :panes="selectedPanes"
+          :show-patterns="showPatterns"
+          :color-slots="colorSlots"
+          :targets="targets"
+        />
+        <p class="text-xs text-slate-500">
+          {{ ticker.bars.length }} traded bars, {{ firstDate }} → {{ latest?.trade_date }}. Scroll
+          to zoom, drag to pan. Days without trades are left out. Dashed lines ahead of the analysis
+          date are the buy, expected and sell targets.
+        </p>
+        <TargetsPanel
+          :targets="targets"
+          :error="targetsError"
+          :method="targetMethod"
+          :confidence="confidence"
+          :as-of="asOf || (latest?.trade_date ?? '')"
+          :first-date="firstDate"
+          :last-date="latest?.trade_date ?? null"
+          @change="changeTargets"
+        />
+      </section>
+
+      <aside class="card space-y-4 text-sm lg:max-h-[80rem] lg:overflow-y-auto">
+        <h2 class="font-semibold">Latest readings</h2>
+        <section v-for="[family, infos] in families" :key="family">
+          <h3 class="mb-1 text-xs font-semibold text-slate-500 uppercase">
+            {{ FAMILY_LABELS[family] }}
+          </h3>
+          <dl class="divide-y divide-slate-100">
+            <div
+              v-for="info in infos"
+              :key="info.column"
+              class="flex items-start justify-between gap-2 py-1"
+            >
+              <dt class="flex items-center gap-1 text-slate-600">
+                {{ info.label }} <InfoTip :info="info" />
+              </dt>
+              <dd class="text-right font-mono break-words text-slate-900">
+                {{ latest ? formatValue(valueOf(latest, info.column), info) : "—" }}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </aside>
+    </div>
+  </div>
+</template>

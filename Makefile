@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles
+.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles indicators trackio
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -60,6 +60,12 @@ dbt-build: ## Run dbt build directly (stop `make dev-api` first: DuckDB is singl
 
 byma-candles: ## Load BYMA candles (stop dev-api first), e.g. ARGS="--symbols GGAL --resolution D,5"
 	cd backend && uv run python -m scripts.load_byma candles $(ARGS)
+
+indicators: ## Rebuild analytics.indicators from the dbt marts (stop dev-api first; run dbt-build before)
+	cd backend && uv run python -m scripts.load_byma indicators $(ARGS)
+
+trackio: ## Serve the trackio dashboard of portfolio experiments (http://localhost:7860)
+	cd backend && TRACKIO_DIR=../data/trackio GRADIO_SERVER_PORT=7860 uv run trackio show --project openbyma-portfolio $(ARGS)
 
 clean: ## Delete local data (SQLite, DuckDB, dlt state)
 	rm -rf data

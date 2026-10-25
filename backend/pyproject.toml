@@ -16,6 +16,11 @@ dependencies = [
     "polars>=1.0",
     "pyarrow>=17",
     "typer>=0.12",
+    "ta-lib==0.8.1",
+    "arch==8.0.0",
+    "skfolio==1.8.1",
+    "numpy==2.5.3",
+    "trackio==0.42.0",
 ]
 
 [dependency-groups]
@@ -44,11 +49,15 @@ target-version = "py312"
 
 [tool.ruff.lint]
 # ANN: every function argument and return value is annotated.
-select = ["E", "F", "I", "UP", "B", "SIM", "ANN"]
+# TID252: absolute imports only.
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "TID252"]
 ignore = [
     "B008",  # FastAPI Depends() in defaults
     "ANN401",  # Any is allowed for JSON payloads and dlt items, which are dynamic
 ]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
 
 [tool.ty.environment]
 python-version = "3.12"

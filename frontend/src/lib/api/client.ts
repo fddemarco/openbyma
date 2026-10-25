@@ -15,6 +15,26 @@ export type Calendar = Schemas["Calendar"];
 export type CalendarDay = Schemas["CalendarDay"];
 export type DayDetail = Schemas["DayDetail"];
 export type TickerDay = Schemas["TickerDay"];
+export type IndicatorBar = Schemas["IndicatorBar"];
+export type IndicatorInfo = Schemas["IndicatorInfo"];
+export type TickerIndicators = Schemas["TickerIndicators"];
+export type Family = Schemas["Family"];
+export type Kind = Schemas["Kind"];
+export type TargetSet = Schemas["TargetSet"];
+export type Target = Schemas["Target"];
+export type TargetMethod = Schemas["Method"];
+export type SearchResult = Schemas["SearchResult"];
+export type Strategy = Schemas["Strategy"];
+export type StrategyInfo = Schemas["StrategyInfo"];
+export type UniverseFilter = Schemas["UniverseFilter"];
+export type UniverseTicker = Schemas["UniverseTicker"];
+export type PortfolioRequest = Schemas["PortfolioRequest"];
+export type PortfolioResult = Schemas["PortfolioResult"];
+export type StrategyResult = Schemas["StrategyResult"];
+export type EquityPoint = Schemas["EquityPoint"];
+export type ExperimentInfo = Schemas["ExperimentInfo"];
+export type TrendRegime = Schemas["TrendRegime"];
+export type VolatilityRegime = Schemas["VolatilityRegime"];
 
 /** Pull a readable message out of a FastAPI error body. */
 export function errorMessage(error: unknown): string {

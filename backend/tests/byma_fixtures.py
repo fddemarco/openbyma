@@ -39,6 +39,8 @@ class FakeByma:
         self.history_calls: list[dict[str, str]] = []
         self.intraday_ts: list[int] = []
         self.daily: dict[str, list[float]] = {k: list(DAILY[k]) for k in "tohlcv"}
+        # Daily bars per bare symbol ("GGAL"); symbols not listed get `daily`.
+        self.daily_by_symbol: dict[str, dict[str, list[float]]] = {}
         self.failing: dict[str, int] = {}  # history symbol -> HTTP status to answer
         api_mock.add_callback(
             responses.GET, PREFIX + endpoints.HISTORY.path, callback=self._history
@@ -58,7 +60,8 @@ class FakeByma:
             return self.failing[query["symbol"]], {}, "<html>unavailable</html>"
         window_start, window_end = int(query["from"]), int(query["to"])
         if query["resolution"] == "D":
-            series = {k: self.daily[k] for k in "tohlcv"}
+            daily = self.daily_by_symbol.get(query["symbol"].split()[0], self.daily)
+            series = {k: daily[k] for k in "tohlcv"}
         else:
             count = len(self.intraday_ts)
             series = {"t": self.intraday_ts, **{k: [100] * count for k in "ohlcv"}}

@@ -14,7 +14,11 @@
     "gen-api": "openapi-typescript openapi.json --default-non-nullable false -o src/lib/api/schema.d.ts && prettier --write src/lib/api/schema.d.ts"
   },
   "dependencies": {
+    "lightweight-charts": "5.2.1",
     "openapi-fetch": "^0.14.1",
+    "vega": "6.4.0",
+    "vega-embed": "7.3.0",
+    "vega-lite": "6.5.0",
     "vue": "^3.5.22",
     "vue-router": "^4.6.3"
   },

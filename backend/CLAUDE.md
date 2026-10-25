@@ -10,7 +10,19 @@ app/
   market/          MarketClock protocol, MarketCalendar (pendulum, injectable clock), BYMA, date helpers
   warehouse/       Warehouse / SQLEngine protocols, SQLWarehouse (portable SQL via sqlglot),
                    DuckDBEngine + the one shared DuckDB connection (also dlt's destination)
-  routers/         one module per resource; each exposes `router`
+  indicators/      technical, statistical and risk indicators (TA-Lib, arch, skfolio, polars)
+    models.py        IndicatorBar (row of analytics.indicators), IndicatorInfo, Family, Pane, regimes
+    catalog.py       CATALOG: label, family, chart pane, params and reading of every column
+    arrays.py        numpy <-> polars glue (Prices, column(): NaN -> null), TRADING_DAYS
+    trend.py … patterns.py  one module per family: frame of one ticker in, columns added
+    engine.py        compute(): runs the families per ticker (order matters), final schema
+    builder.py       IndicatorBuilder: reads marts.daily_returns + the benchmark via Warehouse
+  targets/         buy/sell targets per horizon: TargetMethod protocol + volatility / trend / ATR bands,
+                   plan() (realized closes for past dates)
+  portfolio/       universe filter (liquidity, panel, currency), skfolio strategies, walk-forward
+                   PortfolioOptimizer, ExperimentTracker protocol (TrackioTracker, NullTracker)
+  routers/         one module per resource; each exposes `router` (indicators also serves
+                   /indicators/{symbol}/targets; portfolio; search)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings)
     sources/       dlt source factories
       byma/        BYMA Open Data
@@ -19,27 +31,34 @@ app/
         models.py      Candle, CandleBatch, HistoryPayload, MarketRow (panel rows), Instrument, SearchMatch
         client.py      BymaApi protocol, BymaClient (retries, delay, concurrency cap), BymaAPIError
         source.py      CandleSeriesLoader, LoadReport, the byma_candles @dlt.source factory
+      indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators (replace)
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
-  load_byma.py       typer CLI for the BYMA pipeline (`make byma-candles`)
+  load_byma.py       typer CLI for the BYMA and indicators pipelines (`make byma-candles`, `make indicators`)
 typings/           local .pyi stubs for untyped dependencies (read by ty and pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
                    BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
                    tests/fixtures/byma (MIT, keep the LICENSE file); `-m live` hits the real API
 ```
 
-Package interfaces: import from `app.market`, `app.warehouse`, `app.etl`, `app.etl.sources`, `app.etl.sources.byma`, never from their submodules (see the root CLAUDE.md conventions).
+Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`, `app.etl.sources`, `app.etl.sources.byma`, `app.indicators` (`from app import indicators`), never their submodules. Imports are Google style and absolute (see "Imports" in the root CLAUDE.md).
 
 ## Conventions
 - Type every route's return value (`-> PipelineRead`) and return Read models explicitly. FastAPI derives OpenAPI from it, which feeds the frontend types.
 - Use sync `def` routes; they run in a threadpool and DuckDB/SQLite calls block.
 - Errors: `raise HTTPException(status, "message")`; the frontend shows `detail`.
 - New router: `app/routers/<name>.py` with `router = APIRouter(prefix="/<name>", tags=["<name>"])`, then add it to the tuple in `app/main.py`.
-- Reading analytical data: take `warehouse: Warehouse = Depends(get_warehouse)` and call `warehouse.rows(Model, sql, **params)` (or `.frame()` / `.tables()`). Write portable SQL with named `:params` and quote identifiers with `quote(schema, table)`. Do ranking, filtering and aggregation in SQL.
+- Reading analytical data: `from app import warehouse`, take `store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse)` and call `store.rows(Model, sql, **params)` (or `.frame()` / `.tables()`). Write portable SQL with named `:params` and quote identifiers with `warehouse.quote(schema, table)`. Pass only the params the query uses (build optional filters in Python). Do ranking, filtering and aggregation in SQL.
 - Date logic goes through a `MarketClock` (FastAPI dependency `get_market` in the calendar router; a `market` argument in sources) so tests can pin "today".
 - SQLite: add `table=True` models in `models.py`. `init_db()` creates tables and adds new nullable or `server_default` columns to existing files; any other schema change needs `make clean` (or Alembic, once the project needs it).
 - In TestClient, background tasks run before the response returns, so tests can assert on a run's final state right away.
 - Logging: anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` (deduplicated, capped at 100) and shown in the UI.
+
+## Indicators, targets, portfolio
+- A new indicator: add the column to `IndicatorBar` (`indicators/models.py`), compute it in its family module, and add a `CATALOG` entry (family, kind, pane, plain-language definition and interpretation). `test_every_indicator_column_is_in_the_catalog` keeps the three in sync. Library calls (TA-Lib, arch, skfolio) take numpy arrays from `arrays.Prices` / `arrays.floats` and return through `arrays.column` (NaN -> null).
+- A new target method: implement `targets.TargetMethod.band` and register it in `METHODS` and the `Method` enum.
+- A new strategy: add it to `portfolio.Strategy`, `STRATEGIES` (label, description) and `estimator()`. Optimizer failures are reported per strategy, not raised.
+- trackio reads `TRACKIO_DIR` once at import: the tracker sets it to `DATA_DIR/trackio` before importing, and the test session pins it in `conftest.py`. Tests override `routers.portfolio.get_tracker`.
 
 ## BYMA source
 - The API is undocumented. A new endpoint is one `Endpoint` constant in `endpoints.py` with the `Options` value the website sends for it (see the reference below). An HTTP 400 usually means a wrong `Options` header.

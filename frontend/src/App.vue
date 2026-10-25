@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { routes } from "./router";
+import TickerSearch from "@/components/TickerSearch.vue";
+import { routes } from "@/router";
 
 const nav = routes.filter((r) => r.meta);
 </script>
@@ -7,7 +8,7 @@ const nav = routes.filter((r) => r.meta);
 <template>
   <div class="min-h-screen">
     <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
         <span class="font-semibold">OpenBYMA</span>
         <nav class="flex gap-4 text-sm">
           <RouterLink
@@ -20,6 +21,7 @@ const nav = routes.filter((r) => r.meta);
             {{ r.meta?.title }}
           </RouterLink>
         </nav>
+        <div class="ml-auto w-full sm:w-auto"><TickerSearch /></div>
       </div>
     </header>
     <main class="mx-auto max-w-6xl px-4 py-6">

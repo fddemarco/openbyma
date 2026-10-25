@@ -21,7 +21,8 @@ Follow the root `CLAUDE.md` engineering conventions. `routers/calendar.py` is th
    ```
    - Annotate every return type (the OpenAPI schema and the TS types come from it) and return Read models explicitly.
    - Use sync `def`. Use `HTTPException(404, "...")` for missing rows. Order by columns with `col(Model.id)`.
-   - Warehouse data: inject `warehouse: Warehouse = Depends(get_warehouse)`, then `warehouse.rows(RowModel, sql, **params)`. Write portable SQL with named `:params`, `information_schema` for the catalog and `quote(schema, table)` for identifiers. Put ranking, filtering and aggregation in SQL, not in Python.
+   - Warehouse data: `from app import warehouse`, inject `store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse)`, then `store.rows(RowModel, sql, **params)`. Write portable SQL with named `:params`, `information_schema` for the catalog and `warehouse.quote(schema, table)` for identifiers.
+   - Imports are Google style and absolute: `import fastapi`, `import pydantic`, `from app import models` (see "Imports" in the root CLAUDE.md). `app/routers/indicators.py` is an example. Put ranking, filtering and aggregation in SQL, not in Python.
    - Non-trivial logic goes in a class the route instantiates (like `CalendarBuilder`), so the route stays thin and the logic is testable.
    - Anything time-dependent takes a `MarketClock` dependency (`get_market`).
 3. **Mount**: add the module to the router tuple in `backend/app/main.py`, if it's new.

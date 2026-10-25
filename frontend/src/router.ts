@@ -1,8 +1,11 @@
 import { createRouter, createWebHistory } from "vue-router";
 import CalendarView from "./views/CalendarView.vue";
 import DataView from "./views/DataView.vue";
+import IndicatorsView from "./views/IndicatorsView.vue";
 import PipelinesView from "./views/PipelinesView.vue";
+import PortfolioView from "./views/PortfolioView.vue";
 import RunsView from "./views/RunsView.vue";
+import TickerView from "./views/TickerView.vue";
 
 export const routes = [
   { path: "/", redirect: "/pipelines" },
@@ -10,6 +13,9 @@ export const routes = [
   { path: "/runs", component: RunsView, meta: { title: "Runs" } },
   { path: "/data", component: DataView, meta: { title: "Data" } },
   { path: "/calendar", component: CalendarView, meta: { title: "Calendar" } },
+  { path: "/indicators", component: IndicatorsView, meta: { title: "Indicators" } },
+  { path: "/indicators/:symbol", component: TickerView },
+  { path: "/portfolio", component: PortfolioView, meta: { title: "Portfolio" } },
 ];
 
 export const router = createRouter({ history: createWebHistory(), routes });

@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     data_dir: Path = PROJECT_DIR / "data"
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
+    # Where `make trackio` serves the experiment dashboard; the Portfolio page links to it.
+    trackio_url: str = "http://localhost:7860"
 
     @field_validator("data_dir")
     @classmethod
@@ -25,6 +27,9 @@ class Settings(BaseSettings):
 
     def duckdb_path(self) -> Path:
         return self.data_dir / "warehouse.duckdb"
+
+    def trackio_dir(self) -> Path:
+        return self.data_dir / "trackio"
 
 
 @lru_cache

@@ -60,8 +60,17 @@ These come from the project owner's review feedback; follow them in all new code
 **Design**
 - Use classes where there is state or behaviour to group (clients, loaders, calendars, builders); use functions for small utilities and higher-order glue. Don't use `@property` or `@staticmethod`: write a regular method, or a module-level function. `@classmethod` is fine for alternate constructors and pydantic validators.
 - Depend on abstractions (dependency inversion): consumers type against `typing.Protocol`s (`Warehouse`, `SQLEngine`, `MarketClock`, `BymaApi`), not concrete classes. Prefer Protocols over abstract base classes.
-- Each package's `__init__.py` is its public interface (`__all__`). Import from the package (`from app.market import BYMA`), never from another package's submodules. Modules inside a package may import each other.
+- Each package's `__init__.py` is its public interface (`__all__`). From another package, import the package (`from app import market`, then `market.BYMA`), never its submodules. Modules inside a package import their siblings (`from app.indicators import arrays`).
 - Inject dependencies (constructor arguments, FastAPI dependencies, the `MarketCalendar(clock=...)`), so tests swap them without monkeypatching. Monkeypatching is a last resort.
+
+**Imports** (Google style)
+- Import packages and modules, not the names inside them: `import fastapi` then `fastapi.APIRouter`, `import pydantic` then `pydantic.BaseModel`, `from app import warehouse` then `warehouse.Warehouse`. Don't write `from package.subpackage.module import Name`.
+- Exceptions:
+  - names from `typing` and `collections.abc`;
+  - an `__init__.py` re-exporting its own submodules' names to form the package interface.
+- `as` only for the standard aliases (`np`, `npt` for `numpy.typing`, `pl`, `pa`) or to resolve a clash (`from app import models as app_models`). When a variable would shadow a module, rename the variable (`store: warehouse.Warehouse`).
+- Absolute imports only; ruff `TID252` bans relative ones.
+- Code written before this rule (most routers, the BYMA source) still uses `from module import Name`. Convert a module when you change it substantially, and write new modules in this style.
 
 **Data**
 - Dates and times: pendulum for every computation (now, timezones, parsing, arithmetic). Internal pydantic models use `pydantic_extra_types.pendulum_dt` types. Stdlib `date`/`datetime` appear only at boundaries (SQLModel tables, API schemas and params, DuckDB results) and are converted with `app.market.as_date` / `MarketClock.market_date_of`.
@@ -79,6 +88,7 @@ Use these project skills (in `.claude/skills/`) for common tasks:
 - `add-pipeline`: add a new dlt source
 - `add-endpoint`: add an API endpoint
 - `add-page`: add a UI page
+- `choose-chart`: pick lightweight-charts, Vega-Lite or plain HTML for a chart, and build it with the project's conventions
 - `run-dev`: start, verify and debug the app locally
 - `add-dbt-model`: add a dbt model
 - `start-session`: begin a session by gathering context (`TODO.md`, git, environment, data, market hours) and offering next-step options

@@ -1,0 +1,71 @@
+import { fireEvent, render, screen, within } from "@testing-library/vue";
+import { beforeEach, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { api } from "@/lib/api/client";
+import { CATALOG, bar } from "@/test/indicatorData";
+import IndicatorsView from "@/views/IndicatorsView.vue";
+
+vi.mock("@/lib/api/client", async (original) => ({
+  ...(await original<typeof import("@/lib/api/client")>()),
+  api: { GET: vi.fn() },
+}));
+
+const rows = [
+  bar("GGAL", { rsi_14: 40, avg_turnover_20: 5e9, trend_regime: "uptrend" }),
+  bar("YPFD", { rsi_14: 75, avg_turnover_20: 9e9, panel: "general-equity" }),
+];
+
+beforeEach(() => {
+  vi.mocked(api.GET).mockImplementation((async (path: string) =>
+    path === "/api/indicators/catalog" ? { data: CATALOG } : { data: rows }) as never);
+});
+
+async function renderView(query = "", expected = "GGAL") {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/indicators", component: IndicatorsView },
+      { path: "/indicators/:symbol", component: { template: "<div />" } },
+    ],
+  });
+  await router.push(`/indicators${query}`);
+  render(IndicatorsView, { global: { plugins: [router] } });
+  await screen.findByText(expected);
+  return router;
+}
+
+function tickers(): string[] {
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("link")[0]?.textContent ?? "");
+}
+
+it("lists the latest bar per ticker, most liquid first, linked to the ticker page", async () => {
+  await renderView();
+  expect(tickers()).toEqual(["YPFD", "GGAL"]);
+  expect(screen.getByRole("link", { name: "GGAL" }).getAttribute("href")).toBe(
+    "/indicators/GGAL?settlement=24HS",
+  );
+  expect(screen.getByText(/Uptrend/)).toBeTruthy();
+});
+
+it("sorts by a column and keeps the sort in the URL", async () => {
+  const router = await renderView();
+  await fireEvent.click(screen.getByRole("button", { name: /^RSI 14/ }));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.sort).toBe("rsi_14"));
+  expect(tickers()).toEqual(["YPFD", "GGAL"]);
+  await fireEvent.click(screen.getByRole("button", { name: /^RSI 14/ }));
+  await vi.waitFor(() => expect(tickers()).toEqual(["GGAL", "YPFD"]));
+});
+
+it("filters by panel and search from the URL", async () => {
+  await renderView("?panel=general-equity", "YPFD");
+  expect(tickers()).toEqual(["YPFD"]);
+});
+
+it("shows an info tooltip for every indicator column", async () => {
+  await renderView();
+  await fireEvent.click(screen.getByRole("button", { name: "About RSI 14" }));
+  expect(screen.getByRole("tooltip").textContent).toContain("Above 70 overbought.");
+});

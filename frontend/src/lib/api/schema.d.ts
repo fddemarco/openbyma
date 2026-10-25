@@ -217,6 +217,173 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/indicators/catalog": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Catalog */
+    get: operations["catalog_api_indicators_catalog_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/indicators": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Latest
+     * @description The latest bar of every ticker, most liquid first (20-bar average turnover).
+     */
+    get: operations["latest_api_indicators_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/indicators/{symbol}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ticker */
+    get: operations["ticker_api_indicators__symbol__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/indicators/{symbol}/targets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Ticker Targets
+     * @description Buy and sell targets ``horizons`` bars after ``as_of`` (default: the latest bar).
+     *
+     *     For a past ``as_of`` each target also carries the close that was realized.
+     */
+    get: operations["ticker_targets_api_indicators__symbol__targets_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/portfolio/strategies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Strategies */
+    get: operations["strategies_api_portfolio_strategies_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/portfolio/universe": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Universe
+     * @description Every ticker with its liquidity, marked included or excluded (with the reason).
+     */
+    post: operations["universe_api_portfolio_universe_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/portfolio/optimize": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Optimize */
+    post: operations["optimize_api_portfolio_optimize_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/portfolio/experiments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Experiments */
+    get: operations["experiments_api_portfolio_experiments_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Search
+     * @description Instruments whose ticker starts with ``q`` (case-insensitive), shortest first.
+     */
+    get: operations["search_api_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -359,6 +526,51 @@ export interface components {
         [key: string]: string;
       };
     };
+    /** EquityPoint */
+    EquityPoint: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Value */
+      value: number;
+    };
+    /** ExperimentInfo */
+    ExperimentInfo: {
+      /** Project */
+      project: string;
+      /** Dashboard Url */
+      dashboard_url: string;
+      /** Directory */
+      directory: string;
+      /** Command */
+      command: string;
+    };
+    /** ExperimentRef */
+    ExperimentRef: {
+      /** Project */
+      project: string;
+      /** Group */
+      group: string;
+      /** Dashboard Url */
+      dashboard_url: string;
+    };
+    /**
+     * Family
+     * @enum {string}
+     */
+    Family:
+      | "trend"
+      | "momentum"
+      | "volatility"
+      | "volume"
+      | "mean_reversion"
+      | "regime"
+      | "relative"
+      | "risk"
+      | "econometrics"
+      | "patterns";
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -369,6 +581,324 @@ export interface components {
       /** Status */
       status: string;
     };
+    /**
+     * IndicatorBar
+     * @description One ticker on one traded day with every indicator (a row of ``analytics.indicators``).
+     *
+     *     Fractions are plain (0.012 = 1.2 %). Annualized figures use 252 trading days.
+     */
+    IndicatorBar: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /** Currency */
+      currency: string | null;
+      /** Panel */
+      panel: string | null;
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Open */
+      open: number;
+      /** High */
+      high: number;
+      /** Low */
+      low: number;
+      /** Close */
+      close: number;
+      /** Volume */
+      volume: number;
+      /** Turnover */
+      turnover: number;
+      /** Daily Return */
+      daily_return: number | null;
+      /** Sma 20 */
+      sma_20: number | null;
+      /** Sma 50 */
+      sma_50: number | null;
+      /** Sma 200 */
+      sma_200: number | null;
+      /** Ema 12 */
+      ema_12: number | null;
+      /** Ema 26 */
+      ema_26: number | null;
+      /** Ema 50 */
+      ema_50: number | null;
+      /** Macd */
+      macd: number | null;
+      /** Macd Signal */
+      macd_signal: number | null;
+      /** Macd Hist */
+      macd_hist: number | null;
+      /** Adx 14 */
+      adx_14: number | null;
+      /** Plus Di 14 */
+      plus_di_14: number | null;
+      /** Minus Di 14 */
+      minus_di_14: number | null;
+      /** Aroon Up 25 */
+      aroon_up_25: number | null;
+      /** Aroon Down 25 */
+      aroon_down_25: number | null;
+      /** Aroon Osc 25 */
+      aroon_osc_25: number | null;
+      /** Psar */
+      psar: number | null;
+      /** Supertrend */
+      supertrend: number | null;
+      /** Supertrend Dir */
+      supertrend_dir: number | null;
+      /** Tenkan */
+      tenkan: number | null;
+      /** Kijun */
+      kijun: number | null;
+      /** Senkou A */
+      senkou_a: number | null;
+      /** Senkou B */
+      senkou_b: number | null;
+      /** Kama 10 */
+      kama_10: number | null;
+      /** Linreg Slope 20 */
+      linreg_slope_20: number | null;
+      /** Linreg R2 20 */
+      linreg_r2_20: number | null;
+      /** Dist Sma 200 */
+      dist_sma_200: number | null;
+      /** Rsi 14 */
+      rsi_14: number | null;
+      /** Rsi 2 */
+      rsi_2: number | null;
+      /** Stoch K */
+      stoch_k: number | null;
+      /** Stoch D */
+      stoch_d: number | null;
+      /** Stoch Rsi 14 */
+      stoch_rsi_14: number | null;
+      /** Williams R 14 */
+      williams_r_14: number | null;
+      /** Cci 20 */
+      cci_20: number | null;
+      /** Roc 10 */
+      roc_10: number | null;
+      /** Ppo */
+      ppo: number | null;
+      /** Trix 15 */
+      trix_15: number | null;
+      /** Tsi */
+      tsi: number | null;
+      /** Ultimate Osc */
+      ultimate_osc: number | null;
+      /** Momentum 12 1 */
+      momentum_12_1: number | null;
+      /** Log Return */
+      log_return: number | null;
+      /** Vol Cc 20 */
+      vol_cc_20: number | null;
+      /** Vol Cc 60 */
+      vol_cc_60: number | null;
+      /** Vol Parkinson 20 */
+      vol_parkinson_20: number | null;
+      /** Vol Garman Klass 20 */
+      vol_garman_klass_20: number | null;
+      /** Vol Rogers Satchell 20 */
+      vol_rogers_satchell_20: number | null;
+      /** Vol Yang Zhang 20 */
+      vol_yang_zhang_20: number | null;
+      /** Vol Ewma */
+      vol_ewma: number | null;
+      /** Atr 14 */
+      atr_14: number | null;
+      /** Atr Pct 14 */
+      atr_pct_14: number | null;
+      /** Bb Mid */
+      bb_mid: number | null;
+      /** Bb Upper */
+      bb_upper: number | null;
+      /** Bb Lower */
+      bb_lower: number | null;
+      /** Bb Pct B */
+      bb_pct_b: number | null;
+      /** Bb Bandwidth */
+      bb_bandwidth: number | null;
+      /** Keltner Mid */
+      keltner_mid: number | null;
+      /** Keltner Upper */
+      keltner_upper: number | null;
+      /** Keltner Lower */
+      keltner_lower: number | null;
+      /** Donchian Upper 20 */
+      donchian_upper_20: number | null;
+      /** Donchian Lower 20 */
+      donchian_lower_20: number | null;
+      /** Donchian Mid 20 */
+      donchian_mid_20: number | null;
+      /** Obv */
+      obv: number | null;
+      /** Ad Line */
+      ad_line: number | null;
+      /** Cmf 20 */
+      cmf_20: number | null;
+      /** Mfi 14 */
+      mfi_14: number | null;
+      /** Rel Volume 20 */
+      rel_volume_20: number | null;
+      /** Volume Z 20 */
+      volume_z_20: number | null;
+      /** Avg Turnover 20 */
+      avg_turnover_20: number | null;
+      /** Vwap 20 */
+      vwap_20: number | null;
+      /** Force Index 13 */
+      force_index_13: number | null;
+      /** Eom 14 */
+      eom_14: number | null;
+      /** Amihud 20 */
+      amihud_20: number | null;
+      /** Zscore 20 */
+      zscore_20: number | null;
+      /** Dist Vwap 20 */
+      dist_vwap_20: number | null;
+      /** Autocorr 1 60 */
+      autocorr_1_60: number | null;
+      /** Variance Ratio 5 60 */
+      variance_ratio_5_60: number | null;
+      /** Half Life 60 */
+      half_life_60: number | null;
+      /** Hurst 100 */
+      hurst_100: number | null;
+      /** Efficiency Ratio 10 */
+      efficiency_ratio_10: number | null;
+      /** Choppiness 14 */
+      choppiness_14: number | null;
+      /** Vol Regime Pctile */
+      vol_regime_pctile: number | null;
+      trend_regime: components["schemas"]["TrendRegime"] | null;
+      vol_regime: components["schemas"]["VolatilityRegime"] | null;
+      /** Benchmark Return */
+      benchmark_return: number | null;
+      /** Beta 60 */
+      beta_60: number | null;
+      /** Corr 60 */
+      corr_60: number | null;
+      /** Rel Strength 60 */
+      rel_strength_60: number | null;
+      /** Sharpe 60 */
+      sharpe_60: number | null;
+      /** Sortino 60 */
+      sortino_60: number | null;
+      /** Skew 60 */
+      skew_60: number | null;
+      /** Kurtosis 60 */
+      kurtosis_60: number | null;
+      /** Drawdown */
+      drawdown: number | null;
+      /** Max Drawdown 252 */
+      max_drawdown_252: number | null;
+      /** Var 95 60 */
+      var_95_60: number | null;
+      /** Cvar 95 60 */
+      cvar_95_60: number | null;
+      /** Cdar 95 60 */
+      cdar_95_60: number | null;
+      /** Evar 95 60 */
+      evar_95_60: number | null;
+      /** Ulcer Index 60 */
+      ulcer_index_60: number | null;
+      /** Semi Deviation 60 */
+      semi_deviation_60: number | null;
+      /** Garch Vol */
+      garch_vol: number | null;
+      /** Garch Vol Forecast */
+      garch_vol_forecast: number | null;
+      /** Adf Pvalue 120 */
+      adf_pvalue_120: number | null;
+      /** Kpss Pvalue 120 */
+      kpss_pvalue_120: number | null;
+      /** Vr Pvalue 5 120 */
+      vr_pvalue_5_120: number | null;
+      /** Cdl Bullish */
+      cdl_bullish: string | null;
+      /** Cdl Bearish */
+      cdl_bearish: string | null;
+      /** Cdl Score */
+      cdl_score: number | null;
+    };
+    /**
+     * IndicatorInfo
+     * @description What a column of ``analytics.indicators`` means and how to chart it.
+     */
+    IndicatorInfo: {
+      /** Column */
+      column: string;
+      /** Label */
+      label: string;
+      family: components["schemas"]["Family"];
+      kind: components["schemas"]["Kind"];
+      pane: components["schemas"]["Pane"];
+      /**
+       * Params
+       * @default
+       */
+      params: string;
+      /** Definition */
+      definition: string;
+      /** Interpretation */
+      interpretation: string;
+      /** Group */
+      group: string | null;
+      /**
+       * Reference Lines
+       * @default []
+       */
+      reference_lines: number[];
+      /**
+       * Percent
+       * @default false
+       */
+      percent: boolean;
+    };
+    /**
+     * Kind
+     * @description How an indicator is read.
+     * @enum {string}
+     */
+    Kind: "overlay" | "bounded_oscillator" | "oscillator" | "statistic" | "test" | "label";
+    /**
+     * Method
+     * @enum {string}
+     */
+    Method: "volatility" | "trend" | "atr";
+    /**
+     * Metrics
+     * @description Out-of-sample backtest figures, annualized over 252 days; drawdown and CVaR are losses.
+     */
+    Metrics: {
+      /** Annualized Return */
+      annualized_return: number | null;
+      /** Annualized Volatility */
+      annualized_volatility: number | null;
+      /** Sharpe */
+      sharpe: number | null;
+      /** Sortino */
+      sortino: number | null;
+      /** Max Drawdown */
+      max_drawdown: number | null;
+      /** Cvar 95 */
+      cvar_95: number | null;
+      /** Calmar */
+      calmar: number | null;
+      /** Total Return */
+      total_return: number | null;
+    };
+    /**
+     * Pane
+     * @description Where the ticker chart draws a column.
+     * @enum {string}
+     */
+    Pane: "price" | "separate" | "none";
     /** PipelineCreate */
     PipelineCreate: {
       /** Name */
@@ -441,6 +971,83 @@ export interface components {
         [key: string]: unknown;
       } | null;
     };
+    /** PortfolioRequest */
+    PortfolioRequest: {
+      /**
+       * @default {
+       *       "settlement": "24HS",
+       *       "panels": [
+       *         "leading-equity",
+       *         "general-equity"
+       *       ],
+       *       "currencies": [
+       *         "ARS"
+       *       ],
+       *       "lookback_bars": 120,
+       *       "min_avg_turnover": 50000000,
+       *       "min_traded_share": 0.95,
+       *       "max_assets": 25
+       *     }
+       */
+      universe?: components["schemas"]["UniverseFilter"];
+      /**
+       * Strategies
+       * @default [
+       *       "equal_weight",
+       *       "inverse_volatility",
+       *       "min_variance",
+       *       "max_sharpe",
+       *       "min_cvar",
+       *       "risk_parity",
+       *       "max_diversification",
+       *       "hrp",
+       *       "herc"
+       *     ]
+       */
+      strategies?: components["schemas"]["Strategy"][];
+      /**
+       * Train Bars
+       * @default 120
+       */
+      train_bars?: number;
+      /**
+       * Test Bars
+       * @default 20
+       */
+      test_bars?: number;
+      /**
+       * Max Weight
+       * @default 0.25
+       */
+      max_weight?: number;
+      /**
+       * Benchmark
+       * @default M
+       */
+      benchmark?: string;
+    };
+    /** PortfolioResult */
+    PortfolioResult: {
+      /**
+       * Start
+       * Format: date
+       */
+      start: string;
+      /**
+       * End
+       * Format: date
+       */
+      end: string;
+      /** Observations */
+      observations: number;
+      /** Universe */
+      universe: components["schemas"]["UniverseTicker"][];
+      /** Strategies */
+      strategies: components["schemas"]["StrategyResult"][];
+      /** Benchmark */
+      benchmark: components["schemas"]["EquityPoint"][];
+      experiment: components["schemas"]["ExperimentRef"] | null;
+    };
     /** RunRead */
     RunRead: {
       /** Pipeline Id */
@@ -471,6 +1078,62 @@ export interface components {
      * @enum {string}
      */
     RunStatus: "pending" | "running" | "success" | "failed";
+    /** SearchResult */
+    SearchResult: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /** Panel */
+      panel: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Security Type */
+      security_type: string | null;
+      /** Name */
+      name: string | null;
+      /** Local Symbol */
+      local_symbol: string | null;
+      /** Matched */
+      matched: string;
+      /** Has Indicators */
+      has_indicators: boolean;
+    };
+    /**
+     * Strategy
+     * @enum {string}
+     */
+    Strategy:
+      | "equal_weight"
+      | "inverse_volatility"
+      | "min_variance"
+      | "max_sharpe"
+      | "min_cvar"
+      | "risk_parity"
+      | "max_diversification"
+      | "hrp"
+      | "herc";
+    /** StrategyInfo */
+    StrategyInfo: {
+      strategy: components["schemas"]["Strategy"];
+      /** Label */
+      label: string;
+      /** Description */
+      description: string;
+    };
+    /** StrategyResult */
+    StrategyResult: {
+      strategy: components["schemas"]["Strategy"];
+      /** Label */
+      label: string;
+      /** Weights */
+      weights: components["schemas"]["Weight"][];
+      metrics: components["schemas"]["Metrics"] | null;
+      /** Equity */
+      equity: components["schemas"]["EquityPoint"][];
+      /** Error */
+      error: string | null;
+    };
     /** Table */
     Table: {
       /** Schema Name */
@@ -487,6 +1150,55 @@ export interface components {
       /** Rows */
       rows: unknown[][];
     };
+    /** Target */
+    Target: {
+      /** Horizon */
+      horizon: number;
+      /**
+       * Target Date
+       * Format: date
+       */
+      target_date: string;
+      /** Expected */
+      expected: number;
+      /** Buy */
+      buy: number;
+      /** Sell */
+      sell: number;
+      /** Buy Pct */
+      buy_pct: number;
+      /** Sell Pct */
+      sell_pct: number;
+      /** Realized Close */
+      realized_close: number | null;
+      /** Realized Date */
+      realized_date: string | null;
+      /** Within */
+      within: boolean | null;
+    };
+    /** TargetSet */
+    TargetSet: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Close */
+      close: number;
+      method: components["schemas"]["Method"];
+      /** Confidence */
+      confidence: number;
+      /** Daily Volatility */
+      daily_volatility: number | null;
+      /** Volatility Source */
+      volatility_source: string | null;
+      /** Targets */
+      targets: components["schemas"]["Target"][];
+    };
     /** TickerDay */
     TickerDay: {
       /** Symbol */
@@ -502,6 +1214,19 @@ export interface components {
       /** Change */
       change: number | null;
     };
+    /** TickerIndicators */
+    TickerIndicators: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /** Currency */
+      currency: string | null;
+      /** Panel */
+      panel: string | null;
+      /** Bars */
+      bars: components["schemas"]["IndicatorBar"][];
+    };
     /** TransformResult */
     TransformResult: {
       /** Success */
@@ -512,6 +1237,78 @@ export interface components {
       }[];
       /** Error */
       error?: string | null;
+    };
+    /**
+     * TrendRegime
+     * @enum {string}
+     */
+    TrendRegime: "uptrend" | "downtrend" | "range";
+    /**
+     * UniverseFilter
+     * @description Which tickers the optimizer may hold. Liquidity is measured over ``lookback_bars``.
+     */
+    UniverseFilter: {
+      /**
+       * Settlement
+       * @default 24HS
+       */
+      settlement?: string;
+      /**
+       * Panels
+       * @default [
+       *       "leading-equity",
+       *       "general-equity"
+       *     ]
+       */
+      panels?: string[];
+      /**
+       * Currencies
+       * @default [
+       *       "ARS"
+       *     ]
+       */
+      currencies?: string[];
+      /**
+       * Lookback Bars
+       * @default 120
+       */
+      lookback_bars?: number;
+      /**
+       * Min Avg Turnover
+       * @default 50000000
+       */
+      min_avg_turnover?: number;
+      /**
+       * Min Traded Share
+       * @default 0.95
+       */
+      min_traded_share?: number;
+      /**
+       * Max Assets
+       * @default 25
+       */
+      max_assets?: number;
+    };
+    /** UniverseTicker */
+    UniverseTicker: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /** Currency */
+      currency: string | null;
+      /** Panel */
+      panel: string | null;
+      /** Bars */
+      bars: number;
+      /** Avg Turnover */
+      avg_turnover: number;
+      /** Traded Share */
+      traded_share: number;
+      /** Included */
+      included: boolean;
+      /** Reason */
+      reason: string | null;
     };
     /** ValidationError */
     ValidationError: {
@@ -525,6 +1322,18 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /**
+     * VolatilityRegime
+     * @enum {string}
+     */
+    VolatilityRegime: "low" | "normal" | "high";
+    /** Weight */
+    Weight: {
+      /** Symbol */
+      symbol: string;
+      /** Weight */
+      weight: number;
     };
   };
   responses: never;
@@ -967,6 +1776,268 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TransformResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  catalog_api_indicators_catalog_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicatorInfo"][];
+        };
+      };
+    };
+  };
+  latest_api_indicators_get: {
+    parameters: {
+      query?: {
+        panel?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicatorBar"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ticker_api_indicators__symbol__get: {
+    parameters: {
+      query?: {
+        settlement?: string;
+        start?: string | null;
+        end?: string | null;
+      };
+      header?: never;
+      path: {
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TickerIndicators"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ticker_targets_api_indicators__symbol__targets_get: {
+    parameters: {
+      query?: {
+        settlement?: string;
+        as_of?: string | null;
+        method?: components["schemas"]["Method"];
+        confidence?: number;
+        horizons?: number[];
+      };
+      header?: never;
+      path: {
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TargetSet"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  strategies_api_portfolio_strategies_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyInfo"][];
+        };
+      };
+    };
+  };
+  universe_api_portfolio_universe_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UniverseFilter"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UniverseTicker"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  optimize_api_portfolio_optimize_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PortfolioRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PortfolioResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  experiments_api_portfolio_experiments_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExperimentInfo"];
+        };
+      };
+    };
+  };
+  search_api_search_get: {
+    parameters: {
+      query: {
+        q: string;
+        settlement?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SearchResult"][];
         };
       };
       /** @description Validation Error */

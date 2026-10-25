@@ -9,7 +9,17 @@ from app import warehouse
 from app.config import get_settings
 from app.db import init_db
 from app.logs import configure_logging
-from app.routers import calendar, data, health, pipelines, runs, transform
+from app.routers import (
+    calendar,
+    data,
+    health,
+    indicators,
+    pipelines,
+    portfolio,
+    runs,
+    search,
+    transform,
+)
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +43,17 @@ def create_app() -> FastAPI:
     )
 
     api = APIRouter(prefix="/api")
-    for module in (health, pipelines, runs, data, calendar, transform):
+    for module in (
+        health,
+        pipelines,
+        runs,
+        data,
+        calendar,
+        transform,
+        indicators,
+        portfolio,
+        search,
+    ):
         api.include_router(module.router)
     app.include_router(api)
     return app

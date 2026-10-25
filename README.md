@@ -4,7 +4,7 @@ Track, analyze and alert on BYMA (Bolsas y Mercados Argentinos) market data.
 
 **Stack:** FastAPI · SQLModel/SQLite (config, run history) · dlt → DuckDB (market data) · dbt-duckdb · Vue 3 + TypeScript + Tailwind
 
-**Status (2026-10-24):** loading, run warnings, the data calendar and the first dbt models (daily returns) are done. Further analytics, alerts, recommendations and charts are not built yet. See [`TODO.md`](TODO.md).
+**Status (2026-10-25):** loading, run warnings, the data calendar, dbt models (daily returns), 118 technical/statistical/risk indicators per ticker, the Indicators screener, TradingView-style ticker charts with buy/sell targets, ticker search and a backtested portfolio optimizer (skfolio, tracked with trackio) are done. Alerts, bookkeeping and bookmarks are not built yet. See [`TODO.md`](TODO.md).
 
 ## Requirements
 - [uv](https://docs.astral.sh/uv/) (manages Python 3.12 automatically)
@@ -19,6 +19,10 @@ make dev            # API http://localhost:8000/docs · UI http://localhost:5173
 - **Pipelines** page: the configured BYMA pipelines. Click **Run** to refresh, or edit the params (JSON).
 - **Runs** page: status, rows loaded, warnings (amber `⚠ N` badge) and the full error for failed runs. Click a row to expand it.
 - **Data** page: browse every DuckDB table (preview of up to 1000 rows).
+- **Search** (header, every page): prefix search on the BYMA ticker (`GG` → GGAL, GGALD…); Enter opens the ticker page. Company names and CEDEAR home tickers are not loaded yet (see TODO).
+- **Indicators** page: the latest bar of every ticker with its indicators, grouped in tabs (overview, trend, momentum, volatility, volume, mean reversion, regime, relative, risk, econometrics, patterns). Click a header to sort; filters, tab and sort live in the URL. Every indicator has an ⓘ tooltip with its classification (family · kind), a plain-language definition and how to read it.
+- **Ticker page** (`/indicators/GGAL`): candlesticks and volume (lightweight-charts, the open-source TradingView library), any indicator as an overlay or a pane below, candlestick-pattern markers, the latest readings, and **buy and sell targets** at 2, 4, 8 and 16 bars. Targets are drawn as a dashed cone; the method (volatility band by default, trend band, ATR band), confidence and analysis date are selectable, and for a past date the table shows whether the realized close stayed inside the interval.
+- **Portfolio** page: pick the universe (panels, currency, minimum average daily turnover, minimum share of days traded, liquidity lookback, maximum tickers) and see live which tickers pass and why the others don't. Then run a walk-forward backtest of up to nine skfolio strategies (equal weight, inverse volatility, minimum variance, maximum Sharpe, minimum CVaR, risk parity, maximum diversification, HRP, HERC): growth of 1 vs the S&P Merval, metrics with ★ for the best, and the allocation to hold now. Every run is logged to trackio (`make trackio` serves its dashboard on http://localhost:7860, also embeddable on the page).
 - **Calendar** page: a month view of what data exists and what the pipelines did on each market date. Use it to get context before analysing:
   - **cell shade** (blue, darker = more): how many tickers traded that day (legend under the grid). White means no trading data; gray means a weekend.
   - **top-right number:** tickers traded.
@@ -47,11 +51,29 @@ dbt models (`make dbt-build` with the API stopped, or `curl -X POST localhost:80
 | `marts.daily_returns` | daily bars of traded days per ticker, `turnover`, `previous_close` and `daily_return` (fraction) since the previous traded day |
 | `marts.index_daily_returns` | daily index closes and returns; `is_series_break` marks moves above 50 % (the `M` rebase) and their return is null |
 
-One pipeline is configured. It is a SQLite row, editable in the UI:
+The `indicators` pipeline (`make indicators` with the API stopped, or **Run** on the Pipelines page) reads those marts and writes **`analytics.indicators`**: one row per ticker and traded day with 118 columns (59 tickers, 10,335 rows on 2026-10-25). It is rebuilt from scratch on every run and takes about 7 seconds.
+
+| Family | Examples | Computed with |
+|---|---|---|
+| Trend | SMA/EMA, MACD, ADX/±DI, Aroon, Parabolic SAR, SuperTrend, Ichimoku, KAMA, regression slope | TA-Lib, polars |
+| Momentum | RSI 14/2, Stochastic, StochRSI, Williams %R, CCI, ROC, PPO, TRIX, TSI, Ultimate, 12-1 momentum | TA-Lib, polars |
+| Volatility | close-to-close, Parkinson, Garman-Klass, Rogers-Satchell, Yang-Zhang, EWMA, ATR, Bollinger, Keltner, Donchian | TA-Lib, polars |
+| Volume | OBV, A/D, CMF, MFI, relative volume, VWAP, force index, ease of movement, Amihud, average turnover | TA-Lib, polars |
+| Mean reversion | z-score, distance to VWAP, autocorrelation, variance ratio, half-life, Hurst | polars |
+| Regime | efficiency ratio, choppiness, volatility percentile, `trend_regime`, `vol_regime` labels | TA-Lib, polars |
+| Relative | beta, correlation and relative strength vs the S&P Merval (ARS tickers only), Sharpe, Sortino, skew, kurtosis, drawdown | polars |
+| Risk | VaR, CVaR, CDaR, EVaR, Ulcer index, semi-deviation, max drawdown | skfolio |
+| Econometrics | GARCH(1,1) volatility and forecast, ADF / KPSS / variance-ratio p-values | arch |
+| Patterns | the 61 TA-Lib candlestick patterns, summarized as bullish / bearish lists and a score | TA-Lib |
+
+Windows count **traded bars** (no-trade days are left out). Indicators need history: with the YTD load (~200 bars), `sma_200`, `momentum_12_1`, `max_drawdown_252` and the volatility percentile are mostly empty; load more with `make byma-candles ARGS="--since 2024-11-01 --full-refresh"`. GARCH is fit once on each ticker's whole history (descriptive, not a backtestable forecast). The catalog (`GET /api/indicators/catalog`, `backend/app/indicators/catalog.py`) documents every column.
+
+Two pipelines are configured. They are SQLite rows, editable in the UI:
 
 | Pipeline | Source | Params |
 |---|---|---|
 | `byma-candles` (id 1) | `byma_candles` | `{"symbols": [], "panels": ["leading-equity", "general-equity"], "resolutions": ["D"], "include_indices": ["M"], "start_date": "2026-01-01"}` |
+| `indicators` (id 2, dataset `analytics`) | `indicators` | `{"benchmark": "M"}` (created by `make indicators`) |
 
 `symbols: []` means every 24HS ticker listed in `panels`. 108 of those tickers have no candles because they haven't traded this year (the API answers `no_data`). They will appear once they trade.
 
@@ -62,6 +84,7 @@ The market is open on Argentine business days, about 10–17 hs Buenos Aires tim
 | When | What | How |
 |---|---|---|
 | Once per trading day, after the close | refresh daily candles | **Run** `byma-candles` in the UI, or `make byma-candles` |
+| After that | rebuild the dbt models, then the indicators | `curl -X POST localhost:8000/api/transform/run`, then **Run** `indicators` (or `make dbt-build && make indicators` with the API stopped) |
 
 `byma-candles` is incremental. Each ticker keeps its own cursor, and every run re-fetches only the last 3 days, so late corrections are merged and nothing is duplicated. Running it on a weekend or holiday is harmless.
 
@@ -207,7 +230,9 @@ make test-live      # BYMA live API smoke test (network)
 make lint           # ruff, ty, pyrefly, vue-tsc, prettier
 make precommit      # every pre-commit hook on all files
 make gen-api        # regenerate frontend API types after backend changes
-make clean          # wipe local data (SQLite, DuckDB, dlt state)
+make indicators     # rebuild analytics.indicators (API stopped; after dbt-build)
+make trackio        # serve the trackio dashboard of portfolio experiments (:7860)
+make clean          # wipe local data (SQLite, DuckDB, dlt state, trackio runs)
 ```
 
 **Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **ty** and **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
@@ -219,7 +244,7 @@ make clean          # wipe local data (SQLite, DuckDB, dlt state)
 backend/    FastAPI app (app/: market, warehouse, etl, routers), CLI (scripts/), stubs (typings/), tests
 frontend/   Vue 3 + Vite
 transform/  dbt project on the same DuckDB file (staging views + marts over byma.*)
-data/       local state: app.sqlite, warehouse.duckdb, dlt/ (gitignored)
+data/       local state: app.sqlite, warehouse.duckdb, dlt/, trackio/ (gitignored)
 .github/    weekday live-API smoke test
 .claude/    Claude Code skills + auto-format hook
 ```

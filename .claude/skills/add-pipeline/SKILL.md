@@ -26,10 +26,14 @@ app/etl/sources/<name>/
 3. **Loader logic in classes, wiring in the factory.**
    ```python
    @dlt.source(name="<name>")
-   def <name>_source(symbols: Sequence[str] = (), market: MarketClock = BYMA) -> list[DltResource]:
+   def <name>_source(
+       symbols: Sequence[str] = (), clock: market.MarketClock = market.BYMA
+   ) -> list[resource.DltResource]:
        client = <Name>Client()
-       return [ItemLoader(client, market).resource()]
+       return [ItemLoader(client, clock).resource()]
    ```
+   - Imports are Google style and absolute (`from app import market`, `from dlt.extract import resource`); see "Imports" in the root CLAUDE.md.
+   - A source that derives data already in the warehouse (like `indicators`) takes a `store: warehouse.Warehouse | None` argument and reads through it; use `write_disposition="replace"` and yield an Arrow table.
    - Every factory argument is configurable from the UI through `params`; give safe defaults. Dependencies such as clocks or clients are arguments too, so tests inject them.
    - Choose `write_disposition` deliberately: `append` for event logs, `merge` (needs a `primary_key`) for entities, `replace` for small reference tables.
    - Incremental loads: `dlt.sources.incremental("<cursor>", initial_value=..., lag=...)` as a resource argument. When each entity needs its own cursor, create one resource per entity (all with the same `table_name`).

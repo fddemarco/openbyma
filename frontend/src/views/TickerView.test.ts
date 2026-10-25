@@ -1,0 +1,119 @@
+import { fireEvent, render, screen } from "@testing-library/vue";
+import { beforeEach, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { api } from "@/lib/api/client";
+import { CATALOG, TARGETS, bar } from "@/test/indicatorData";
+import TickerView from "@/views/TickerView.vue";
+
+const chart = vi.hoisted(() => ({
+  addSeries: vi.fn(),
+  panes: vi.fn(),
+}));
+
+vi.mock("lightweight-charts", () => {
+  const series = () => ({
+    setData: vi.fn(),
+    createPriceLine: vi.fn(),
+    priceScale: () => ({ applyOptions: vi.fn() }),
+  });
+  chart.addSeries.mockImplementation(series);
+  chart.panes.mockReturnValue([]);
+  return {
+    CandlestickSeries: "Candlestick",
+    HistogramSeries: "Histogram",
+    LineSeries: "Line",
+    CrosshairMode: { Normal: 0 },
+    LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
+    createSeriesMarkers: vi.fn(),
+    createChart: () => ({
+      ...chart,
+      remove: vi.fn(),
+      timeScale: () => ({ fitContent: vi.fn() }),
+      subscribeCrosshairMove: vi.fn(),
+    }),
+  };
+});
+
+vi.mock("@/lib/api/client", async (original) => ({
+  ...(await original<typeof import("@/lib/api/client")>()),
+  api: { GET: vi.fn() },
+}));
+
+beforeEach(() => {
+  chart.addSeries.mockClear();
+  vi.mocked(api.GET).mockClear();
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/api/indicators/catalog") return { data: CATALOG };
+    if (path === "/api/indicators/{symbol}/targets") return { data: TARGETS };
+    return {
+      data: {
+        symbol: "GGAL",
+        settlement: "24HS",
+        currency: "ARS",
+        panel: "leading-equity",
+        bars: [bar("GGAL", { sma_50: 100, rsi_14: 55, vol_cc_20: 0.31 })],
+      },
+    };
+  }) as never);
+});
+
+async function renderView(query = "") {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/indicators", component: { template: "<div />" } },
+      { path: "/indicators/:symbol", component: TickerView },
+    ],
+  });
+  await router.push(`/indicators/GGAL${query}`);
+  render(TickerView, { global: { plugins: [router] } });
+  await screen.findByText("Latest readings");
+  return router;
+}
+
+function seriesKinds(): string[] {
+  return chart.addSeries.mock.calls.map((call) => String(call[0]));
+}
+
+it("draws candles, volume, the selected studies and the target cone", async () => {
+  await renderView("?overlays=sma_50&panes=rsi_14");
+  // Candles, volume, SMA 50, RSI 14, then sell / expected / buy target lines.
+  await vi.waitFor(() =>
+    expect(seriesKinds()).toEqual([
+      "Candlestick",
+      "Histogram",
+      "Line",
+      "Line",
+      "Line",
+      "Line",
+      "Line",
+    ]),
+  );
+  const rsiCall = chart.addSeries.mock.calls[3];
+  expect(rsiCall?.[2]).toBe(1);
+});
+
+it("toggles a pane through the URL", async () => {
+  const router = await renderView("?overlays=&panes=");
+  await fireEvent.click(screen.getByRole("checkbox", { name: /RSI 14/ }));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.panes).toBe("rsi_14"));
+});
+
+it("shows the latest readings with their info and the targets", async () => {
+  await renderView();
+  expect(screen.getByText("31.0%")).toBeTruthy();
+  expect(screen.getByText("Buy and sell targets")).toBeTruthy();
+  expect(screen.getByText("2 bars")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "About Volatility 20" }).length).toBe(1);
+});
+
+it("asks for targets with the method, confidence and date in the URL", async () => {
+  await renderView("?method=atr&confidence=0.9&as_of=2026-10-01");
+  await vi.waitFor(() => {
+    const calls = vi.mocked(api.GET).mock.calls as unknown as [string, unknown][];
+    const call = calls.find(([path]) => path === "/api/indicators/{symbol}/targets");
+    expect(call?.[1]).toMatchObject({
+      params: { query: { method: "atr", confidence: 0.9, as_of: "2026-10-01" } },
+    });
+  });
+});
