@@ -3,3 +3,8 @@ allowBuilds: # pnpm >= 11
   esbuild: true
 onlyBuiltDependencies: # pnpm 10
   - esbuild
+
+# @playwright/mcp pins a playwright alpha; share @playwright/test's release so both use one downloaded Chromium.
+overrides:
+  playwright: 1.64.1
+  playwright-core: 1.64.1
