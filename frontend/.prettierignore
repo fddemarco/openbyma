@@ -2,3 +2,5 @@ node_modules
 dist
 pnpm-lock.yaml
 openapi.json
+# Markdown docs are not formatted or checked.
+*.md

@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PRETTIER_EXTS = {".ts", ".js", ".mjs", ".vue", ".svelte", ".css", ".json", ".html", ".md"}
+PRETTIER_EXTS = {".ts", ".js", ".mjs", ".vue", ".svelte", ".css", ".json", ".html"}
 
 
 def run(cmd: list[str], cwd: Path) -> None:

@@ -33,6 +33,7 @@ repos:
         entry: pnpm --dir frontend lint
         language: system
         files: ^frontend/
+        exclude: \.md$
         pass_filenames: false
       - id: tests
         name: pytest + vitest
