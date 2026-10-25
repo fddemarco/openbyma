@@ -45,7 +45,7 @@ The `byma-candles` pipeline (id 1) loads daily candles, index candles and instru
 1. **Warehouse access goes through `app.warehouse`.** Queries use the `Warehouse` protocol (FastAPI dependency `get_warehouse`). DuckDB allows one read-write process per file; the API, dlt and dbt share one connection, so never call `duckdb.connect()` on the warehouse elsewhere, and don't open the file from another process while the API runs.
 2. **After changing any API route or model, run `make gen-api`.** Never edit `frontend/src/lib/api/schema.d.ts` by hand.
 3. Response models are `*Read` classes in `app/models.py` (or pydantic models next to the router). Return them explicitly (`PipelineRead.model_validate(row)`), not table models.
-4. Add tests with every change. Run `make lint test` before calling a task done. The pre-commit hooks (installed by `make install`) enforce lint and type checks on commit and tests on push; never bypass them with `--no-verify`.
+4. Add tests with every change. Run `make lint test` before calling a task done. For UI changes, also check the page in the headless browser (Playwright MCP server from `.mcp.json`; workflow in the `run-dev` skill): tests mock the charts and can't see layout. The pre-commit hooks (installed by `make install`) enforce lint and type checks on commit and tests on push; never bypass them with `--no-verify`.
 5. A Claude Code hook auto-formats edited files (ruff, prettier).
 
 ## Engineering conventions
@@ -89,7 +89,7 @@ Use these project skills (in `.claude/skills/`) for common tasks:
 - `add-endpoint`: add an API endpoint
 - `add-page`: add a UI page
 - `choose-chart`: pick lightweight-charts, Vega-Lite or plain HTML for a chart, and build it with the project's conventions
-- `run-dev`: start, verify and debug the app locally
+- `run-dev`: start, verify and debug the app locally, including checking pages in a headless browser (Playwright MCP)
 - `add-dbt-model`: add a dbt model
 - `start-session`: begin a session by gathering context (`TODO.md`, git, environment, data, market hours) and offering next-step options
 - `finish-session`: end a session by updating `TODO.md` (remove what was done, add new bugs and missing features)

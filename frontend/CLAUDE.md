@@ -37,6 +37,13 @@ src/
 - Every indicator, metric or parameter a user may not know gets an ⓘ `HelpTip` (`InfoTip` for catalog entries). Put a `HelpTip` outside a `<label>`'s first position, or give the label `for` and the input an `id`, so the label names the input, not the tooltip button.
 - Charts and heatmaps: shade magnitude with one hue (the `SHADES` ramp in `lib/calendar.ts`, validated with the dataviz palette checker). Show status as icon + count, never color alone, and keep a `title`/`aria-label` description on each mark.
 
+## Testing
+
+- Unit and component tests (Vitest, jsdom) cover logic and wiring: pure helpers in `src/lib`, specs, which series a chart requests, and what a view renders from fixture data. jsdom has no layout and no canvas.
+- Every UI change also gets a real-browser check through the project Playwright MCP server (headless Chromium, see "Verify in a browser" in the `run-dev` skill). Look at the rendered data, the interactions, the console (errors thrown on mount and chart-library assertions appear only there) and the 390 px layout.
+- When the browser shows a bug that the tests missed, add a test that reproduces it where possible (a data-order assertion, a helper on edge-case input), not only the fix.
+- `@playwright/test` is installed, but there's no e2e suite or config yet.
+
 ## Commands (from frontend/)
 
 - `pnpm test`: Vitest (jsdom, @testing-library/vue)

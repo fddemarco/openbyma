@@ -23,7 +23,8 @@ If two fit, prefer the one the page already uses. Don't mix both libraries in on
 
 - Wrap it in a component under `src/components/`. Create the chart in `onMounted` with `createChart(el, { autoSize: true, ... })`, rebuild on prop changes, and `chart.remove()` in `onBeforeUnmount`.
 - Series: `chart.addSeries(LineSeries | CandlestickSeries | HistogramSeries, options, paneIndex)`; markers with `createSeriesMarkers`; reference levels with `series.createPriceLine`.
-- Times are `"YYYY-MM-DD"` strings; drop null points before `setData`.
+- Times are `"YYYY-MM-DD"` strings; drop null points before `setData`. `setData` throws unless times strictly increase, and the mocked tests can't catch that: test the point-building helper on unsorted or duplicate input, or assert the order in the API test.
+- Pane heights: `pane.setHeight` must run after the container has its final height. A height bound to the number of panes changes only after Vue's next render, so call it after `nextTick` and confirm the result in the browser.
 - Legend: build it in HTML above the chart, with values updated from `subscribeCrosshairMove`.
 - Tests: `vi.mock("lightweight-charts")` (jsdom has no canvas) and assert on the `addSeries` calls (kinds, pane indexes). `TickerView.test.ts` is the example.
 
@@ -44,4 +45,4 @@ If two fit, prefer the one the page already uses. Don't mix both libraries in on
 - Each chart needs an accessible name (`label` / `aria-label`) and the same data reachable as a table or readings panel.
 - One y-axis per chart. Two measures with different units go in two panes or charts.
 - Explain unfamiliar measures with an ⓘ `HelpTip` (`InfoTip` for indicator catalog entries).
-- Check the rendered result in a browser (`make dev`) before calling it done; tests only cover the wiring.
+- Check the rendered result in the headless browser ("Verify in a browser" in the `run-dev` skill) before calling it done; tests only cover the wiring. Screenshot the chart element, read the console, and check pane heights and the 390 px layout.

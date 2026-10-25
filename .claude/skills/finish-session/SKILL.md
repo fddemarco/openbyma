@@ -21,7 +21,7 @@ description: Wrap up a work session by updating TODO.md, the project's Markdown 
 4. **Add what's new.**
    - **Bugs:** defects seen this session and not fixed, including failing live runs, wrong data, warnings that repeat for no reason, and broken commands. Say how to reproduce each one.
    - **Missing features:** things the user asked for that weren't built, and gaps that are now obvious.
-   - **Verification:** anything that couldn't be checked here (needs market hours, a browser, credentials, a deployment).
+   - **Verification:** anything that couldn't be checked here (needs market hours, credentials, a deployment). Browser checks aren't a reason to defer: run them through the Playwright MCP server (`run-dev` skill). Add one here only if the server wasn't available, or if it needs a real desktop browser (fonts, a GPU, a manual look).
    - Don't duplicate an existing item; update it instead. Leave out ideas nobody asked for unless they block something on the list.
 5. **Update the header** to `_Last updated: <YYYY-MM-DD> · up to commit `<short HEAD hash>`_`. If there are uncommitted changes, write "uncommitted changes on top of `<hash>`" instead.
 6. **Keep other docs consistent.** The README's "Open items" section and `CLAUDE.md` point to `TODO.md` and must not repeat its contents. If the session changed setup, commands or data caveats, update the README and `CLAUDE.md` too.

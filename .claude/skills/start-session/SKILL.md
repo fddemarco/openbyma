@@ -21,7 +21,7 @@ Run the independent checks in parallel.
   git stash list
   ```
   If there are uncommitted changes, skim `git diff --stat` and the diff, and work out whether they are an unfinished task from the last session. Commits after the recorded one may have closed items: check them before you offer those items.
-- **Environment:** `backend/.venv`, `frontend/node_modules` and `.git/hooks/pre-commit` / `pre-push` exist (if not: `make install`). Check whether the API is up (`curl -s -m2 localhost:8000/api/health`) and whether anything holds DuckDB (`lsof data/warehouse.duckdb`). That decides whether loads and dbt go through `curl` or the CLI.
+- **Environment:** `backend/.venv`, `frontend/node_modules` and `.git/hooks/pre-commit` / `pre-push` exist (if not: `make install`). Check whether the API is up (`curl -s -m2 localhost:8000/api/health`) and whether anything holds DuckDB (`lsof data/warehouse.duckdb`). That decides whether loads and dbt go through `curl` or the CLI. Check that the `mcp__playwright__*` tools are in the deferred tool list: they make browser verification items doable now.
 - **Local data:** latest `trade_date` in `byma.candles` and the last few runs with their status and warnings. If the API is up, use `GET /api/runs` and `GET /api/data/tables`. If it is down, open the warehouse read-only (`duckdb.connect(path, read_only=True)` from `backend/`). Compare the data with the last business day.
 - **Clock:** today's date and Buenos Aires time (`TZ=America/Argentina/Buenos_Aires date`). Intraday verification needs a business day between 10 and 17 hs; post-close checks need a business day after 17 hs.
 
