@@ -235,6 +235,8 @@ make trackio        # serve the trackio dashboard of portfolio experiments (:786
 make clean          # wipe local data (SQLite, DuckDB, dlt state, trackio runs)
 ```
 
+**Browser automation.** `@playwright/test` and `@playwright/mcp` are frontend dev dependencies. `make install` downloads Chromium into `frontend/node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0`), so nothing is installed system-wide, and `.mcp.json` gives Claude Code a headless Playwright MCP server that uses it. `frontend/pnpm-workspace.yaml` overrides `@playwright/mcp`'s pinned alpha to the same `playwright` release so both share one browser; keep the versions in step when upgrading.
+
 **Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **ty** and **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
 
 **Conventions.** The rules for new code (types, Protocol-based dependency inversion, package interfaces, pydantic over dicts, pendulum for dates, portable SQL through the warehouse layer, polars over pandas, typer for CLIs, naming and comments) are in `CLAUDE.md` under "Engineering conventions". `backend/CLAUDE.md` and `frontend/CLAUDE.md` cover each side; Claude Code skills live in `.claude/skills/`.

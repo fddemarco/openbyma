@@ -24,7 +24,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 
 | Task | Command |
 |---|---|
-| Install deps and git hooks | `make install` |
+| Install deps, git hooks and Playwright's Chromium (project-local) | `make install` |
 | Run API (:8000) + UI (:5173) | `make dev` |
 | All tests | `make test` (`make test-api` / `make test-web`) |
 | Lint + type check (ruff, ty, pyrefly, vue-tsc, prettier) | `make lint` |

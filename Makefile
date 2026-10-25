@@ -11,6 +11,7 @@ help: ## Show available targets
 install: ## Install backend (uv) and frontend (pnpm) dependencies and the git hooks
 	cd backend && uv sync
 	cd frontend && pnpm install
+	cd frontend && PLAYWRIGHT_BROWSERS_PATH=0 pnpm exec playwright install chromium
 	$(MAKE) --no-print-directory hooks
 
 hooks: ## Install the pre-commit / pre-push git hooks

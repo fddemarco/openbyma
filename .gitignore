@@ -11,6 +11,9 @@ frontend/dist/
 frontend/build/
 .svelte-kit/
 coverage/
+.playwright-mcp/
+test-results/
+playwright-report/
 
 # Local data (SQLite config, DuckDB warehouse, dlt state, dbt artifacts)
 /data/

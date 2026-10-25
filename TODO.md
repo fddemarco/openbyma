@@ -2,7 +2,7 @@
 
 Open bugs, missing features and verification tasks. Maintained with the `finish-session` skill: done items are removed (git history keeps them), new findings are added.
 
-_Last updated: 2026-10-25 · uncommitted changes on top of `df36f98`_
+_Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 
 ## Bugs
 
@@ -26,5 +26,6 @@ _None open._
 ## Verification
 
 - [ ] **Weekday live-API workflow:** `.github/workflows/byma-live.yml` (runs `pytest -m live` Mon–Fri at 21:30 UTC) has never run because the repo has no GitHub remote. After pushing, trigger it once with `workflow_dispatch` and confirm it passes.
-- [ ] **New pages in a browser:** the Calendar, Indicators, ticker (`/indicators/GGAL`) and Portfolio pages have component tests with the chart library mocked, but were never seen rendered (no headless browser here). Check candlesticks, volume, overlays and panes, pattern markers, the target cone, the ⓘ tooltips (hover, click, Escape), the search combobox, the equity chart and weights table, and the 390 px mobile layout.
+- [ ] **New pages in a browser:** the Calendar, Indicators, ticker (`/indicators/GGAL`) and Portfolio pages have component tests with the chart library mocked, but were never seen rendered. A headless Chromium is now available through the project Playwright MCP server (`.mcp.json`); use it with `make dev` running. Check candlesticks, volume, overlays and panes, pattern markers, the target cone, the ⓘ tooltips (hover, click, Escape), the search combobox, the equity chart and weights table, and the 390 px mobile layout.
 - [ ] **trackio dashboard embed:** `make trackio` serves http://localhost:7860 (checked: HTTP 200) and runs are logged to `data/trackio`, but the iframe on the Portfolio page was not seen in a browser. If the dashboard refuses to be framed, keep only the link.
+- [ ] **Project Playwright MCP server in Claude Code:** `.mcp.json` runs `playwright-mcp` from `frontend/node_modules` with Chromium stored in the project (`PLAYWRIGHT_BROWSERS_PATH=0`, downloaded by `make install`). It was tested by driving it over stdio, not yet loaded by Claude Code. Restart Claude Code, approve the `playwright` server, and confirm `browser_navigate` works. The old user-level entry in `~/.claude.json` (it expects Chrome at `/opt/google/chrome`) can be removed with `claude mcp remove playwright -s user`.
