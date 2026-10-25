@@ -6,6 +6,7 @@ import {
   bestStrategy,
   formFromQuery,
   heldTickers,
+  partialWindow,
   queryFromForm,
   requestFromForm,
   strategyStyle,
@@ -33,6 +34,7 @@ function result(strategy: StrategyResult["strategy"], sharpe: number | null): St
             total_return: 0.05,
           },
     equity: [],
+    partial_equity: [],
     error: null,
   };
 }
@@ -77,4 +79,21 @@ it("finds the best strategy per metric direction", () => {
 
 it("orders held tickers by their largest weight", () => {
   expect(heldTickers([result("herc", 1), result("hrp", 1)])).toEqual(["GGAL", "YPFD"]);
+});
+
+it("finds the partial window from any strategy that has one", () => {
+  expect(partialWindow([result("hrp", 1)])).toBeNull();
+  const held = {
+    ...result("equal_weight", 1),
+    partial_equity: [
+      { trade_date: "2026-10-21", value: 1.01 },
+      { trade_date: "2026-10-22", value: 1.02 },
+      { trade_date: "2026-10-23", value: 1.0 },
+    ],
+  };
+  expect(partialWindow([result("hrp", 1), held])).toEqual({
+    start: "2026-10-21",
+    end: "2026-10-23",
+    days: 3,
+  });
 });

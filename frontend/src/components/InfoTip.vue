@@ -13,5 +13,7 @@ defineProps<{ info: IndicatorInfo }>();
     :params="info.params"
     :definition="info.definition"
     :interpretation="info.interpretation"
-  />
+  >
+    <slot>{{ info.label }}</slot>
+  </HelpTip>
 </template>

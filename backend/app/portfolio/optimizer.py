@@ -120,6 +120,7 @@ class PortfolioOptimizer:
                     raise TypeError("a walk-forward backtest yields one multi-period portfolio")
                 current = strategies.estimator(strategy, request.max_weight)
                 current.fit(matrix[-request.train_bars :])
+                partial_rows, partial_returns = self.partial_window(strategy, request, matrix)
         # Solver and estimator failures come as many exception types; report them per strategy.
         except Exception as error:
             log.warning("Portfolio strategy %s failed: %s", strategy, error)
@@ -136,6 +137,8 @@ class PortfolioOptimizer:
         # indices are the rows of `dates`.
         observations = np.concatenate([test for _, test in walk_forward.split(matrix)])
         equity = np.cumprod(1 + period_returns)
+        start = equity[-1] if len(equity) else 1.0
+        partial_equity = start * np.cumprod(1 + partial_returns)
         weights = np.asarray(current.weights_, dtype=np.float64)
         return models.StrategyResult(
             strategy=strategy,
@@ -162,7 +165,26 @@ class PortfolioOptimizer:
                 models.EquityPoint(trade_date=dates[int(index)], value=float(value))
                 for index, value in zip(observations, equity, strict=True)
             ],
+            partial_equity=[
+                models.EquityPoint(trade_date=dates[int(index)], value=float(value))
+                for index, value in zip(partial_rows, partial_equity, strict=True)
+            ],
         )
+
+    def partial_window(
+        self, strategy: models.Strategy, request: models.PortfolioRequest, matrix: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The rows after the last whole test window, and their daily returns at the weights
+        fit on the train window before them. Both empty when the windows fit exactly."""
+        folds = model_selection.WalkForward(
+            train_size=request.train_bars, test_size=request.test_bars, reduce_test=True
+        ).split(matrix)
+        *_, (train, test) = folds
+        if len(test) == request.test_bars:
+            return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64)
+        estimator = strategies.estimator(strategy, request.max_weight)
+        estimator.fit(matrix[train])
+        return test, matrix[test] @ np.asarray(estimator.weights_, dtype=np.float64)
 
 
 def finite(value: object) -> float | None:

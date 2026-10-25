@@ -173,13 +173,18 @@ onMounted(async () => {
               class="text-right"
             >
               <span class="inline-flex items-center gap-1">
-                <button type="button" @click="sortBy(info.column)">
-                  {{ info.label }}
-                  <span v-if="sortColumn === info.column" aria-hidden="true">{{
-                    descending ? "↓" : "↑"
-                  }}</span>
-                </button>
                 <InfoTip :info="info" />
+                <button
+                  type="button"
+                  class="text-slate-400 hover:text-slate-700"
+                  :class="{ 'text-slate-700': sortColumn === info.column }"
+                  :aria-label="`Sort by ${info.label}`"
+                  @click="sortBy(info.column)"
+                >
+                  <template v-if="sortColumn !== info.column">&varr;</template>
+                  <template v-else-if="descending">&darr;</template>
+                  <template v-else>&uarr;</template>
+                </button>
               </span>
             </th>
           </tr>
@@ -216,8 +221,8 @@ onMounted(async () => {
       </table>
     </div>
     <p class="text-xs text-slate-500">
-      Latest traded bar per ticker ({{ visible.length }} of {{ rows.length }}). Click a header to
-      sort, ⓘ for what an indicator means.
+      Latest traded bar per ticker ({{ visible.length }} of {{ rows.length }}). Click &varr; to
+      sort, and an underlined name for what the indicator means.
     </p>
   </section>
 </template>

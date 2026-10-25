@@ -26,7 +26,7 @@ description: Add a new page/view to the Vue frontend, wired to the typed API cli
      <section class="card">
        <h2 class="mb-3 text-lg font-semibold">Title</h2>
        <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-       <!-- … -->
+       <!-- ... -->
      </section>
    </template>
    ```
@@ -37,4 +37,4 @@ description: Add a new page/view to the Vue frontend, wired to the typed API cli
    - Charts: follow the `choose-chart` skill to pick lightweight-charts, Vega-Lite or plain HTML.
    - Charts and heatmaps: shade magnitude with one hue (the validated `SHADES` ramp in `lib/calendar.ts`), show status as icon + count, never color alone, and give every mark a `title`/`aria-label`.
    - Keep shareable state (selected month, filters) in the URL query.
-6. Run `make lint test`. Then check http://localhost:5173/<name> in the headless browser, following "Verify in a browser" in the `run-dev` skill. Check that the data renders, that every interaction works (clicks, ⓘ tooltips, URL query state), that the console has no errors, and that at 390 px wide nothing scrolls sideways.
+6. Run `make lint test`. Then check http://localhost:5173/<name> in the headless browser, following "Verify in a browser" in the `run-dev` skill. Check that the data renders, that every interaction works (clicks, `HelpTip` explanations, URL query state), that the console has no errors, and that the laptop layout (1280 px wide) holds. Start the servers through `.claude/bin/session-bound` and stop them when you're done.

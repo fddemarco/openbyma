@@ -25,7 +25,8 @@ description: Wrap up a work session by updating TODO.md, the project's Markdown 
    - Don't duplicate an existing item; update it instead. Leave out ideas nobody asked for unless they block something on the list.
 5. **Update the header** to `_Last updated: <YYYY-MM-DD> · up to commit `<short HEAD hash>`_`. If there are uncommitted changes, write "uncommitted changes on top of `<hash>`" instead.
 6. **Keep other docs consistent.** The README's "Open items" section and `CLAUDE.md` point to `TODO.md` and must not repeat its contents. If the session changed setup, commands or data caveats, update the README and `CLAUDE.md` too.
-7. **Report** to the user: the items removed, the items added, and anything that blocks the next step. Commit `TODO.md` only if the user asks (the pre-commit hooks run on commit; never bypass them).
+7. **Stop what you started.** Stop every background task of this session (`TaskStop`) and close the headless browser (`browser_close`). Confirm that nothing listens on the dev ports any more (`lsof -i :8000 -i :5173 -i :7860 -sTCP:LISTEN` prints nothing). No process may outlive the session (rule 6 in `CLAUDE.md`).
+8. **Report** to the user: the items removed, the items added, and anything that blocks the next step. Commit `TODO.md` only if the user asks (the pre-commit hooks run on commit; never bypass them).
 
 ## Item style
 

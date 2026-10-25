@@ -144,7 +144,6 @@ onMounted(async () => {
         </fieldset>
         <fieldset>
           <legend class="flex items-center gap-1 text-xs font-semibold text-slate-500 uppercase">
-            Currencies
             <HelpTip
               label="Currencies"
               definition="ARS tickers trade in pesos; D tickers (MEP) in USD, C tickers (cable) in EXT."
@@ -165,12 +164,13 @@ onMounted(async () => {
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-0.5" for="min-turnover">
             <span class="flex items-center gap-1 text-xs text-slate-500">
-              Min avg turnover (millions / day)
               <HelpTip
                 label="Minimum average turnover"
                 definition="Average daily traded value (close × volume, zero on days without trades) over the liquidity lookback, in the ticker's currency."
                 interpretation="The main liquidity filter: low-volume tickers are hard to trade at the quoted price."
-              />
+                >Min avg turnover</HelpTip
+              >
+              (millions / day)
             </span>
             <input
               id="min-turnover"
@@ -184,12 +184,13 @@ onMounted(async () => {
           </label>
           <label class="flex flex-col gap-0.5" for="min-traded">
             <span class="flex items-center gap-1 text-xs text-slate-500">
-              Min days traded (%)
               <HelpTip
                 label="Minimum days traded"
                 definition="Share of the lookback's market days the ticker traded on."
                 interpretation="Tickers that skip days have stale prices that understate their risk."
-              />
+                >Min days traded</HelpTip
+              >
+              (%)
             </span>
             <input
               id="min-traded"
@@ -297,7 +298,6 @@ onMounted(async () => {
                 :style="{ borderColor: strategyStyle(info.strategy).color }"
                 aria-hidden="true"
               />
-              {{ info.label }}
               <HelpTip
                 :label="info.label"
                 meta="Portfolio strategy"
@@ -309,12 +309,13 @@ onMounted(async () => {
         <div class="grid grid-cols-3 gap-3">
           <label class="flex flex-col gap-0.5" for="train-bars">
             <span class="flex items-center gap-1 text-xs text-slate-500">
-              Train (bars)
               <HelpTip
                 label="Walk-forward backtest"
                 definition="Each strategy is fit on the last `train` bars, held for the next `test` bars, then refit and rolled forward. Only the held periods count."
                 interpretation="Out-of-sample results: what the strategy would have earned without hindsight."
-              />
+                >Train</HelpTip
+              >
+              (bars)
             </span>
             <input
               id="train-bars"
@@ -384,7 +385,6 @@ onMounted(async () => {
                 <th>Strategy</th>
                 <th v-for="metric in METRICS" :key="metric.key" class="text-right">
                   <span class="inline-flex items-center gap-1">
-                    {{ metric.label }}
                     <HelpTip
                       :label="metric.label"
                       meta="Backtest metric"

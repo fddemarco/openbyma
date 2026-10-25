@@ -17,28 +17,46 @@ const rsi: IndicatorInfo = {
   percent: false,
 };
 
-it("shows the classification, definition and interpretation on demand", async () => {
+it("shows the term as a link that opens the explanation on click", async () => {
   render(InfoTip, { props: { info: rsi } });
-  expect(screen.queryByRole("tooltip")).toBeNull();
+  const term = screen.getByRole("button", { name: "RSI 14" });
+  expect(term.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(screen.queryByRole("dialog")).toBeNull();
 
-  await fireEvent.click(screen.getByRole("button", { name: "About RSI 14" }));
+  await fireEvent.click(term);
 
-  const tooltip = screen.getByRole("tooltip");
-  expect(tooltip.textContent).toContain("Momentum · Bounded oscillator");
-  expect(tooltip.textContent).toContain("The share of recent movement that was up.");
-  expect(tooltip.textContent).toContain("Above 70 overbought.");
+  const dialog = screen.getByRole("dialog", { name: /RSI 14/ });
+  expect(dialog.textContent).toContain("Momentum \u00b7 Bounded oscillator");
+  expect(dialog.textContent).toContain("The share of recent movement that was up.");
+  expect(dialog.textContent).toContain("Above 70 overbought.");
+  expect(term.getAttribute("aria-expanded")).toBe("true");
 });
 
-it("opens on hover and closes with escape", async () => {
+it("only hints on hover", async () => {
   const { container } = render(InfoTip, { props: { info: rsi } });
   await fireEvent.mouseEnter(container.firstElementChild as Element);
-  expect(screen.getByRole("tooltip")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Click for details")).toBeTruthy();
+});
 
-  await fireEvent.mouseLeave(container.firstElementChild as Element);
-  expect(screen.queryByRole("tooltip")).toBeNull();
+it("closes with escape, the close button or a backdrop click", async () => {
+  render(InfoTip, { props: { info: rsi } });
+  const term = screen.getByRole("button", { name: "RSI 14" });
 
-  const button = screen.getByRole("button");
-  await fireEvent.click(button);
-  await fireEvent.keyDown(button, { key: "Escape" });
-  expect(screen.queryByRole("tooltip")).toBeNull();
+  await fireEvent.click(term);
+  await fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await fireEvent.click(term);
+  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await fireEvent.click(term);
+  await fireEvent.click(screen.getByRole("dialog").parentElement as Element);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("shows custom term text from the slot", () => {
+  render(InfoTip, { props: { info: rsi }, slots: { default: "Relative strength" } });
+  expect(screen.getByRole("button", { name: "Relative strength" })).toBeTruthy();
 });

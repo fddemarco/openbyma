@@ -25,7 +25,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | Task | Command |
 |---|---|
 | Install deps, git hooks and Playwright's Chromium (project-local) | `make install` |
-| Run API (:8000) + UI (:5173) | `make dev` |
+| Run API (:8000) + UI (:5173) (from Claude Code: each through `.claude/bin/session-bound`, see `run-dev`) | `make dev` |
 | All tests | `make test` (`make test-api` / `make test-web`) |
 | Lint + type check (ruff, ty, pyrefly, vue-tsc, prettier) | `make lint` |
 | Every pre-commit hook | `make precommit` |
@@ -47,6 +47,9 @@ The `byma-candles` pipeline (id 1) loads daily candles, index candles and instru
 3. Response models are `*Read` classes in `app/models.py` (or pydantic models next to the router). Return them explicitly (`PipelineRead.model_validate(row)`), not table models.
 4. Add tests with every change. Run `make lint test` before calling a task done. For UI changes, also check the page in the headless browser (Playwright MCP server from `.mcp.json`; workflow in the `run-dev` skill): tests mock the charts and can't see layout. The pre-commit hooks (installed by `make install`) enforce lint and type checks on commit and tests on push; never bypass them with `--no-verify`.
 5. A Claude Code hook auto-formats edited files (ruff, prettier).
+6. **No process outlives the session; stop servers when you finish.** Start the API, Vite and trackio only for a check, as background tasks through the wrapper (`.claude/bin/session-bound make dev-api`), and stop them (`TaskStop`) as soon as it's done; restarting takes seconds. The wrapper stops its command when Claude Code exits, even after a crash. A `PreToolUse` hook denies background commands without it and any detaching (`&`, `nohup`, `setsid`, `disown`). The `Stop` and `SessionEnd` hooks also stop this session's servers at the end of every turn and of the session. Details in the `run-dev` skill.
+7. **Keyboard characters only.** Write code, comments, tests and docs with characters you can type on a plain keyboard (ASCII): `->` not an arrow, `x` not a multiplication sign, `...` not an ellipsis, `-` not a dash. In UI templates, write symbols as HTML entities (`&rarr;`, `&times;`, `&darr;`, `&middot;`). In TypeScript strings, use `\u` escapes (`"\u2192"`). Older files still contain such characters; replace them when you edit those lines.
+8. **Laptop view only.** The UI targets laptop screens (about 1280 px wide). Don't build or check mobile layouts.
 
 ## Engineering conventions
 

@@ -104,6 +104,9 @@ class StrategyResult(pydantic.BaseModel):
     weights: list[Weight]  # fit on the latest `train_bars`: the allocation to hold now
     metrics: Metrics | None
     equity: list[EquityPoint]
+    # The last days, too few for a whole rebalance window: held at the weights the next refit
+    # would pick, continuing `equity`, and left out of the metrics.
+    partial_equity: list[EquityPoint] = []
     error: str | None = None
 
 

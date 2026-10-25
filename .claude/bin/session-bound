@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Run a long-lived command (a dev server) that cannot outlive the Claude Code session.
+
+    .claude/bin/session-bound make dev-api
+
+The command runs in this process's group. Every second the wrapper checks the Claude Code
+process (CLAUDE_PID, matched by its start time so a reused pid doesn't count); when it is
+gone, or the wrapper gets SIGTERM/SIGINT/SIGHUP, the whole group gets SIGTERM, then SIGKILL
+after a grace period. This holds even if Claude Code crashes and no hook runs.
+
+Outside Claude Code (no CLAUDE_PID) it just runs the command.
+"""
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+POLL_SECONDS = 1.0
+GRACE_SECONDS = 5.0
+
+
+def start_time(pid: int) -> str | None:
+    """Field 22 of /proc/<pid>/stat: the start time, which identifies the process."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return stat.rsplit(")", 1)[1].split()[19]
+
+
+def alive(pid: int, started: str | None) -> bool:
+    if started is not None:
+        return start_time(pid) == started
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def others_in(group: int) -> list[int]:
+    """Live processes of the group other than this wrapper (zombies excluded)."""
+    members = []
+    for process in Path("/proc").iterdir():
+        if not process.name.isdigit() or int(process.name) == os.getpid():
+            continue
+        try:
+            fields = (process / "stat").read_text().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if fields[0] != "Z" and int(fields[2]) == group:
+            members.append(int(process.name))
+    return members
+
+
+def stop_group(group: int) -> None:
+    """SIGTERM the group (this wrapper ignores it), then SIGKILL whatever is left."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        os.killpg(group, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + GRACE_SECONDS
+    while time.monotonic() < deadline:
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            pass
+        if not others_in(group):
+            return
+        time.sleep(0.2)
+    for pid in others_in(group):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def main() -> int:
+    command = sys.argv[1:]
+    if not command:
+        print("usage: session-bound <command> [args...]", file=sys.stderr)
+        return 2
+    owner_value = os.environ.get("CLAUDE_PID")
+    if not owner_value:
+        os.execvp(command[0], command)
+    owner = int(owner_value)
+    group = os.getpgid(0)
+    if group == os.getpgid(owner):
+        print("session-bound: refusing to run in Claude Code's own process group", file=sys.stderr)
+        return 2
+    started = start_time(owner)
+
+    stopping = False
+
+    def on_signal(_signum: int, _frame: object) -> None:
+        nonlocal stopping
+        stopping = True
+
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, on_signal)
+
+    child = subprocess.Popen(command)
+    while not stopping and alive(owner, started):
+        code = child.poll()
+        if code is not None:
+            return code
+        time.sleep(POLL_SECONDS)
+    reason = "stopped" if stopping else f"Claude Code (pid {owner}) exited"
+    print(f"session-bound: {reason}; stopping {' '.join(command)}", file=sys.stderr)
+    stop_group(group)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

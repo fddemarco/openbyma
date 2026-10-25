@@ -1131,6 +1131,11 @@ export interface components {
       metrics: components["schemas"]["Metrics"] | null;
       /** Equity */
       equity: components["schemas"]["EquityPoint"][];
+      /**
+       * Partial Equity
+       * @default []
+       */
+      partial_equity: components["schemas"]["EquityPoint"][];
       /** Error */
       error: string | null;
     };

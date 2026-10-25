@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from "vue";
+import { nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 
 defineProps<{
   label: string;
@@ -9,54 +9,85 @@ defineProps<{
   interpretation?: string;
 }>();
 
-// Opens on hover and keyboard focus; a click pins it open (touch screens have no hover).
-const hovered = ref(false);
-const pinned = ref(false);
-const open = computed(() => hovered.value || pinned.value);
-const tooltipId = useId();
+// The term itself is the trigger. Hover only hints; a click opens the explanation over the
+// whole page, which also works on touch screens and inside scrolling tables.
+const open = ref(false);
+const trigger = ref<HTMLButtonElement | null>(null);
+const closeButton = ref<HTMLButtonElement | null>(null);
+const titleId = useId();
 
-function close() {
-  hovered.value = false;
-  pinned.value = false;
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") open.value = false;
 }
+
+watch(open, async (isOpen) => {
+  if (isOpen) {
+    document.addEventListener("keydown", onKeydown);
+    await nextTick();
+    closeButton.value?.focus();
+  } else {
+    document.removeEventListener("keydown", onKeydown);
+    trigger.value?.focus();
+  }
+});
+
+onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <span
-    class="relative inline-flex align-middle"
-    @mouseenter="hovered = true"
-    @mouseleave="hovered = false"
-  >
+  <span class="group relative inline-flex">
     <button
+      ref="trigger"
       type="button"
-      class="inline-flex h-4 w-4 items-center justify-center rounded-full text-[11px] leading-none text-slate-400 hover:text-indigo-600 focus:text-indigo-600 focus:outline-none"
-      :aria-label="`About ${label}`"
-      :aria-describedby="open ? tooltipId : undefined"
+      class="cursor-pointer text-left font-semibold text-indigo-700 underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-indigo-500"
+      aria-haspopup="dialog"
       :aria-expanded="open"
-      @click.stop.prevent="pinned = !pinned"
-      @focus="hovered = true"
-      @blur="close"
-      @keydown.escape="close"
+      @click.stop.prevent="open = true"
     >
-      ⓘ
+      <slot>{{ label }}</slot>
     </button>
     <span
-      v-if="open"
-      :id="tooltipId"
-      role="tooltip"
-      class="absolute top-5 left-1/2 z-20 w-72 max-w-[80vw] -translate-x-1/2 rounded-md border border-slate-200 bg-white p-3 text-left text-xs font-normal whitespace-normal text-slate-700 normal-case shadow-lg"
+      aria-hidden="true"
+      class="pointer-events-none absolute top-full left-1/2 z-20 mt-1 hidden -translate-x-1/2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-normal tracking-normal whitespace-nowrap text-white normal-case group-hover:block"
     >
-      <span class="block font-semibold text-slate-900">
-        {{ label }}
-        <span v-if="params" class="font-normal text-slate-500">({{ params }})</span>
-      </span>
-      <span v-if="meta" class="mt-0.5 block text-[11px] tracking-wide text-slate-500 uppercase">{{
-        meta
-      }}</span>
-      <span class="mt-2 block">{{ definition }}</span>
-      <span v-if="interpretation" class="mt-2 block"
-        ><span class="font-semibold">How to read it:</span> {{ interpretation }}</span
-      >
+      Click for details
     </span>
+    <Teleport to="body">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        @click.self="open = false"
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          :aria-labelledby="titleId"
+          class="max-h-full w-full max-w-lg overflow-y-auto rounded-lg bg-white p-6 text-left text-sm whitespace-normal text-slate-700 shadow-xl"
+        >
+          <div class="flex items-start justify-between gap-4">
+            <h3 :id="titleId" class="text-base font-semibold text-slate-900">
+              {{ label }}
+              <span v-if="params" class="font-normal text-slate-500">({{ params }})</span>
+            </h3>
+            <button
+              ref="closeButton"
+              type="button"
+              class="rounded px-1 text-lg leading-none text-slate-400 hover:text-slate-700"
+              aria-label="Close"
+              @click="open = false"
+            >
+              &times;
+            </button>
+          </div>
+          <p v-if="meta" class="mt-0.5 text-xs tracking-wide text-slate-500 uppercase">
+            {{ meta }}
+          </p>
+          <p class="mt-3">{{ definition }}</p>
+          <p v-if="interpretation" class="mt-3">
+            <span class="font-semibold">How to read it:</span> {{ interpretation }}
+          </p>
+        </div>
+      </div>
+    </Teleport>
   </span>
 </template>

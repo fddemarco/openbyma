@@ -228,3 +228,18 @@ export function heldTickers(results: StrategyResult[]): string[] {
 export function weightOf(result: StrategyResult, symbol: string): number | null {
   return result.weights.find((weight) => weight.symbol === symbol)?.weight ?? null;
 }
+
+export interface PartialWindow {
+  start: string;
+  end: string;
+  days: number;
+}
+
+/** The last days too few for a whole rebalance window (the same for every strategy). */
+export function partialWindow(results: StrategyResult[]): PartialWindow | null {
+  const partial = results.find((result) => result.partial_equity.length)?.partial_equity ?? [];
+  const first = partial[0];
+  const last = partial.at(-1);
+  if (!first || !last) return null;
+  return { start: first.trade_date, end: last.trade_date, days: partial.length };
+}

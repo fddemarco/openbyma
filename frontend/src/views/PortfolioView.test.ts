@@ -5,12 +5,14 @@ import { api, type PortfolioResult, type UniverseTicker } from "@/lib/api/client
 import PortfolioView from "@/views/PortfolioView.vue";
 
 vi.mock("lightweight-charts", () => ({
+  AreaSeries: "Area",
   LineSeries: "Line",
   CrosshairMode: { Normal: 0 },
   LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
   createChart: () => ({
     addSeries: () => ({ setData: vi.fn() }),
     remove: vi.fn(),
+    priceScale: () => ({ applyOptions: vi.fn() }),
     timeScale: () => ({ fitContent: vi.fn() }),
     subscribeCrosshairMove: vi.fn(),
   }),
@@ -71,6 +73,7 @@ const RESULT: PortfolioResult = {
         total_return: 0.08,
       },
       equity: [{ trade_date: "2026-06-01", value: 1.01 }],
+      partial_equity: [{ trade_date: "2026-06-02", value: 1.02 }],
       error: null,
     },
     {
@@ -79,6 +82,7 @@ const RESULT: PortfolioResult = {
       weights: [],
       metrics: null,
       equity: [],
+      partial_equity: [],
       error: "solver failed",
     },
   ],
@@ -144,6 +148,7 @@ it("runs the backtest and shows metrics, weights, failures and the experiment", 
   expect(screen.getByText("✕ Maximum Sharpe failed: solver failed")).toBeTruthy();
   expect(screen.getAllByText("60.0%").length).toBeGreaterThan(0);
   expect(screen.getByText("20261025-010000")).toBeTruthy();
+  expect(screen.getByText(/the last 1 trading days \(2026-06-02 \u2192 2026-06-02\)/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "open it ↗" }).getAttribute("href")).toBe(
     "http://localhost:7860/?project=openbyma-portfolio",
   );

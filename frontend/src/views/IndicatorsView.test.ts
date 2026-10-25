@@ -52,10 +52,10 @@ it("lists the latest bar per ticker, most liquid first, linked to the ticker pag
 
 it("sorts by a column and keeps the sort in the URL", async () => {
   const router = await renderView();
-  await fireEvent.click(screen.getByRole("button", { name: /^RSI 14/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "Sort by RSI 14" }));
   await vi.waitFor(() => expect(router.currentRoute.value.query.sort).toBe("rsi_14"));
   expect(tickers()).toEqual(["YPFD", "GGAL"]);
-  await fireEvent.click(screen.getByRole("button", { name: /^RSI 14/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "Sort by RSI 14" }));
   await vi.waitFor(() => expect(tickers()).toEqual(["GGAL", "YPFD"]));
 });
 
@@ -64,8 +64,10 @@ it("filters by panel and search from the URL", async () => {
   expect(tickers()).toEqual(["YPFD"]);
 });
 
-it("shows an info tooltip for every indicator column", async () => {
+it("explains every indicator column from its name", async () => {
   await renderView();
-  await fireEvent.click(screen.getByRole("button", { name: "About RSI 14" }));
-  expect(screen.getByRole("tooltip").textContent).toContain("Above 70 overbought.");
+  await fireEvent.click(screen.getByRole("button", { name: "RSI 14" }));
+  expect(screen.getByRole("dialog", { name: /RSI 14/ }).textContent).toContain(
+    "Above 70 overbought.",
+  );
 });

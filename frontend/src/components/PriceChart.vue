@@ -241,11 +241,10 @@ function paneLabel(pane: number): string {
           aria-hidden="true"
         />
         <span class="text-slate-500">{{ paneLabel(entry.pane) }} ·</span>
-        {{ entry.info.label }}
+        <InfoTip :info="entry.info" />
         <span class="font-mono">{{
           formatValue(hovered[entry.info.column] ?? null, entry.info)
         }}</span>
-        <InfoTip :info="entry.info" />
       </li>
     </ul>
     <div

@@ -104,7 +104,7 @@ it("shows the latest readings with their info and the targets", async () => {
   expect(screen.getByText("31.0%")).toBeTruthy();
   expect(screen.getByText("Buy and sell targets")).toBeTruthy();
   expect(screen.getByText("2 bars")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "About Volatility 20" }).length).toBe(1);
+  expect(screen.getAllByRole("button", { name: "Volatility 20" }).length).toBe(1);
 });
 
 it("asks for targets with the method, confidence and date in the URL", async () => {

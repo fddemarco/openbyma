@@ -121,6 +121,11 @@ def test_optimize_backtests_every_strategy(
         dates = [point["trade_date"] for point in entry["equity"]]
         assert dates == sorted(set(dates)), "equity dates must strictly increase (charts need it)"
         assert dates[0] == result["benchmark"][0]["trade_date"]
+        partial = entry["partial_equity"]
+        assert len(partial) == (returns - 60) % 20
+        assert partial[0]["trade_date"] > dates[-1]
+        assert partial[-1]["trade_date"] == result["benchmark"][-1]["trade_date"]
+        assert entry["metrics"]["total_return"] == pytest.approx(entry["equity"][-1]["value"] - 1)
         assert entry["metrics"]["annualized_volatility"] > 0
     equal = by_strategy["equal_weight"]["weights"]
     assert [weight["weight"] for weight in equal] == pytest.approx([1 / 3] * 3)
@@ -171,3 +176,24 @@ def test_trackio_tracker_records_one_run_per_strategy() -> None:
     assert reference is not None
     assert reference.project == "unit-test"
     assert (directory / "unit-test.db").exists()
+
+
+def test_optimize_has_no_partial_window_when_the_windows_fit(
+    loaded: testclient.TestClient, tracker: RecordingTracker
+) -> None:
+    returns = BARS - 1
+    test_bars = 17
+    assert (returns - 60) % test_bars == 0
+    response = loaded.post(
+        "/api/portfolio/optimize",
+        json={
+            "universe": LIQUID,
+            "strategies": ["equal_weight"],
+            "train_bars": 60,
+            "test_bars": test_bars,
+        },
+    )
+    assert response.status_code == 200, response.text
+    (entry,) = response.json()["strategies"]
+    assert len(entry["equity"]) == returns - 60
+    assert entry["partial_equity"] == []

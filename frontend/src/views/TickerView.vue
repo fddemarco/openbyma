@@ -182,8 +182,10 @@ watch([targetMethod, confidence, asOf], loadTargets);
                     :checked="overlayIds.includes(study.id)"
                     @change="toggle('overlays', study.id)"
                   />
-                  {{ study.label }}
-                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]" />
+                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]">{{
+                    study.label
+                  }}</InfoTip>
+                  <template v-else>{{ study.label }}</template>
                 </label>
                 <label class="inline-flex items-center gap-1">
                   <input type="checkbox" :checked="showPatterns" @change="togglePatterns" />
@@ -204,8 +206,10 @@ watch([targetMethod, confidence, asOf], loadTargets);
                     :checked="paneIds.includes(study.id)"
                     @change="toggle('panes', study.id)"
                   />
-                  {{ study.label }}
-                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]" />
+                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]">{{
+                    study.label
+                  }}</InfoTip>
+                  <template v-else>{{ study.label }}</template>
                 </label>
               </div>
             </fieldset>
@@ -249,7 +253,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
               class="flex items-start justify-between gap-2 py-1"
             >
               <dt class="flex items-center gap-1 text-slate-600">
-                {{ info.label }} <InfoTip :info="info" />
+                <InfoTip :info="info" />
               </dt>
               <dd class="text-right font-mono break-words text-slate-900">
                 {{ latest ? formatValue(valueOf(latest, info.column), info) : "—" }}

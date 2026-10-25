@@ -44,5 +44,5 @@ If two fit, prefer the one the page already uses. Don't mix both libraries in on
 - Identity is never conveyed by color alone: show a legend for two or more series, direct labels where there are few, and icons with text for status.
 - Each chart needs an accessible name (`label` / `aria-label`) and the same data reachable as a table or readings panel.
 - One y-axis per chart. Two measures with different units go in two panes or charts.
-- Explain unfamiliar measures with an ⓘ `HelpTip` (`InfoTip` for indicator catalog entries).
-- Check the rendered result in the headless browser ("Verify in a browser" in the `run-dev` skill) before calling it done; tests only cover the wiring. Screenshot the chart element, read the console, and check pane heights and the 390 px layout.
+- Explain unfamiliar measures with a `HelpTip` around the term (`InfoTip` for indicator catalog entries).
+- Check the rendered result in the headless browser ("Verify in a browser" in the `run-dev` skill) before calling it done; tests only cover the wiring. Screenshot the chart element, read the console, and check pane heights.

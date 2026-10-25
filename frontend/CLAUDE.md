@@ -8,7 +8,7 @@ src/
   views/             one component per page (PipelinesView, RunsView, DataView, CalendarView,
                      IndicatorsView, TickerView (/indicators/:symbol, not in the nav), PortfolioView)
   components/        reusable components (+ colocated *.test.ts): StatusBadge, RunWarnings, CalendarMonth,
-                     HelpTip (ⓘ tooltip) + InfoTip (for catalog entries), PriceChart and EquityChart
+                     HelpTip (term link + full-page explanation) + InfoTip (for catalog entries), PriceChart and EquityChart
                      (lightweight-charts), VegaChart (themed Vega-Lite, SVG), TargetsPanel,
                      TickerSearch (header combobox)
   lib/api/client.ts  typed openapi-fetch client `api` + convenience type aliases
@@ -34,13 +34,15 @@ src/
 - `@/` is an alias for `src/`. Import with absolute `@/` paths (`@/lib/indicators`), not relative ones (`./indicators`); older tests still use relative imports.
 - In dev, the Vite server proxies `/api` to `localhost:8000`.
 - Charts: pick the tool with the `choose-chart` skill: `lightweight-charts` for price and time-series charts with panes and pan/zoom, Vega-Lite (`VegaChart`) for statistical and categorical charts, plain HTML for tiles and in-table bars. Mock `lightweight-charts` in tests (`vi.mock("lightweight-charts")`, jsdom has no canvas) and assert on the series requested. Line colors come from `SERIES_COLORS` in a fixed order per entity (study or strategy), never by position in the current selection; past eight, add a dash pattern instead of a new hue.
-- Every indicator, metric or parameter a user may not know gets an ⓘ `HelpTip` (`InfoTip` for catalog entries). Put a `HelpTip` outside a `<label>`'s first position, or give the label `for` and the input an `id`, so the label names the input, not the tooltip button.
+- Every indicator, metric or parameter a user may not know gets a `HelpTip` (`InfoTip` for catalog entries). Wrap the term itself: `<HelpTip label="Minimum days traded" definition="...">Min days traded</HelpTip>` (the slot defaults to `label`). The term then shows bold with a dotted link underline. Hover only shows a "Click for details" hint, and a click opens the explanation as a full-page dialog that Escape, the close button or a backdrop click closes. Don't add info icons or open explanations on hover. Inside a `<label>`, give the label `for` and the input an `id`, so the label still names the input.
+- Laptop view only: design and check pages at laptop widths (about 1280 px). No mobile or phone layouts.
+- Symbols in templates (arrows, close marks, separators) are HTML entities (`&rarr;`, `&times;`, `&middot;`), never literal Unicode characters. In TypeScript strings, use `\u` escapes.
 - Charts and heatmaps: shade magnitude with one hue (the `SHADES` ramp in `lib/calendar.ts`, validated with the dataviz palette checker). Show status as icon + count, never color alone, and keep a `title`/`aria-label` description on each mark.
 
 ## Testing
 
 - Unit and component tests (Vitest, jsdom) cover logic and wiring: pure helpers in `src/lib`, specs, which series a chart requests, and what a view renders from fixture data. jsdom has no layout and no canvas.
-- Every UI change also gets a real-browser check through the project Playwright MCP server (headless Chromium, see "Verify in a browser" in the `run-dev` skill). Look at the rendered data, the interactions, the console (errors thrown on mount and chart-library assertions appear only there) and the 390 px layout.
+- Every UI change also gets a real-browser check through the project Playwright MCP server (headless Chromium, see "Verify in a browser" in the `run-dev` skill). Look at the rendered data, the interactions and the console (errors thrown on mount and chart-library assertions appear only there). Start the dev servers through `.claude/bin/session-bound` (see `run-dev`) and stop them when you're done.
 - When the browser shows a bug that the tests missed, add a test that reproduces it where possible (a data-order assertion, a helper on edge-case input), not only the fix.
 - `@playwright/test` is installed, but there's no e2e suite or config yet.
 
