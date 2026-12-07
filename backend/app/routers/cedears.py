@@ -1,0 +1,70 @@
+"""The CEDEAR -> US ticker mapping: list, edit, and sync it from the loaded data."""
+
+import fastapi
+import sqlmodel
+
+from app import cedears, db, models, warehouse
+
+router = fastapi.APIRouter(prefix="/cedears", tags=["cedears"])
+
+
+def find(session: sqlmodel.Session, byma_symbol: str) -> models.CedearMapping | None:
+    query = sqlmodel.select(models.CedearMapping).where(
+        models.CedearMapping.byma_symbol == byma_symbol.upper()
+    )
+    return session.exec(query).first()
+
+
+@router.get("/mapping")
+def list_mapping(
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+) -> list[models.CedearMappingRead]:
+    query = sqlmodel.select(models.CedearMapping).order_by(
+        sqlmodel.col(models.CedearMapping.byma_symbol)
+    )
+    return [models.CedearMappingRead.model_validate(row) for row in session.exec(query).all()]
+
+
+@router.put("/mapping/{byma_symbol}")
+def set_mapping(
+    byma_symbol: str,
+    body: models.CedearMappingUpdate,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+) -> models.CedearMappingRead:
+    """Create or edit a mapping by hand; syncs never change it afterwards."""
+    row = find(session, byma_symbol) or models.CedearMapping(
+        byma_symbol=byma_symbol.upper(), us_symbol=body.us_symbol
+    )
+    row.us_symbol = body.us_symbol.strip().upper()
+    row.ratio = body.ratio
+    row.ratio_estimated = body.ratio_estimated
+    row.origin = models.MappingOrigin.manual
+    row.updated_at = models.utcnow()
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return models.CedearMappingRead.model_validate(row)
+
+
+@router.delete("/mapping/{byma_symbol}", status_code=204)
+def delete_mapping(
+    byma_symbol: str, session: sqlmodel.Session = fastapi.Depends(db.get_session)
+) -> None:
+    row = find(session, byma_symbol)
+    if row is None:
+        raise fastapi.HTTPException(404, "No mapping for this CEDEAR")
+    session.delete(row)
+    session.commit()
+
+
+@router.post("/mapping/sync")
+def sync_mapping(
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+) -> cedears.SyncReport:
+    """Add every CEDEAR listed on BYMA, guess its US ticker and infer ratios from prices.
+
+    Needs ``byma-candles`` to have loaded the ``cedears`` panel; ratios also
+    need the ``D`` lines' candles and the Yahoo candles.
+    """
+    return cedears.CedearMapper(store, session).sync()

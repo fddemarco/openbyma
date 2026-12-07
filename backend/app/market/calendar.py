@@ -8,6 +8,7 @@ import pendulum
 from pendulum import Date, DateTime, Timezone
 
 BUENOS_AIRES = "America/Argentina/Buenos_Aires"
+NEW_YORK = "America/New_York"
 
 
 class MarketClock(Protocol):
@@ -87,3 +88,4 @@ def utc_now() -> DateTime:
 
 
 BYMA = MarketCalendar()
+NYSE = MarketCalendar(NEW_YORK)

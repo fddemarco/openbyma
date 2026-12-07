@@ -1,10 +1,12 @@
-"""Load BYMA data and build indicators from the command line through the pipeline runner.
+"""Load BYMA and Yahoo data and build indicators from the command line through the pipeline runner.
 
-Creates or updates the ``byma-candles`` / ``indicators`` pipeline rows, so CLI runs show up in
-the UI's run history. Stop ``make dev-api`` first: DuckDB allows one writer
-process per file.
+Creates or updates the ``byma-candles`` / ``yahoo-market`` / ``indicators`` pipeline rows, so
+CLI runs show up in the UI's run history. Stop ``make dev-api`` first: DuckDB allows one
+writer process per file.
 
     uv run python -m scripts.load_byma candles --symbols GGAL,YPFD --resolution D
+    uv run python -m scripts.load_byma yahoo --top 500 --budget-minutes 30
+    uv run python -m scripts.load_byma cedears-sync
     uv run python -m scripts.load_byma indicators
 """
 
@@ -15,6 +17,7 @@ import typer
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from app import cedears, warehouse
 from app.db import get_engine, init_db
 from app.etl import create_run, execute_run
 from app.logs import configure_logging
@@ -101,7 +104,9 @@ def load(source: str, params: dict[str, Any], dataset: str, full_refresh: bool) 
     typer.echo(f"Run {run.id}: {run.status} rows_loaded={run.rows_loaded}")
     for warning in run.warnings:
         typer.echo(f"  warning: {warning}")
-    if run.status != RunStatus.success:
+    if run.status == RunStatus.partial:
+        typer.echo("Partial run: some data was not loaded (see the warnings); run it again.")
+    elif run.status != RunStatus.success:
         typer.echo(run.error, err=True)
         raise typer.Exit(1)
 
@@ -131,6 +136,58 @@ def candles(
         include_indices=comma_separated(indices),
     )
     load("byma_candles", params.model_dump(exclude_none=True), dataset, full_refresh)
+
+
+class YahooParams(BaseModel):
+    """Yahoo source arguments set from the CLI; unset ones keep the pipeline's saved value."""
+
+    top: int | None = None
+    symbols: list[str] | None = None
+    etfs: list[str] | None = None
+    years: int | None = None
+    budget_minutes: float | None = None
+
+
+@cli.command()
+def yahoo(
+    top: Annotated[
+        int | None, typer.Option(help="US stocks to keep, ranked by traded value (500).")
+    ] = None,
+    symbols: Annotated[str | None, typer.Option(help="Extra tickers, comma separated.")] = None,
+    etfs: Annotated[str | None, typer.Option(help="ETF list, comma separated.")] = None,
+    years: Annotated[int | None, typer.Option(help="First-load history in years (5).")] = None,
+    budget_minutes: Annotated[
+        float | None, typer.Option(help="Stop after this many minutes (30); resumes next run.")
+    ] = None,
+    dataset: Dataset = "yahoo",
+    full_refresh: FullRefresh = False,
+    verbose: Verbose = False,
+) -> None:
+    """US daily candles, fundamentals and earnings from Yahoo Finance (incremental)."""
+    setup_logging(verbose)
+    params = YahooParams(
+        top=top,
+        symbols=comma_separated(symbols),
+        etfs=comma_separated(etfs),
+        years=years,
+        budget_minutes=budget_minutes,
+    )
+    load("yahoo_market", params.model_dump(exclude_none=True), dataset, full_refresh)
+
+
+@cli.command("cedears-sync")
+def cedears_sync(verbose: Verbose = False) -> None:
+    """Map every listed CEDEAR to its US ticker and infer ratios (manual edits are kept)."""
+    setup_logging(verbose)
+    init_db()
+    with Session(get_engine()) as session:
+        report = cedears.CedearMapper(warehouse.get_warehouse(), session).sync()
+    typer.echo(
+        f"added {len(report.added)}, updated {len(report.updated)}, "
+        f"kept {len(report.kept_manual)} manual"
+    )
+    if report.not_on_yahoo:
+        typer.echo(f"not in the Yahoo universe (check by hand): {', '.join(report.not_on_yahoo)}")
 
 
 @cli.command()

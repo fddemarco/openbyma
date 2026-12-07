@@ -6,6 +6,7 @@ def test_crud(client: TestClient) -> None:
         "byma_candles",
         "example",
         "indicators",
+        "yahoo_market",
     ]
 
     r = client.post("/api/pipelines", json={"name": "demo", "source": "example"})

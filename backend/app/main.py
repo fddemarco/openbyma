@@ -11,6 +11,7 @@ from app.db import init_db
 from app.logs import configure_logging
 from app.routers import (
     calendar,
+    cedears,
     data,
     health,
     indicators,
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
         indicators,
         portfolio,
         search,
+        cedears,
     ):
         api.include_router(module.router)
     app.include_router(api)

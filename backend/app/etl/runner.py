@@ -64,7 +64,7 @@ def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
         )
         started = time.monotonic()
 
-        with capture_warnings() as warnings:
+        with capture_warnings() as run_log:
             try:
                 source = get_source(pipeline.source, pipeline.params)
                 dlt_pipeline = dlt.pipeline(
@@ -90,7 +90,9 @@ def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
                 run.error = f"{exc}\n\n{traceback.format_exc()}"
 
         # The failure itself lives in `error`; keep `warnings` for the other messages.
-        run.warnings = [w for w in warnings if not w.startswith(f"Run {run.id}: pipeline")]
+        run.warnings = [w for w in run_log.warnings if not w.startswith(f"Run {run.id}: pipeline")]
+        if run.status == RunStatus.success and run_log.incomplete:
+            run.status = RunStatus.partial
         run.finished_at = utcnow()
         session.commit()
         log.info(

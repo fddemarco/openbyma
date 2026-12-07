@@ -384,6 +384,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/cedears/mapping": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Mapping */
+    get: operations["list_mapping_api_cedears_mapping_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cedears/mapping/{byma_symbol}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set Mapping
+     * @description Create or edit a mapping by hand; syncs never change it afterwards.
+     */
+    put: operations["set_mapping_api_cedears_mapping__byma_symbol__put"];
+    post?: never;
+    /** Delete Mapping */
+    delete: operations["delete_mapping_api_cedears_mapping__byma_symbol__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cedears/mapping/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sync Mapping
+     * @description Add every CEDEAR listed on BYMA, guess its US ticker and infer ratios from prices.
+     *
+     *     Needs ``byma-candles`` to have loaded the ``cedears`` panel; ratios also
+     *     need the ``D`` lines' candles and the Yahoo candles.
+     */
+    post: operations["sync_mapping_api_cedears_mapping_sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -497,6 +558,52 @@ export interface components {
       last_run_at: string | null;
       /** Last Success At */
       last_success_at: string | null;
+    };
+    /** CedearMappingRead */
+    CedearMappingRead: {
+      /**
+       * Us Symbol
+       * @description Yahoo ticker of the underlying, e.g. BRK-B
+       */
+      us_symbol: string;
+      /**
+       * Ratio
+       * @description CEDEARs per underlying share (20 means 20 CEDEARs = 1 share)
+       */
+      ratio: number | null;
+      /**
+       * Ratio Estimated
+       * @description The ratio was inferred from prices (US close / CEDEAR USD close)
+       * @default false
+       */
+      ratio_estimated: boolean;
+      /** Byma Symbol */
+      byma_symbol: string;
+      origin: components["schemas"]["MappingOrigin"];
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** CedearMappingUpdate */
+    CedearMappingUpdate: {
+      /**
+       * Us Symbol
+       * @description Yahoo ticker of the underlying, e.g. BRK-B
+       */
+      us_symbol: string;
+      /**
+       * Ratio
+       * @description CEDEARs per underlying share (20 means 20 CEDEARs = 1 share)
+       */
+      ratio?: number | null;
+      /**
+       * Ratio Estimated
+       * @description The ratio was inferred from prices (US close / CEDEAR USD close)
+       * @default false
+       */
+      ratio_estimated?: boolean;
     };
     /** Column */
     Column: {
@@ -867,6 +974,11 @@ export interface components {
      */
     Kind: "overlay" | "bounded_oscillator" | "oscillator" | "statistic" | "test" | "label";
     /**
+     * MappingOrigin
+     * @enum {string}
+     */
+    MappingOrigin: "auto" | "manual";
+    /**
      * Method
      * @enum {string}
      */
@@ -1077,7 +1189,7 @@ export interface components {
      * RunStatus
      * @enum {string}
      */
-    RunStatus: "pending" | "running" | "success" | "failed";
+    RunStatus: "pending" | "running" | "success" | "partial" | "failed";
     /** SearchResult */
     SearchResult: {
       /** Symbol */
@@ -1138,6 +1250,20 @@ export interface components {
       partial_equity: components["schemas"]["EquityPoint"][];
       /** Error */
       error: string | null;
+    };
+    /** SyncReport */
+    SyncReport: {
+      /** Added */
+      added: string[];
+      /** Updated */
+      updated: string[];
+      /** Kept Manual */
+      kept_manual: string[];
+      /**
+       * Not On Yahoo
+       * @description Guessed US tickers missing from the Yahoo universe: check them by hand
+       */
+      not_on_yahoo: string[];
     };
     /** Table */
     Table: {
@@ -2052,6 +2178,110 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_mapping_api_cedears_mapping_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CedearMappingRead"][];
+        };
+      };
+    };
+  };
+  set_mapping_api_cedears_mapping__byma_symbol__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        byma_symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CedearMappingUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CedearMappingRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_mapping_api_cedears_mapping__byma_symbol__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        byma_symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sync_mapping_api_cedears_mapping_sync_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SyncReport"];
         };
       };
     };
