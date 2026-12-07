@@ -79,6 +79,9 @@ class SeriesSpec(BaseModel):
     chunk_days: int
     lookback: DurationField
     market_open: Callable[[], bool]
+    # Recovery run: reload [start, end) and leave the cursors where they are.
+    recover_start: DateTimeField | None = None
+    recover_end: DateTimeField | None = None
 
     def intraday(self) -> bool:
         return self.resolution in INTRADAY_RESOLUTIONS
@@ -163,9 +166,13 @@ class CandleSeriesLoader:
             and not self.spec.market_open()
         )
 
-    def fetch(self, since: DateTime, report: LoadReport) -> Iterator[list[dict[str, Any]]]:
-        """Yield row batches from ``since`` until now, chunked; log ``report`` at the end."""
-        for window_start, window_end in date_chunks(since, self.market.now(), self.spec.chunk_days):
+    def fetch(
+        self, since: DateTime, report: LoadReport, until: DateTime | None = None
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Yield row batches from ``since`` until ``until`` (default now), chunked; log
+        ``report`` at the end."""
+        end = until or self.market.now()
+        for window_start, window_end in date_chunks(since, end, self.spec.chunk_days):
             params = {
                 "symbol": self.ticker.history_symbol(),
                 "resolution": self.spec.resolution,
@@ -220,6 +227,11 @@ class CandleSeriesLoader:
                 "ts_utc", initial_value=self.spec.start, lag=self.spec.lookback.total_seconds()
             ),
         ) -> Iterator[list[dict[str, Any]]]:
+            if self.spec.recover_start is not None:
+                # A bounded incremental keeps no state: the cursors stay untouched.
+                report = LoadReport(label=self.label())
+                yield from self.fetch(self.spec.recover_start, report, self.spec.recover_end)
+                return
             stored = cursor.get_state().get("last_value")
             loaded_until = pendulum.instance(stored) if stored is not None else None
             if self.is_done_for_today(loaded_until):
@@ -242,6 +254,14 @@ class CandleSeriesLoader:
             ):
                 state[ZERO_STATE_KEY] = int(report.last_zero_at.timestamp())
 
+        if self.spec.recover_start is not None:
+            return series(
+                cursor=dlt.sources.incremental(
+                    "ts_utc",
+                    initial_value=self.spec.recover_start,
+                    end_value=self.spec.recover_end or self.market.now(),
+                )
+            )
         return series
 
 
@@ -263,6 +283,8 @@ def byma_candles_source(
     workers: int = 4,
     retry_attempts: int = 5,
     max_history_days: int = MAX_HISTORY_DAYS,
+    recover_from: str | None = None,
+    recover_to: str | None = None,
     market: MarketClock = BYMA,
 ) -> list[DltResource]:
     """OHLCV candles per (symbol, settlement, resolution) into ``candles``.
@@ -273,6 +295,8 @@ def byma_candles_source(
     ``symbols`` empty means every ticker listed in ``panels`` for ``settlement``.
     ``include_indices`` (e.g. ``["M"]`` for S&P Merval) loads ``index_candles``.
     ``instruments`` is refreshed from ``panels`` on every run (all settlements).
+    ``recover_from`` / ``recover_to`` (market dates, inclusive) make a recovery
+    run: that range is fetched again and merged, and the cursors don't move.
     ``market`` is the clock (tests pass one with a fixed "today").
     """
     for r in resolutions:
@@ -290,6 +314,12 @@ def byma_candles_source(
     )
     start = first_load_start(market, start_date, backfill_days, max_history_days)
     market_open = functools.cache(client.market_open)
+    recover_start = market.day_start(recover_from) if recover_from else None
+    recover_end = (
+        market.day_start(pendulum.Date.fromisoformat(recover_to).add(days=1))
+        if recover_from and recover_to
+        else None
+    )
 
     def spec(resolution: str) -> SeriesSpec:
         intraday = resolution in INTRADAY_RESOLUTIONS
@@ -301,6 +331,8 @@ def byma_candles_source(
                 days=lookback_days_intraday if intraday else lookback_days_daily
             ),
             market_open=market_open,
+            recover_start=recover_start,
+            recover_end=recover_end,
         )
 
     seen_at = market.now().in_tz("UTC")

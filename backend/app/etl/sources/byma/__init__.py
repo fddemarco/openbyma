@@ -9,6 +9,7 @@ from app.etl.sources.byma.models import (
     Instrument,
     MarketRow,
     SearchMatch,
+    SecurityProfile,
     snake_case,
 )
 from app.etl.sources.byma.settlement import Settlement, Ticker
@@ -40,6 +41,7 @@ __all__ = [
     "Instrument",
     "MarketRow",
     "SearchMatch",
+    "SecurityProfile",
     "Settlement",
     "Ticker",
     "byma_candles_source",

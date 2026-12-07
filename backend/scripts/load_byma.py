@@ -11,17 +11,20 @@ writer process per file.
 """
 
 import logging
+import os
+from datetime import date
 from typing import Annotated, Any
 
 import typer
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from app import cedears, warehouse
+from app import cedears, db, warehouse
 from app.db import get_engine, init_db
 from app.etl import create_run, execute_run
+from app.etl.sources import byma
 from app.logs import configure_logging
-from app.models import Pipeline, Run, RunStatus, require_id
+from app.models import DateRange, Pipeline, Run, RunStatus, RunTrigger, require_id
 
 cli = typer.Typer(help=__doc__, no_args_is_help=True, add_completion=False)
 
@@ -68,6 +71,11 @@ Since = Annotated[str | None, typer.Option(help="First-load start date, YYYY-MM-
 BackfillDays = Annotated[
     int | None, typer.Option(help="First-load span in days when --since is not set.")
 ]
+RecoverFrom = Annotated[
+    str | None,
+    typer.Option(help="Recovery run: reload from this date (YYYY-MM-DD); cursors stay put."),
+]
+RecoverTo = Annotated[str | None, typer.Option(help="Last date of the recovery run (today).")]
 Indices = Annotated[
     str | None, typer.Option(help="Comma separated index symbols, e.g. M (S&P Merval).")
 ]
@@ -78,7 +86,25 @@ def setup_logging(verbose: bool) -> None:
     logging.getLogger().setLevel(logging.INFO)
 
 
-def load(source: str, params: dict[str, Any], dataset: str, full_refresh: bool) -> None:
+def current_trigger() -> RunTrigger:
+    return RunTrigger.github if os.environ.get("GITHUB_ACTIONS") == "true" else RunTrigger.cli
+
+
+def recovery_range(start: str | None, end: str | None) -> DateRange | None:
+    if start is None:
+        if end is not None:
+            raise typer.BadParameter("--recover-to needs --recover-from")
+        return None
+    return DateRange(start=date.fromisoformat(start), end=date.fromisoformat(end) if end else None)
+
+
+def load(
+    source: str,
+    params: dict[str, Any],
+    dataset: str,
+    full_refresh: bool,
+    recover: DateRange | None = None,
+) -> None:
     """Upsert the pipeline row for ``source``, run it, and report the outcome."""
     init_db()
     name = source.replace("_", "-")
@@ -92,7 +118,7 @@ def load(source: str, params: dict[str, Any], dataset: str, full_refresh: bool) 
         session.commit()
         session.refresh(pipeline)
         typer.echo(f"Pipeline {pipeline.name!r} (id {pipeline.id}) params={pipeline.params}")
-        run_id = require_id(create_run(session, pipeline))
+        run_id = require_id(create_run(session, pipeline, current_trigger(), recover))
 
     execute_run(run_id, refresh="drop_sources" if full_refresh else None)
 
@@ -122,6 +148,8 @@ def candles(
     indices: Indices = None,
     dataset: Dataset = "byma",
     full_refresh: FullRefresh = False,
+    recover_from: RecoverFrom = None,
+    recover_to: RecoverTo = None,
     verbose: Verbose = False,
 ) -> None:
     """Daily OHLCV candles (incremental)."""
@@ -135,7 +163,13 @@ def candles(
         backfill_days=backfill_days,
         include_indices=comma_separated(indices),
     )
-    load("byma_candles", params.model_dump(exclude_none=True), dataset, full_refresh)
+    load(
+        "byma_candles",
+        params.model_dump(exclude_none=True),
+        dataset,
+        full_refresh,
+        recovery_range(recover_from, recover_to),
+    )
 
 
 class YahooParams(BaseModel):
@@ -161,6 +195,8 @@ def yahoo(
     ] = None,
     dataset: Dataset = "yahoo",
     full_refresh: FullRefresh = False,
+    recover_from: RecoverFrom = None,
+    recover_to: RecoverTo = None,
     verbose: Verbose = False,
 ) -> None:
     """US daily candles, fundamentals and earnings from Yahoo Finance (incremental)."""
@@ -172,7 +208,23 @@ def yahoo(
         years=years,
         budget_minutes=budget_minutes,
     )
-    load("yahoo_market", params.model_dump(exclude_none=True), dataset, full_refresh)
+    load(
+        "yahoo_market",
+        params.model_dump(exclude_none=True),
+        dataset,
+        full_refresh,
+        recovery_range(recover_from, recover_to),
+    )
+
+
+@cli.command()
+def seed() -> None:
+    """Create the default pipelines (byma-candles, yahoo-market, indicators) that are missing."""
+    init_db()
+    with Session(get_engine()) as session:
+        db.seed_pipelines(session)
+        names = [pipeline.name for pipeline in session.exec(select(Pipeline)).all()]
+    typer.echo(f"Pipelines: {', '.join(sorted(names))}")
 
 
 @cli.command("cedears-sync")
@@ -181,7 +233,8 @@ def cedears_sync(verbose: Verbose = False) -> None:
     setup_logging(verbose)
     init_db()
     with Session(get_engine()) as session:
-        report = cedears.CedearMapper(warehouse.get_warehouse(), session).sync()
+        lookup = byma.BymaClient().security_profile
+        report = cedears.CedearMapper(warehouse.get_warehouse(), session, lookup).sync()
     typer.echo(
         f"added {len(report.added)}, updated {len(report.updated)}, "
         f"kept {len(report.kept_manual)} manual"

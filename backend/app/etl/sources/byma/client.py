@@ -18,9 +18,10 @@ from app.etl.sources.byma.endpoints import (
     MARKET_OPEN,
     PANELS,
     SEARCH,
+    SECURITY_PROFILE,
     Endpoint,
 )
-from app.etl.sources.byma.models import MarketRow, SearchMatch
+from app.etl.sources.byma.models import MarketRow, SearchMatch, SecurityProfile
 from app.etl.sources.byma.settlement import Settlement, Ticker
 
 log = logging.getLogger(__name__)
@@ -147,6 +148,11 @@ class BymaClient:
         """Interactive instrument lookup (max 10 matches)."""
         matches = self.call(SEARCH, body={"value": query}) or []
         return [SearchMatch.model_validate(m) for m in matches]
+
+    def security_profile(self, symbol: str) -> SecurityProfile | None:
+        """The security's profile (``None`` when BYMA has none for the ticker)."""
+        rows = self.call(SECURITY_PROFILE, body={"symbol": symbol}) or []
+        return SecurityProfile.model_validate(rows[0]) if rows else None
 
     def panel(self, name: str) -> list[MarketRow]:
         """Rows of one panel (``leading-equity``, ``general-equity``, ``cedears``, ``etf``).

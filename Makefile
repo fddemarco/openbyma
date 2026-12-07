@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync indicators trackio
+.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync seed pull-data push-data indicators trackio
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -64,6 +64,15 @@ byma-candles: ## Load BYMA candles (stop dev-api first), e.g. ARGS="--symbols GG
 
 yahoo: ## Load Yahoo US candles, fundamentals and earnings (stop dev-api first), e.g. ARGS="--top 100"
 	cd backend && uv run python -m scripts.load_byma yahoo $(ARGS)
+
+seed: ## Create the default pipelines that are missing (byma-candles, yahoo-market, indicators)
+	cd backend && uv run python -m scripts.load_byma seed
+
+pull-data: ## Replace the local warehouse with the Hugging Face snapshot (stop dev-api first)
+	cd backend && uv run python -m scripts.sync_data pull
+
+push-data: ## Publish the local warehouse to the Hugging Face snapshot (stop dev-api first)
+	cd backend && uv run python -m scripts.sync_data push
 
 cedears-sync: ## Map CEDEARs to US tickers and infer ratios (stop dev-api first)
 	cd backend && uv run python -m scripts.load_byma cedears-sync

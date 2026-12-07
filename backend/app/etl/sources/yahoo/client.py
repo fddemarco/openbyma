@@ -27,7 +27,7 @@ class YahooApi(Protocol):
     def most_traded(self, count: int, min_market_cap: float) -> list[models.ScreenedQuote]: ...
 
     def history(
-        self, symbols: Sequence[str], start: pendulum.Date
+        self, symbols: Sequence[str], start: pendulum.Date, end: pendulum.Date | None = None
     ) -> dict[str, list[models.Candle]]: ...
 
     def fundamentals(self, symbol: str, as_of: pendulum.Date) -> models.Fundamentals: ...
@@ -73,12 +73,14 @@ class YFinanceClient:
         return quotes
 
     def history(
-        self, symbols: Sequence[str], start: pendulum.Date
+        self, symbols: Sequence[str], start: pendulum.Date, end: pendulum.Date | None = None
     ) -> dict[str, list[models.Candle]]:
-        """Daily bars from ``start`` for each symbol (one request for the whole batch)."""
+        """Daily bars from ``start`` through ``end`` (default: today) for each symbol, in one
+        request for the whole batch."""
         frame = yfinance.download(
             list(symbols),
             start=start.isoformat(),
+            end=end.add(days=1).isoformat() if end else None,
             interval="1d",
             group_by="ticker",
             auto_adjust=False,
@@ -103,6 +105,9 @@ class YFinanceClient:
     def fundamentals(self, symbol: str, as_of: pendulum.Date) -> models.Fundamentals:
         info = yfinance.Ticker(symbol).get_info()
         self.pause()
+        if not info.get("quoteType"):
+            # yfinance answers a refused request (HTTP 401, no crumb) with a near-empty dict.
+            raise ValueError(f"Yahoo returned no profile for {symbol}")
         return models.Fundamentals.from_info(symbol, as_of, info)
 
     def earnings(self, symbol: str, limit: int) -> list[models.EarningsEvent]:

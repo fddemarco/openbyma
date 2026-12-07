@@ -4,7 +4,9 @@
 app/
   main.py          app factory; routers mounted under /api
   config.py        Settings (env / ../.env): DATA_DIR, CORS_ORIGINS, LOG_LEVEL
-  db.py            SQLite engine, get_session dependency, init_db (adds new nullable/defaulted columns)
+  config.py        also DATABASE_URL (Neon), HF_DATASET / HF_TOKEN, GITHUB_DISPATCH_TOKEN
+  db.py            app DB engine (SQLite, or Postgres/Neon from DATABASE_URL), get_session, init_db
+                   (adds new nullable/defaulted columns), seed_pipelines (DEFAULT_PIPELINES)
   models.py        SQLModel tables + Create/Update/Read schemas, HasId protocol, require_id
   logs.py          configure_logging() (stderr + DATA_DIR/logs/app.log), capture_warnings()
   market/          MarketClock protocol, MarketCalendar (pendulum, injectable clock), BYMA, date helpers
@@ -21,8 +23,12 @@ app/
                    plan() (realized closes for past dates)
   portfolio/       universe filter (liquidity, panel, currency), skfolio strategies, walk-forward
                    PortfolioOptimizer, ExperimentTracker protocol (TrackioTracker, NullTracker)
-  cedears/         CEDEAR -> US ticker mapping (SQLite table CedearMapping): CedearMapper.sync
-                   guesses tickers and infers ratios from prices; manual rows are never overwritten
+  cedears/         CEDEAR -> US ticker mapping (table CedearMapping): CedearMapper.sync takes the
+                   US ticker from BYMA's security profile and infers ratios from C/D-line prices;
+                   manual rows are never overwritten
+  storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
+                   etl.exclusive()), DatasetHub protocol + HuggingFaceHub (private only),
+                   GitHubActions (workflow_dispatch of weekly.yml)
   routers/         one module per resource; each exposes `router` (indicators also serves
                    /indicators/{symbol}/targets; portfolio; search)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings)
@@ -41,7 +47,9 @@ app/
       indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators (replace)
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
-  load_byma.py       typer CLI for the BYMA and indicators pipelines (`make byma-candles`, `make indicators`)
+  load_byma.py       typer CLI: candles, yahoo (both with --recover-from/--recover-to), seed,
+                     cedears-sync, indicators; runs record trigger cli (github inside Actions)
+  sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
 typings/           local .pyi stubs for untyped dependencies (read by ty and pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
                    BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
@@ -56,7 +64,8 @@ Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`
 - Errors: `raise HTTPException(status, "message")`; the frontend shows `detail`.
 - New router: `app/routers/<name>.py` with `router = APIRouter(prefix="/<name>", tags=["<name>"])`, then add it to the tuple in `app/main.py`.
 - Reading analytical data: `from app import warehouse`, take `store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse)` and call `store.rows(Model, sql, **params)` (or `.frame()` / `.tables()`). Write portable SQL with named `:params` and quote identifiers with `warehouse.quote(schema, table)`. Pass only the params the query uses (build optional filters in Python). Do ranking, filtering and aggregation in SQL.
-- Date logic goes through a `MarketClock` (FastAPI dependency `get_market` in the calendar router; a `market` argument in sources) so tests can pin "today".
+- Date logic goes through a `MarketClock` (a `market`/`clock` argument in sources; the calendar router's `get_today` dependency) so tests can pin "today". `MarketCalendar.is_trading_day` / `holiday` use the `holidays` package (Argentina for BYMA, NYSE).
+- Recovery runs: a source in `etl.RECOVERABLE` takes `recover_from` / `recover_to` (ISO dates) and reloads that range without moving its cursors (BYMA: a bounded `dlt.sources.incremental`, which keeps no state; Yahoo: its own per-ticker state is left alone).
 - SQLite: add `table=True` models in `models.py`. `init_db()` creates tables and adds new nullable or `server_default` columns to existing files; any other schema change needs `make clean` (or Alembic, once the project needs it).
 - In TestClient, background tasks run before the response returns, so tests can assert on a run's final state right away.
 - Logging: anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` (deduplicated, capped at 100) and shown in the UI. Log with `extra=logs.INCOMPLETE` when requested data was skipped: the run then ends as `partial` instead of `success`.

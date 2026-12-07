@@ -16,6 +16,17 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Where `make trackio` serves the experiment dashboard; the Portfolio page links to it.
     trackio_url: str = "http://localhost:7860"
+    # App state (pipelines, runs, CEDEAR mapping). Unset: SQLite in DATA_DIR. In production a
+    # Neon Postgres URL, shared by the local app and the weekly GitHub workflow.
+    database_url: str | None = None
+    # Private Hugging Face dataset that holds the warehouse tables as Parquet.
+    hf_dataset: str | None = None
+    hf_token: str | None = None
+    # Lets the app start the weekly workflow for recovery runs (fine-grained token with
+    # "Actions: read and write" on the repository).
+    github_dispatch_token: str | None = None
+    github_repository: str = "fddemarco/openbyma"
+    github_workflow: str = "weekly.yml"
 
     @field_validator("data_dir")
     @classmethod
@@ -24,6 +35,19 @@ class Settings(BaseSettings):
 
     def sqlite_path(self) -> Path:
         return self.data_dir / "app.sqlite"
+
+    def app_database_url(self) -> str:
+        """SQLAlchemy URL of the app database (Neon's ``postgresql://`` gets the psycopg driver)."""
+        if not self.database_url:
+            return f"sqlite:///{self.sqlite_path()}"
+        for prefix in ("postgresql://", "postgres://"):
+            if self.database_url.startswith(prefix):
+                return "postgresql+psycopg://" + self.database_url.removeprefix(prefix)
+        return self.database_url
+
+    def snapshot_dir(self) -> Path:
+        """Local copy of the Hugging Face dataset (Parquet per table)."""
+        return self.data_dir / "snapshot"
 
     def duckdb_path(self) -> Path:
         return self.data_dir / "warehouse.duckdb"

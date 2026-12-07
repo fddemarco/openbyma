@@ -92,6 +92,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/pipelines/{pipeline_id}/recover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Recover Pipeline
+     * @description Reload a range of market dates (inclusive; ``end`` defaults to today) without moving
+     *     the incremental cursors. Rows are merged, so recovering loaded days is harmless.
+     */
+    post: operations["recover_pipeline_api_pipelines__pipeline_id__recover_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/runs": {
     parameters: {
       query?: never;
@@ -169,7 +190,7 @@ export interface paths {
     };
     /**
      * Get Calendar
-     * @description Daily aggregates for ``[start, end]`` (default: the current month, market time).
+     * @description Coverage per day and source for ``[start, end]`` (default: the current month).
      */
     get: operations["get_calendar_api_calendar_get"];
     put?: never;
@@ -189,7 +210,7 @@ export interface paths {
     };
     /**
      * Get Day
-     * @description What happened on one market date: most traded tickers, movers, pipeline runs.
+     * @description Most traded tickers and the biggest movers of one source on one market date.
      */
     get: operations["get_day_api_calendar__day__get"];
     put?: never;
@@ -433,12 +454,91 @@ export interface paths {
     put?: never;
     /**
      * Sync Mapping
-     * @description Add every CEDEAR listed on BYMA, guess its US ticker and infer ratios from prices.
+     * @description Add every CEDEAR listed on BYMA with its US ticker (from BYMA's security profile)
+     *     and infer ratios from prices.
      *
      *     Needs ``byma-candles`` to have loaded the ``cedears`` panel; ratios also
-     *     need the ``D`` lines' candles and the Yahoo candles.
+     *     need the ``D`` lines' candles and the Yahoo candles. The first sync looks
+     *     up every CEDEAR on BYMA (a few minutes); later ones only new CEDEARs.
      */
     post: operations["sync_mapping_api_cedears_mapping_sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Status */
+    get: operations["status_api_sync_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sync/pull": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Pull
+     * @description Replace the local warehouse with the published snapshot (waits for a running pipeline).
+     */
+    post: operations["pull_api_sync_pull_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sync/push": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Push
+     * @description Publish the local warehouse as the snapshot (the weekly workflow then starts from it).
+     */
+    post: operations["push_api_sync_push_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sync/workflow": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Workflow
+     * @description Start the weekly workflow now, optionally as a recovery run over a date range.
+     */
+    post: operations["start_workflow_api_sync_workflow_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -461,103 +561,12 @@ export interface components {
        * Format: date
        */
       end: string;
-      /** Dataset */
-      dataset: string;
-      /** Max Traded */
-      max_traded: number;
+      /** Sources */
+      sources: components["schemas"]["SourceSummary"][];
       /** Days */
-      days: components["schemas"]["CalendarDay"][];
-      summary: components["schemas"]["CalendarSummary"];
-    };
-    /** CalendarDay */
-    CalendarDay: {
-      /**
-       * Date
-       * Format: date
-       */
-      date: string;
-      /** Weekend */
-      weekend: boolean;
-      /**
-       * Tickers
-       * @default 0
-       */
-      tickers: number;
-      /**
-       * Traded
-       * @default 0
-       */
-      traded: number;
-      /** Index Close */
-      index_close: number | null;
-      /** Index Change */
-      index_change: number | null;
-      /**
-       * Index Break
-       * @default false
-       */
-      index_break: boolean;
-      /**
-       * Runs
-       * @default 0
-       */
-      runs: number;
-      /**
-       * Runs Failed
-       * @default 0
-       */
-      runs_failed: number;
-      /**
-       * Runs With Warnings
-       * @default 0
-       */
-      runs_with_warnings: number;
-      /**
-       * Rows Loaded
-       * @default 0
-       */
-      rows_loaded: number;
-    };
-    /** CalendarSummary */
-    CalendarSummary: {
-      /** First Date */
-      first_date: string | null;
-      /** Last Date */
-      last_date: string | null;
-      /**
-       * Trading Days
-       * @default 0
-       */
-      trading_days: number;
-      /**
-       * Tickers
-       * @default 0
-       */
-      tickers: number;
-      /**
-       * Bars
-       * @default 0
-       */
-      bars: number;
-      /**
-       * Runs
-       * @default 0
-       */
-      runs: number;
-      /**
-       * Runs Failed
-       * @default 0
-       */
-      runs_failed: number;
-      /**
-       * Runs With Warnings
-       * @default 0
-       */
-      runs_with_warnings: number;
-      /** Last Run At */
-      last_run_at: string | null;
-      /** Last Success At */
-      last_success_at: string | null;
+      days: components["schemas"]["CoverageDay"][];
+      /** Runs */
+      runs: components["schemas"]["RunEntry"][];
     };
     /** CedearMappingRead */
     CedearMappingRead: {
@@ -579,6 +588,10 @@ export interface components {
       ratio_estimated: boolean;
       /** Byma Symbol */
       byma_symbol: string;
+      /** Name */
+      name: string | null;
+      /** Exchange */
+      exchange: string | null;
       origin: components["schemas"]["MappingOrigin"];
       /**
        * Updated At
@@ -612,6 +625,31 @@ export interface components {
       /** Data Type */
       data_type: string;
     };
+    /** CoverageDay */
+    CoverageDay: {
+      /**
+       * Date
+       * Format: date
+       */
+      date: string;
+      /** Weekend */
+      weekend: boolean;
+      /** Sources */
+      sources: components["schemas"]["SourceDay"][];
+    };
+    /**
+     * DateRange
+     * @description Inclusive market-date range (request body of recovery runs).
+     */
+    DateRange: {
+      /**
+       * Start
+       * Format: date
+       */
+      start: string;
+      /** End */
+      end?: string | null;
+    };
     /** DayDetail */
     DayDetail: {
       /**
@@ -619,20 +657,19 @@ export interface components {
        * Format: date
        */
       date: string;
-      day: components["schemas"]["CalendarDay"];
+      source: components["schemas"]["SourceKey"];
       /** Most Traded */
       most_traded: components["schemas"]["TickerDay"][];
       /** Gainers */
       gainers: components["schemas"]["TickerDay"][];
       /** Losers */
       losers: components["schemas"]["TickerDay"][];
-      /** Runs */
-      runs: components["schemas"]["RunRead"][];
-      /** Pipeline Names */
-      pipeline_names: {
-        [key: string]: string;
-      };
     };
+    /**
+     * DayStatus
+     * @enum {string}
+     */
+    DayStatus: "complete" | "partial" | "missing" | "closed" | "pending";
     /** EquityPoint */
     EquityPoint: {
       /**
@@ -642,6 +679,11 @@ export interface components {
       trade_date: string;
       /** Value */
       value: number;
+    };
+    /** ErrorDetail */
+    ErrorDetail: {
+      /** Detail */
+      detail: string;
     };
     /** ExperimentInfo */
     ExperimentInfo: {
@@ -1160,12 +1202,58 @@ export interface components {
       benchmark: components["schemas"]["EquityPoint"][];
       experiment: components["schemas"]["ExperimentRef"] | null;
     };
+    /** RunEntry */
+    RunEntry: {
+      /** Pipeline Id */
+      pipeline_id: number;
+      /** @default pending */
+      status: components["schemas"]["RunStatus"];
+      /** @default app */
+      trigger: components["schemas"]["RunTrigger"];
+      /**
+       * Recover From
+       * @description Recovery run: reload this market-date range, cursors untouched
+       */
+      recover_from: string | null;
+      /** Recover To */
+      recover_to: string | null;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Finished At */
+      finished_at: string | null;
+      /** Rows Loaded */
+      rows_loaded: number | null;
+      /** Error */
+      error: string | null;
+      /**
+       * Warnings
+       * @description WARNING log messages emitted during the run
+       */
+      warnings: string[];
+      /** Id */
+      id: number;
+      /** Pipeline Name */
+      pipeline_name: string;
+      source: components["schemas"]["SourceKey"] | null;
+    };
     /** RunRead */
     RunRead: {
       /** Pipeline Id */
       pipeline_id: number;
       /** @default pending */
       status: components["schemas"]["RunStatus"];
+      /** @default app */
+      trigger: components["schemas"]["RunTrigger"];
+      /**
+       * Recover From
+       * @description Recovery run: reload this market-date range, cursors untouched
+       */
+      recover_from: string | null;
+      /** Recover To */
+      recover_to: string | null;
       /**
        * Started At
        * Format: date-time
@@ -1190,6 +1278,11 @@ export interface components {
      * @enum {string}
      */
     RunStatus: "pending" | "running" | "success" | "partial" | "failed";
+    /**
+     * RunTrigger
+     * @enum {string}
+     */
+    RunTrigger: "app" | "cli" | "github";
     /** SearchResult */
     SearchResult: {
       /** Symbol */
@@ -1210,6 +1303,45 @@ export interface components {
       matched: string;
       /** Has Indicators */
       has_indicators: boolean;
+    };
+    /** SnapshotReport */
+    SnapshotReport: {
+      /** Tables */
+      tables: string[];
+    };
+    /** SourceDay */
+    SourceDay: {
+      source: components["schemas"]["SourceKey"];
+      status: components["schemas"]["DayStatus"];
+      /** Tickers */
+      tickers: number;
+      /** Expected */
+      expected: number;
+      /** Holiday */
+      holiday: string | null;
+    };
+    /**
+     * SourceKey
+     * @enum {string}
+     */
+    SourceKey: "byma" | "yahoo";
+    /** SourceSummary */
+    SourceSummary: {
+      source: components["schemas"]["SourceKey"];
+      /** Label */
+      label: string;
+      /** Pipeline Id */
+      pipeline_id: number | null;
+      /** First Date */
+      first_date: string | null;
+      /** Last Date */
+      last_date: string | null;
+      /** Expected */
+      expected: number;
+      /** Counts */
+      counts: {
+        [key: string]: number;
+      };
     };
     /**
      * Strategy
@@ -1264,6 +1396,15 @@ export interface components {
        * @description Guessed US tickers missing from the Yahoo universe: check them by hand
        */
       not_on_yahoo: string[];
+    };
+    /** SyncStatus */
+    SyncStatus: {
+      /** Dataset */
+      dataset: string | null;
+      /** Database */
+      database: string;
+      /** Workflow Dispatch */
+      workflow_dispatch: boolean;
     };
     /** Table */
     Table: {
@@ -1465,6 +1606,15 @@ export interface components {
       symbol: string;
       /** Weight */
       weight: number;
+    };
+    /** WorkflowRequest */
+    WorkflowRequest: {
+      /**
+       * Sources
+       * @default both
+       */
+      sources?: string;
+      recover?: components["schemas"]["DateRange"] | null;
     };
   };
   responses: never;
@@ -1694,6 +1844,41 @@ export interface operations {
       };
     };
   };
+  recover_pipeline_api_pipelines__pipeline_id__recover_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pipeline_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DateRange"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   list_runs_api_runs_get: {
     parameters: {
       query?: {
@@ -1827,7 +2012,6 @@ export interface operations {
       query?: {
         start?: string | null;
         end?: string | null;
-        dataset?: string;
       };
       header?: never;
       path?: never;
@@ -1858,7 +2042,7 @@ export interface operations {
   get_day_api_calendar__day__get: {
     parameters: {
       query?: {
-        dataset?: string;
+        source?: components["schemas"]["SourceKey"];
         top?: number;
       };
       header?: never;
@@ -2282,6 +2466,126 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SyncReport"];
+        };
+      };
+    };
+  };
+  status_api_sync_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SyncStatus"];
+        };
+      };
+    };
+  };
+  pull_api_sync_pull_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SnapshotReport"];
+        };
+      };
+      /** @description A setting is missing in .env */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  push_api_sync_push_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SnapshotReport"];
+        };
+      };
+      /** @description A setting is missing in .env */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  start_workflow_api_sync_workflow_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkflowRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description A setting is missing in .env */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

@@ -50,7 +50,7 @@ class FakeYahoo:
         return self.quotes[:count]
 
     def history(
-        self, symbols: Sequence[str], start: pendulum.Date
+        self, symbols: Sequence[str], start: pendulum.Date, end: pendulum.Date | None = None
     ) -> dict[str, list[yahoo.Candle]]:
         self.history_calls.append((start, list(symbols)))
         if self.failing & set(symbols):
@@ -58,7 +58,7 @@ class FakeYahoo:
         return {
             symbol: [
                 yahoo.Candle(symbol=symbol, trade_date=day, close=100 + i, volume=1000)
-                for i, day in enumerate(weekdays(start, self.today))
+                for i, day in enumerate(weekdays(start, end or self.today))
             ]
             for symbol in symbols
             if symbol not in self.empty
