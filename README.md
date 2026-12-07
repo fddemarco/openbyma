@@ -42,6 +42,19 @@ Everything lands in the DuckDB schema `byma` in `data/warehouse.duckdb`. That fi
 | `index_candles` | daily bars of indices, key `(symbol, resolution, ts_utc)`, volume always 0 | `M` (S&P Merval), 198 bars YTD |
 | `instruments` | tickers listed in the configured `panels`, all settlements (type, currency, panel), refreshed by every `byma-candles` run | 209 tickers (`leading-equity` + `general-equity`) |
 
+US market data lands in the DuckDB schema `yahoo` (source `yahoo_market`, through yfinance). Yahoo's terms allow personal use only: don't publish this data.
+
+| Table | Contents |
+|---|---|
+| `instruments` | the universe, replaced every run: the `top` US stocks by average daily traded value (3-month average volume x price, picked from the `screen_pool` largest companies above `min_market_cap`), the `etfs` list (`DEFAULT_ETFS`: index, sector, bond, metals and miners ETFs), the US tickers of mapped CEDEARs and extra `symbols`; `reasons` says which lists put each ticker there |
+| `candles` | daily bars per `(symbol, trade_date)`: as-traded OHLC, `adj_close` (splits and dividends) and volume; first load `years` back (5), then the last `lookback_days` (5) again |
+| `fundamentals` | a snapshot per `(symbol, as_of)`: sector, industry, valuation (P/E, forward P/E, P/B, P/S, EV/EBITDA, PEG), growth, margins, returns, leverage, dividends, analyst targets; refreshed when older than `snapshot_max_age_days` (6) |
+| `earnings` | past and upcoming releases per `(symbol, earnings_at)`: EPS estimate, reported EPS, surprise in percent (stocks only) |
+
+A Yahoo run stops after `budget_minutes` (30). Tickers left over, and tickers Yahoo didn't answer for, are listed in the run's warnings and the run is marked **partial**; every ticker keeps its own cursor, so running it again continues where it stopped. BYMA runs are also marked partial when a series is skipped after server errors.
+
+**CEDEAR mapping.** The app database maps each CEDEAR (pesos line, e.g. `AAPL`) to its US ticker and conversion ratio (CEDEARs per share). `POST /api/cedears/mapping/sync` (or `make cedears-sync` with the API stopped) adds every CEDEAR in `byma.instruments`, guesses the US ticker (same ticker, `KNOWN_ALIASES` such as `BRKB` -> `BRK-B`), flags guesses missing from the Yahoo universe, and infers the ratio as the median of US close / `D`-line close over the last 30 common trading days (`ratio_estimated = true`). `PUT /api/cedears/mapping/{symbol}` edits a row by hand; syncs never change manual rows.
+
 dbt models (`make dbt-build` with the API stopped, or `curl -X POST localhost:8000/api/transform/run`) build on those tables. They fail until `byma-candles` has loaded `candles` and `index_candles`.
 
 | Model | Contents |
@@ -72,8 +85,11 @@ Two pipelines are configured. They are SQLite rows, editable in the UI:
 
 | Pipeline | Source | Params |
 |---|---|---|
-| `byma-candles` (id 1) | `byma_candles` | `{"symbols": [], "panels": ["leading-equity", "general-equity"], "resolutions": ["D"], "include_indices": ["M"], "start_date": "2026-01-01"}` |
+| `byma-candles` (id 1) | `byma_candles` | `{"symbols": [], "panels": ["leading-equity", "general-equity", "cedears"], "resolutions": ["D"], "include_indices": ["M"], "start_date": "2026-01-01"}` |
+| `yahoo-market` (dataset `yahoo`) | `yahoo_market` | `{"top": 500, "years": 5, "budget_minutes": 30}` (created by `make yahoo`) |
 | `indicators` (id 2, dataset `analytics`) | `indicators` | `{"benchmark": "M"}` (created by `make indicators`) |
+
+To add the CEDEAR panel to an existing `byma-candles` row, run `make byma-candles ARGS="--panels leading-equity,general-equity,cedears"` once (flags are saved).
 
 `symbols: []` means every 24HS ticker listed in `panels`. 108 of those tickers have no candles because they haven't traded this year (the API answers `no_data`). They will appear once they trade.
 

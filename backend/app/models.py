@@ -69,6 +69,8 @@ class RunStatus(StrEnum):
     pending = "pending"
     running = "running"
     success = "success"
+    # Finished, but some requested data was not loaded (see the run's warnings).
+    partial = "partial"
     failed = "failed"
 
 
@@ -94,3 +96,39 @@ class RunRead(RunBase):
     model_config = SQLMODEL_READ_CONFIG
 
     id: int
+
+
+class MappingOrigin(StrEnum):
+    auto = "auto"  # guessed from the BYMA ticker, overwritten by every sync
+    manual = "manual"  # edited by the user, never overwritten
+
+
+class CedearMappingBase(SQLModel):
+    us_symbol: str = Field(description="Yahoo ticker of the underlying, e.g. BRK-B")
+    ratio: float | None = Field(
+        default=None,
+        description="CEDEARs per underlying share (20 means 20 CEDEARs = 1 share)",
+    )
+    ratio_estimated: bool = Field(
+        default=False,
+        description="The ratio was inferred from prices (US close / CEDEAR USD close)",
+    )
+
+
+class CedearMapping(CedearMappingBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    byma_symbol: str = Field(index=True, unique=True, description="CEDEAR ticker (pesos line)")
+    origin: MappingOrigin = MappingOrigin.auto
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class CedearMappingUpdate(CedearMappingBase):
+    pass
+
+
+class CedearMappingRead(CedearMappingBase):
+    model_config = SQLMODEL_READ_CONFIG
+
+    byma_symbol: str
+    origin: MappingOrigin
+    updated_at: datetime

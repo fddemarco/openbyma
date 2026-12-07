@@ -7,3 +7,8 @@ it("renders the status with its color", () => {
   const badge = screen.getByText("failed");
   expect(badge.className).toContain("bg-red-100");
 });
+
+it("marks partial runs apart from failed ones", () => {
+  render(StatusBadge, { props: { status: "partial" } });
+  expect(screen.getByText("partial").className).toContain("bg-orange-100");
+});

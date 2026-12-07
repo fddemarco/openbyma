@@ -21,6 +21,8 @@ app/
                    plan() (realized closes for past dates)
   portfolio/       universe filter (liquidity, panel, currency), skfolio strategies, walk-forward
                    PortfolioOptimizer, ExperimentTracker protocol (TrackioTracker, NullTracker)
+  cedears/         CEDEAR -> US ticker mapping (SQLite table CedearMapping): CedearMapper.sync
+                   guesses tickers and infers ratios from prices; manual rows are never overwritten
   routers/         one module per resource; each exposes `router` (indicators also serves
                    /indicators/{symbol}/targets; portfolio; search)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings)
@@ -31,6 +33,11 @@ app/
         models.py      Candle, CandleBatch, HistoryPayload, MarketRow (panel rows), Instrument, SearchMatch
         client.py      BymaApi protocol, BymaClient (retries, delay, concurrency cap), BymaAPIError
         source.py      CandleSeriesLoader, LoadReport, the byma_candles @dlt.source factory
+      yahoo/       Yahoo Finance through yfinance (pandas stays inside client.py)
+        models.py      ScreenedQuote, Candle, Fundamentals, EarningsEvent, Instrument (NaN -> None)
+        client.py      YahooApi protocol, YFinanceClient
+        universe.py    DEFAULT_ETFS, build_universe (top by traded value + ETFs + CEDEAR underlyings)
+        source.py      Budget, CandleLoader, SnapshotLoader, the yahoo_market @dlt.source
       indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators (replace)
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
@@ -52,7 +59,7 @@ Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`
 - Date logic goes through a `MarketClock` (FastAPI dependency `get_market` in the calendar router; a `market` argument in sources) so tests can pin "today".
 - SQLite: add `table=True` models in `models.py`. `init_db()` creates tables and adds new nullable or `server_default` columns to existing files; any other schema change needs `make clean` (or Alembic, once the project needs it).
 - In TestClient, background tasks run before the response returns, so tests can assert on a run's final state right away.
-- Logging: anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` (deduplicated, capped at 100) and shown in the UI.
+- Logging: anything logged at WARNING or above under `app.*` during a pipeline run is stored on `Run.warnings` (deduplicated, capped at 100) and shown in the UI. Log with `extra=logs.INCOMPLETE` when requested data was skipped: the run then ends as `partial` instead of `success`.
 
 ## Indicators, targets, portfolio
 - A new indicator: add the column to `IndicatorBar` (`indicators/models.py`), compute it in its family module, and add a `CATALOG` entry (family, kind, pane, plain-language definition and interpretation). `test_every_indicator_column_is_in_the_catalog` keeps the three in sync. Library calls (TA-Lib, arch, skfolio) take numpy arrays from `arrays.Prices` / `arrays.floats` and return through `arrays.column` (NaN -> null).

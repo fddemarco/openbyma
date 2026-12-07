@@ -21,6 +21,7 @@ dependencies = [
     "skfolio==1.8.1",
     "numpy==2.5.3",
     "trackio==0.42.0",
+    "yfinance>=1.8.0",
 ]
 
 [dependency-groups]

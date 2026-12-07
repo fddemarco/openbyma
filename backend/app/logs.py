@@ -3,13 +3,15 @@
 ``configure_logging()`` sends app logs to stderr and to a rotating file
 (``DATA_DIR/logs/app.log``). ``capture_warnings()`` collects WARNING+ records
 from the ``app`` loggers while a pipeline runs, so they can be stored on the
-``Run`` row and shown in the UI.
+``Run`` row and shown in the UI. A source marks data it could not load by
+logging with ``extra=INCOMPLETE``; the run is then stored as ``partial``.
 """
 
 import logging
 import logging.handlers
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import override
 
 from app.config import get_settings
@@ -20,6 +22,9 @@ _HANDLER_NAME = "openbyma"
 
 # Stored per run; a weekend run over every ticker should not flood the row.
 MAX_RUN_WARNINGS = 100
+
+# ``log.warning(..., extra=INCOMPLETE)``: some of the requested data was not loaded.
+INCOMPLETE = {"incomplete": True}
 
 
 def configure_logging(level: str | None = None) -> None:
@@ -57,9 +62,12 @@ class WarningCollector(logging.Handler):
     def __init__(self) -> None:
         super().__init__(level=logging.WARNING)
         self.counts: dict[str, int] = {}
+        self.incomplete = False
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
+        if getattr(record, "incomplete", False):
+            self.incomplete = True
         try:
             message = record.getMessage()
         except Exception:  # never let a bad log call break a run
@@ -75,20 +83,30 @@ class WarningCollector(logging.Handler):
         return messages
 
 
-@contextmanager
-def capture_warnings() -> Generator[list[str]]:
-    """Collect WARNING+ messages logged under ``app`` (from any thread) into a list.
+@dataclass
+class RunLog:
+    """What a run logged: its WARNING+ messages and whether data was left out."""
 
-    The list is filled when the block exits, deduplicated (``(xN)`` suffix)
-    and capped at ``MAX_RUN_WARNINGS``. Runs are serialized by the runner, so
-    everything logged in the window belongs to the current run.
+    warnings: list[str] = field(default_factory=list)
+    incomplete: bool = False
+
+
+@contextmanager
+def capture_warnings() -> Generator[RunLog]:
+    """Collect WARNING+ messages logged under ``app`` (from any thread).
+
+    The messages are filled in when the block exits, deduplicated (``(xN)``
+    suffix) and capped at ``MAX_RUN_WARNINGS``. ``incomplete`` is set when any
+    of them was logged with ``extra=INCOMPLETE``. Runs are serialized by the
+    runner, so everything logged in the window belongs to the current run.
     """
     collector = WarningCollector()
-    result: list[str] = []
+    result = RunLog()
     logger = logging.getLogger(APP_LOGGER)
     logger.addHandler(collector)
     try:
         yield result
     finally:
         logger.removeHandler(collector)
-        result.extend(collector.messages())
+        result.warnings.extend(collector.messages())
+        result.incomplete = collector.incomplete

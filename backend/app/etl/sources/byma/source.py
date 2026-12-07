@@ -20,6 +20,7 @@ from pydantic_extra_types.pendulum_dt import Date as DateField
 from pydantic_extra_types.pendulum_dt import DateTime as DateTimeField
 from pydantic_extra_types.pendulum_dt import Duration as DurationField
 
+from app import logs
 from app.etl.sources.byma.client import BymaApi, BymaAPIError, BymaClient
 from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, Endpoint
 from app.etl.sources.byma.models import CandleBatch, HistoryPayload
@@ -182,6 +183,7 @@ class CandleSeriesLoader:
                     "%s: BYMA answered HTTP %s after retries; series skipped until the next run",
                     self.label(),
                     error.status,
+                    extra=logs.INCOMPLETE,
                 )
                 break
             payload = HistoryPayload.model_validate(raw)

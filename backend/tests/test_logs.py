@@ -11,13 +11,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
 from app import db
-from app.logs import MAX_RUN_WARNINGS, WarningCollector, capture_warnings, configure_logging
+from app.logs import (
+    INCOMPLETE,
+    MAX_RUN_WARNINGS,
+    WarningCollector,
+    capture_warnings,
+    configure_logging,
+)
 from tests.byma_fixtures import PREFIX, FakeByma
 
 
 def test_capture_collects_app_warnings_from_any_thread() -> None:
     log = logging.getLogger("app.etl.test")
-    with capture_warnings() as warnings:
+    with capture_warnings() as run_log:
         log.warning("first")
         log.info("not captured: below WARNING")
         log.error("an error counts too")
@@ -25,20 +31,21 @@ def test_capture_collects_app_warnings_from_any_thread() -> None:
         worker = threading.Thread(target=lambda: log.warning("from a worker thread"))
         worker.start()
         worker.join()
-        assert warnings == []
-    assert warnings == ["first", "an error counts too", "from a worker thread"]
+        assert run_log.warnings == []
+    assert run_log.warnings == ["first", "an error counts too", "from a worker thread"]
+    assert not run_log.incomplete
 
 
 def test_capture_dedupes_and_caps() -> None:
     log = logging.getLogger("app.etl.test")
-    with capture_warnings() as warnings:
+    with capture_warnings() as run_log:
         for _ in range(3):
             log.warning("same %s", "thing")
         for i in range(MAX_RUN_WARNINGS + 10):
             log.warning("distinct %d", i)
-    assert warnings[0] == "same thing (x3)"
-    assert len(warnings) == MAX_RUN_WARNINGS
-    assert warnings[-1] == "... and 12 more warnings (see logs)"
+    assert run_log.warnings[0] == "same thing (x3)"
+    assert len(run_log.warnings) == MAX_RUN_WARNINGS
+    assert run_log.warnings[-1] == "... and 12 more warnings (see logs)"
 
 
 def test_collector_survives_bad_format_args() -> None:
@@ -49,10 +56,19 @@ def test_collector_survives_bad_format_args() -> None:
 
 
 def test_capture_stops_after_block() -> None:
-    with capture_warnings() as warnings:
+    with capture_warnings() as run_log:
         pass
-    logging.getLogger("app.x").warning("later")
-    assert warnings == []
+    logging.getLogger("app.x").warning("later", extra=INCOMPLETE)
+    assert run_log.warnings == []
+    assert not run_log.incomplete
+
+
+def test_capture_flags_incomplete_data() -> None:
+    log = logging.getLogger("app.etl.test")
+    with capture_warnings() as run_log:
+        log.warning("GGAL skipped", extra=INCOMPLETE)
+    assert run_log.warnings == ["GGAL skipped"]
+    assert run_log.incomplete
 
 
 def test_configure_logging_is_idempotent_and_writes_file(
@@ -115,6 +131,24 @@ def test_clean_run_has_empty_warnings(client: TestClient, api_mock: responses.Re
     FakeByma(api_mock)
     run = _run_pipeline(client, {"symbols": ["GGAL"], "start_date": "2026-09-01", "delay": 0})
     assert run["status"] == "success" and run["warnings"] == []
+
+
+def test_run_with_a_skipped_series_is_partial(
+    client: TestClient, api_mock: responses.RequestsMock
+) -> None:
+    fake = FakeByma(api_mock)
+    fake.failing = {"YPFD 24HS": 503}
+    params = {
+        "symbols": ["GGAL", "YPFD"],
+        "start_date": "2026-09-01",
+        "delay": 0,
+        "retry_attempts": 1,
+    }
+    run = _run_pipeline(client, params)
+    assert run["status"] == "partial"
+    assert run["warnings"] == [
+        "YPFD 24HS D: BYMA answered HTTP 503 after retries; series skipped until the next run"
+    ]
 
 
 def test_failed_run_keeps_earlier_warnings_but_not_the_failure(

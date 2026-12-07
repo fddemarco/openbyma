@@ -3,6 +3,8 @@
 from app.market.calendar import (
     BUENOS_AIRES,
     BYMA,
+    NEW_YORK,
+    NYSE,
     MarketCalendar,
     MarketClock,
     as_date,
@@ -13,6 +15,8 @@ from app.market.calendar import (
 __all__ = [
     "BUENOS_AIRES",
     "BYMA",
+    "NEW_YORK",
+    "NYSE",
     "MarketCalendar",
     "MarketClock",
     "as_date",
