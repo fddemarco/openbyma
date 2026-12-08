@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from typing import Protocol
 
+import holidays
 import pendulum
 from pendulum import Date, DateTime, Timezone
 
@@ -27,6 +28,10 @@ class MarketClock(Protocol):
     def is_midnight(self, instant: DateTime) -> bool: ...
 
     def market_date_of(self, instant: datetime) -> Date: ...
+
+    def holiday(self, day: Date) -> str | None: ...
+
+    def is_trading_day(self, day: Date) -> bool: ...
 
 
 def is_weekend(day: Date) -> bool:
@@ -53,10 +58,15 @@ class MarketCalendar:
     """``MarketClock`` for one timezone, with an injectable clock."""
 
     def __init__(
-        self, timezone: str = BUENOS_AIRES, clock: Callable[[], DateTime] | None = None
+        self,
+        timezone: str = BUENOS_AIRES,
+        clock: Callable[[], DateTime] | None = None,
+        closed_days: holidays.HolidayBase | None = None,
     ) -> None:
         self.timezone = pendulum.timezone(timezone)
         self._clock = clock or utc_now
+        # Days the exchange is closed besides weekends (generated per year on first use).
+        self.closed_days = closed_days
 
     def now(self) -> DateTime:
         return self._clock().in_tz(self.timezone)
@@ -82,10 +92,20 @@ class MarketCalendar:
         """Market date of a stdlib ``datetime``; naive values are UTC (SQLite stores UTC)."""
         return self.trade_date(pendulum.instance(instant, tz="UTC"))
 
+    def holiday(self, day: Date) -> str | None:
+        """Name of the holiday that closes the market on ``day``, if any."""
+        if self.closed_days is None:
+            return None
+        return self.closed_days.get(date(day.year, day.month, day.day))
+
+    def is_trading_day(self, day: Date) -> bool:
+        return not is_weekend(day) and self.holiday(day) is None
+
 
 def utc_now() -> DateTime:
     return pendulum.now("UTC")
 
 
-BYMA = MarketCalendar()
-NYSE = MarketCalendar(NEW_YORK)
+# BYMA closes on Argentina's national holidays; bridge days decreed late may be missing.
+BYMA = MarketCalendar(closed_days=holidays.country_holidays("AR"))
+NYSE = MarketCalendar(NEW_YORK, closed_days=holidays.financial_holidays("NYSE"))

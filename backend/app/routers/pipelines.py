@@ -5,8 +5,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.etl import SOURCES, create_run, execute_run
+from app.etl import RECOVERABLE, SOURCES, create_run, execute_run
 from app.models import (
+    DateRange,
     Pipeline,
     PipelineCreate,
     PipelineRead,
@@ -101,5 +102,31 @@ def run_pipeline(
         raise HTTPException(409, "Pipeline is disabled")
     run = create_run(session, pipeline)
     log.info("Queued run %s for pipeline %s %r", run.id, pipeline.id, pipeline.name)
+    background.add_task(execute_run, require_id(run))
+    return RunRead.model_validate(run)
+
+
+@router.post("/{pipeline_id}/recover", status_code=202)
+def recover_pipeline(
+    pipeline_id: int,
+    body: DateRange,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+) -> RunRead:
+    """Reload a range of market dates (inclusive; ``end`` defaults to today) without moving
+    the incremental cursors. Rows are merged, so recovering loaded days is harmless."""
+    pipeline = _get_or_404(session, pipeline_id)
+    if pipeline.source not in RECOVERABLE:
+        raise HTTPException(422, f"Source {pipeline.source!r} has no recovery runs")
+    if body.end is not None and body.end < body.start:
+        raise HTTPException(422, "end is before start")
+    run = create_run(session, pipeline, recover=body)
+    log.info(
+        "Queued recovery run %s for pipeline %r: %s..%s",
+        run.id,
+        pipeline.name,
+        body.start,
+        body.end,
+    )
     background.add_task(execute_run, require_id(run))
     return RunRead.model_validate(run)

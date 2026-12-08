@@ -1,0 +1,98 @@
+"""Moving data between this machine, the Hugging Face snapshot and the weekly workflow."""
+
+import logging
+from collections.abc import Callable
+
+import fastapi
+import httpx
+import pydantic
+
+from app import models, storage
+from app.config import get_settings
+
+router = fastapi.APIRouter(prefix="/sync", tags=["sync"])
+log = logging.getLogger(__name__)
+
+
+class SyncStatus(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    dataset: str | None
+    database: str  # "sqlite" or "postgres"
+    workflow_dispatch: bool
+
+
+class WorkflowRequest(pydantic.BaseModel):
+    sources: str = pydantic.Field("both", pattern="^(byma|yahoo|both)$")
+    recover: models.DateRange | None = None
+
+
+class ErrorDetail(pydantic.BaseModel):
+    detail: str
+
+
+NOT_CONFIGURED: dict[int | str, dict[str, object]] = {
+    409: {"model": ErrorDetail, "description": "A setting is missing in .env"}
+}
+
+
+def configured[T](factory: Callable[[], T]) -> Callable[[], T]:
+    """A dependency that answers 409 with the missing setting instead of a 500."""
+
+    def dependency() -> T:
+        try:
+            return factory()
+        except storage.StorageNotConfiguredError as error:
+            raise fastapi.HTTPException(409, str(error)) from None
+
+    return dependency
+
+
+get_snapshot = configured(storage.get_snapshot)
+get_dispatcher = configured(storage.get_dispatcher)
+
+
+@router.get("")
+def status() -> SyncStatus:
+    settings = get_settings()
+    return SyncStatus(
+        dataset=settings.hf_dataset,
+        database="postgres" if settings.database_url else "sqlite",
+        workflow_dispatch=bool(settings.github_dispatch_token),
+    )
+
+
+@router.post("/pull", responses=NOT_CONFIGURED)
+def pull(
+    snapshot: storage.Snapshot = fastapi.Depends(get_snapshot),
+) -> storage.SnapshotReport:
+    """Replace the local warehouse with the published snapshot (waits for a running pipeline)."""
+    return snapshot.restore()
+
+
+@router.post("/push", responses=NOT_CONFIGURED)
+def push(
+    snapshot: storage.Snapshot = fastapi.Depends(get_snapshot),
+) -> storage.SnapshotReport:
+    """Publish the local warehouse as the snapshot (the weekly workflow then starts from it)."""
+    return snapshot.publish("Published from the app")
+
+
+@router.post("/workflow", status_code=202, responses=NOT_CONFIGURED)
+def start_workflow(
+    body: WorkflowRequest,
+    dispatcher: storage.WorkflowDispatcher = fastapi.Depends(get_dispatcher),
+) -> None:
+    """Start the weekly workflow now, optionally as a recovery run over a date range."""
+    recover = body.recover
+    inputs = storage.WorkflowInputs(
+        sources=body.sources,
+        recover_from=recover.start.isoformat() if recover else "",
+        recover_to=recover.end.isoformat() if recover and recover.end else "",
+    )
+    try:
+        dispatcher.dispatch(inputs)
+    except httpx.HTTPStatusError as error:
+        raise fastapi.HTTPException(
+            502, f"GitHub answered HTTP {error.response.status_code}"
+        ) from None

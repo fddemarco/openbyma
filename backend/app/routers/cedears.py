@@ -4,6 +4,7 @@ import fastapi
 import sqlmodel
 
 from app import cedears, db, models, warehouse
+from app.etl.sources import byma
 
 router = fastapi.APIRouter(prefix="/cedears", tags=["cedears"])
 
@@ -57,14 +58,22 @@ def delete_mapping(
     session.commit()
 
 
+def get_profiles() -> cedears.ProfileLookup | None:
+    """BYMA's security profile lookup (tests override it)."""
+    return byma.BymaClient().security_profile
+
+
 @router.post("/mapping/sync")
 def sync_mapping(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    profiles: cedears.ProfileLookup | None = fastapi.Depends(get_profiles),
 ) -> cedears.SyncReport:
-    """Add every CEDEAR listed on BYMA, guess its US ticker and infer ratios from prices.
+    """Add every CEDEAR listed on BYMA with its US ticker (from BYMA's security profile)
+    and infer ratios from prices.
 
     Needs ``byma-candles`` to have loaded the ``cedears`` panel; ratios also
-    need the ``D`` lines' candles and the Yahoo candles.
+    need the ``D`` lines' candles and the Yahoo candles. The first sync looks
+    up every CEDEAR on BYMA (a few minutes); later ones only new CEDEARs.
     """
-    return cedears.CedearMapper(store, session).sync()
+    return cedears.CedearMapper(store, session, profiles).sync()

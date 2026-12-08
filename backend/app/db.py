@@ -1,11 +1,15 @@
-"""SQLite: application config and run history."""
+"""The app database: pipelines, run history, CEDEAR mapping.
+
+SQLite in DATA_DIR by default; Postgres (Neon) when ``DATABASE_URL`` is set, so
+the weekly GitHub workflow and the local app share pipelines and runs.
+"""
 
 import logging
 from collections.abc import Iterator
 from functools import lru_cache
 
 from sqlalchemy import DefaultClause, Engine, MetaData, inspect, text
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app import models
 from app.config import get_settings
@@ -15,14 +19,56 @@ log = logging.getLogger(__name__)
 
 @lru_cache
 def get_engine() -> Engine:
-    path = get_settings().sqlite_path()
-    return create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    url = get_settings().app_database_url()
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False})
+    # Neon suspends idle databases and drops their connections: check before use.
+    return create_engine(url, pool_pre_ping=True, pool_recycle=300)
 
 
 def init_db(engine: Engine | None = None) -> None:
     engine = engine or get_engine()
     models.SQLModel.metadata.create_all(engine)
     add_missing_columns(engine)
+
+
+DEFAULT_PIPELINES = (
+    models.Pipeline(
+        name="byma-candles",
+        source="byma_candles",
+        dataset="byma",
+        params={
+            "symbols": [],
+            "panels": ["leading-equity", "general-equity", "cedears"],
+            "resolutions": ["D"],
+            "include_indices": ["M"],
+            "backfill_days": 730,
+        },
+    ),
+    models.Pipeline(
+        name="yahoo-market",
+        source="yahoo_market",
+        dataset="yahoo",
+        params={"top": 500, "years": 5, "budget_minutes": 30},
+    ),
+    models.Pipeline(
+        name="indicators", source="indicators", dataset="analytics", params={"benchmark": "M"}
+    ),
+)
+
+
+def seed_pipelines(session: Session) -> None:
+    """Create the default pipelines that don't exist yet (by name); never touches existing ones."""
+    existing = {pipeline.name for pipeline in session.exec(select(models.Pipeline)).all()}
+    for default in DEFAULT_PIPELINES:
+        if default.name not in existing:
+            session.add(models.Pipeline.model_validate(default.model_dump(exclude={"id"})))
+            log.info("Created default pipeline %r", default.name)
+    session.commit()
+
+
+def pipeline_by_name(session: Session, name: str) -> models.Pipeline | None:
+    return session.exec(select(models.Pipeline).where(models.Pipeline.name == name)).first()
 
 
 def add_missing_columns(engine: Engine, metadata: MetaData | None = None) -> None:

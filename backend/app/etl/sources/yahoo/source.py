@@ -95,17 +95,29 @@ class CandleLoader:
             for batch in itertools.batched(by_start[start], self.batch_size)
         ]
 
-    def load(self, symbols: Sequence[str], state: dict[str, str]) -> Iterator[list[dict[str, Any]]]:
+    def load(
+        self,
+        symbols: Sequence[str],
+        state: dict[str, str],
+        recover: tuple[pendulum.Date, pendulum.Date] | None = None,
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Load and move each ticker's cursor; with ``recover`` (inclusive dates), reload
+        that range for every ticker and leave the cursors alone."""
         missing: list[str] = []
         failed: list[str] = []
         skipped: list[str] = []
-        for start, batch in self.batches(symbols, state):
+        batches = (
+            [(recover[0], list(b)) for b in itertools.batched(symbols, self.batch_size)]
+            if recover
+            else self.batches(symbols, state)
+        )
+        for start, batch in batches:
             if self.budget.exhausted():
                 skipped += batch
                 continue
             log.info("Yahoo candles: %d ticker(s) from %s", len(batch), start)
             try:
-                bars = self.api.history(batch, start)
+                bars = self.api.history(batch, start, recover[1] if recover else None)
             except Exception as error:
                 log.info("Yahoo candles: batch from %s failed: %s", start, error)
                 failed += batch
@@ -117,7 +129,8 @@ class CandleLoader:
                     missing.append(symbol)
                     continue
                 rows += [candle.row() for candle in candles]
-                state[symbol] = max(candle.trade_date for candle in candles).isoformat()
+                if recover is None:
+                    state[symbol] = max(candle.trade_date for candle in candles).isoformat()
             if rows:
                 yield rows
         report_incomplete("candles", missing, "no data returned")
@@ -191,6 +204,8 @@ def yahoo_market_source(
     snapshot_max_age_days: int = 6,
     earnings_limit: int = 12,
     delay: float = 0.3,
+    recover_from: str | None = None,
+    recover_to: str | None = None,
     api: client.YahooApi | None = None,
     underlyings: Callable[[], list[str]] = mapped_underlyings,
     clock: market.MarketClock = market.NYSE,
@@ -202,8 +217,10 @@ def yahoo_market_source(
     US companies above ``min_market_cap`` (``top=0`` skips the screener). The
     first load of a ticker goes back ``years``; later loads re-read the last
     ``lookback_days``. Fundamentals and earnings are fetched again once they
-    are ``snapshot_max_age_days`` old. ``api``, ``underlyings`` and the clocks
-    are injected by tests.
+    are ``snapshot_max_age_days`` old. ``recover_from`` / ``recover_to``
+    (inclusive dates) make a recovery run: candles of that range only, cursors
+    untouched, no snapshots. ``api``, ``underlyings`` and the clocks are
+    injected by tests.
     """
     yahoo = api or client.YFinanceClient(delay=delay)
     screened = yahoo.most_traded(screen_pool, min_market_cap) if top > 0 else []
@@ -215,6 +232,14 @@ def yahoo_market_source(
     tickers = [member.symbol for member in members]
     log.info("Yahoo universe: %d ticker(s)", len(tickers))
     budget = Budget(budget_minutes, budget_clock)
+    recover = (
+        (
+            pendulum.Date.fromisoformat(recover_from),
+            pendulum.Date.fromisoformat(recover_to) if recover_to else clock.today(),
+        )
+        if recover_from
+        else None
+    )
     seen_at = clock.now().in_tz("UTC")
 
     @dlt.resource(write_disposition="replace", schema_contract=SCHEMA_CONTRACT)
@@ -242,7 +267,7 @@ def yahoo_market_source(
     def candles() -> Iterator[list[dict[str, Any]]]:
         state = dlt.current.resource_state().setdefault(LOADED_UNTIL, {})
         loader = CandleLoader(yahoo, clock, budget, years, lookback_days, batch_size)
-        yield from loader.load(tickers, state)
+        yield from loader.load(tickers, state, recover)
 
     def fetch_fundamentals(symbol: str) -> list[models.YahooRow]:
         return [yahoo.fundamentals(symbol, clock.today())]
@@ -278,8 +303,8 @@ def yahoo_market_source(
         yield from loader.load(stocks, state)
 
     resources = [instruments(), candles()]
-    if fundamentals:
+    if fundamentals and recover is None:
         resources.append(fundamentals_resource())
-    if earnings:
+    if earnings and recover is None:
         resources.append(earnings_resource())
     return resources

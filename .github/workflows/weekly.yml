@@ -1,0 +1,102 @@
+# Weekly load: restore the warehouse snapshot from the private Hugging Face dataset, load
+# BYMA and Yahoo, rebuild dbt and the indicators, and publish the snapshot again. Runs and
+# pipelines are recorded in Neon (DATABASE_URL), so they show up in the local app.
+#
+# Secrets: NEON_DATABASE_URL, HF_TOKEN. Variable: HF_DATASET (e.g. fddemarco/openbyma-data).
+# Started by hand (Actions tab or the app's Recover button) it can be a recovery run.
+name: Weekly data
+
+on:
+  schedule:
+    - cron: "0 12 * * 6" # Saturdays 09:00 Buenos Aires, after Friday's close
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Which sources to load"
+        type: choice
+        options: [both, byma, yahoo]
+        default: both
+      recover_from:
+        description: "Recovery run: first date to reload (YYYY-MM-DD); empty = regular run"
+        required: false
+        default: ""
+      recover_to:
+        description: "Recovery run: last date (YYYY-MM-DD); empty = today"
+        required: false
+        default: ""
+
+concurrency:
+  group: weekly-data
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATA_DIR: ${{ github.workspace }}/data
+      DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_DATASET: ${{ vars.HF_DATASET }}
+      SOURCES: ${{ inputs.sources || 'both' }}
+      RECOVER_FROM: ${{ inputs.recover_from }}
+      RECOVER_TO: ${{ inputs.recover_to }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --no-dev
+      - name: Check configuration
+        run: |
+          for name in DATABASE_URL HF_TOKEN HF_DATASET; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set"; exit 1; fi
+          done
+      - name: Create missing default pipelines
+        run: uv run python -m scripts.load_byma seed
+      - name: Restore the warehouse snapshot
+        run: uv run python -m scripts.sync_data pull
+
+      - name: BYMA candles
+        id: byma
+        if: env.SOURCES != 'yahoo'
+        continue-on-error: true
+        run: |
+          args=()
+          if [ -n "$RECOVER_FROM" ]; then args+=(--recover-from "$RECOVER_FROM"); fi
+          if [ -n "$RECOVER_TO" ]; then args+=(--recover-to "$RECOVER_TO"); fi
+          uv run python -m scripts.load_byma candles "${args[@]}"
+      - name: Yahoo market
+        id: yahoo
+        if: env.SOURCES != 'byma'
+        continue-on-error: true
+        run: |
+          args=()
+          if [ -n "$RECOVER_FROM" ]; then args+=(--recover-from "$RECOVER_FROM"); fi
+          if [ -n "$RECOVER_TO" ]; then args+=(--recover-to "$RECOVER_TO"); fi
+          uv run python -m scripts.load_byma yahoo "${args[@]}"
+      - name: CEDEAR mapping
+        id: cedears
+        continue-on-error: true
+        run: uv run python -m scripts.load_byma cedears-sync
+      - name: dbt build and indicators
+        id: transform
+        continue-on-error: true
+        run: |
+          uv run dbt build --project-dir ../transform --profiles-dir ../transform \
+            --vars "{duckdb_path: '$DATA_DIR/warehouse.duckdb'}"
+          uv run python -m scripts.load_byma indicators
+
+      - name: Publish the warehouse snapshot
+        run: uv run python -m scripts.sync_data push --message "Weekly update ${{ github.run_id }}"
+      - name: Fail if a step failed
+        if: >-
+          steps.byma.outcome == 'failure' || steps.yahoo.outcome == 'failure' ||
+          steps.cedears.outcome == 'failure' || steps.transform.outcome == 'failure'
+        run: |
+          echo "::error::A load step failed; its run is marked failed in the app. The data that loaded was published."
+          exit 1

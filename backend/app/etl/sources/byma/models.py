@@ -228,3 +228,17 @@ class SearchMatch(BaseModel):
     market: str | None = None
     presentation: str | None = None
     maturity: str | None = Field(None, alias="vencimiento")
+
+
+class SecurityProfile(BaseModel):
+    """``bnown/fichatecnica/especies/general``: what a ticker is. For a CEDEAR,
+    ``market_symbol`` is the underlying's ticker on ``origin_market`` (``BRK/B``)."""
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    isin: str | None = Field(None, alias="codigoIsin")
+    kind: str | None = Field(None, alias="tipoEspecie")
+    name: str | None = Field(None, alias="denominacion")
+    market_symbol: str | None = Field(None, alias="simboloMercado")
+    origin_market: str | None = Field(None, alias="mercadoOrigen")
+    issuer: str | None = Field(None, alias="emisor")

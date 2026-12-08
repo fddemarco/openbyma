@@ -6,7 +6,7 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 
 ## Bugs
 
-_None open._
+- [ ] **Runs stuck in `running`:** a process killed mid-run (Ctrl+C, a GitHub job timeout) leaves its run `running` forever. With runs in Neon, the workflow's timeouts make this more likely. Mark stale `running` runs as failed on startup or before a new run of the same pipeline.
 
 ## Missing features
 
@@ -25,8 +25,8 @@ _None open._
 
 ## Verification
 
-- [ ] **Yahoo source live:** written against yfinance 1.8 without network access (tests use a fake `YahooApi`). Run `make yahoo ARGS="--top 20 --years 1"` and check that `yfinance.download(..., group_by="ticker")` splits per ticker as `YFinanceClient.history` expects, that the screener query (region us, `intradaymarketcap`) answers, and the `get_earnings_dates` column names.
-- [ ] **CEDEAR ratios:** check the inferred ratios (`POST /api/cedears/mapping/sync`) against BYMA's published ratio list, and whether a BYMA endpoint (e.g. `bnown/fichatecnica/especies/general`) exposes the ratio or the underlying.
+- [ ] **Yahoo screener, fundamentals and earnings live:** daily candles were checked live (2026-12-06). The screener, `get_info` and `get_earnings_dates` need Yahoo's cookie and crumb (`fc.yahoo.com`, `finance.yahoo.com`), which the Claude sandbox could not reach. Check them on the first GitHub run: `instruments` should hold about 500 `most-traded` rows and `fundamentals` / `earnings` should fill.
+- [ ] **First weekly workflow run:** add the secrets and variable (README "Weekly workflow"), run it by hand from the Actions tab, then `make pull-data` locally and check the Calendar page.
 
 - [ ] **Weekday live-API workflow:** `.github/workflows/byma-live.yml` (runs `pytest -m live` Mon–Fri at 21:30 UTC) has never run because the repo has no GitHub remote. After pushing, trigger it once with `workflow_dispatch` and confirm it passes.
 - [ ] **New pages in a browser:** the Calendar, Indicators, ticker (`/indicators/GGAL`) and Portfolio pages have component tests with the chart library mocked, but were never seen rendered. A headless Chromium is now available through the project Playwright MCP server (`.mcp.json`); use it with `make dev` running. Check candlesticks, volume, overlays and panes, pattern markers, the target cone, the ⓘ tooltips (hover, click, Escape), the search combobox, the equity chart and weights table, and the 390 px mobile layout.

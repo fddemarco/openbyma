@@ -28,3 +28,7 @@ def get_source(key: str, params: dict[str, Any]) -> Any:
     except KeyError:
         raise ValueError(f"Unknown source {key!r}. Available: {sorted(SOURCES)}") from None
     return factory(**params)
+
+
+# Sources that take ``recover_from`` / ``recover_to`` (ISO dates) to reload a range.
+RECOVERABLE = frozenset({"byma_candles", "yahoo_market"})

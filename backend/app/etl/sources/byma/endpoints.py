@@ -34,6 +34,14 @@ QUOTE = Endpoint(
     {"symbol": "", "settlementType": "2", **_JSON_MARKER},
 )
 
+# Security profile: ISIN, issuer and, for CEDEARs, the ticker and exchange of the underlying.
+SECURITY_PROFILE = Endpoint(
+    "bnown/fichatecnica/especies/general",
+    "POST",
+    "technical-details",
+    {"symbol": "", **_JSON_MARKER},
+)
+
 _PANEL_BODY = {"excludeZeroPxAndQty": False, "T2": False, "T1": True, "T0": False, **_JSON_MARKER}
 
 PANELS: dict[str, Endpoint] = {

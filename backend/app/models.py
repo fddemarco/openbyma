@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -74,9 +74,27 @@ class RunStatus(StrEnum):
     failed = "failed"
 
 
+class DateRange(SQLModel):
+    """Inclusive market-date range (request body of recovery runs)."""
+
+    start: date
+    end: date | None = None
+
+
+class RunTrigger(StrEnum):
+    app = "app"  # the Run button or the API
+    cli = "cli"  # make byma-candles, make yahoo, ...
+    github = "github"  # the weekly workflow (scheduled or started by hand)
+
+
 class RunBase(SQLModel):
     pipeline_id: int = Field(foreign_key="pipeline.id", index=True)
     status: RunStatus = RunStatus.pending
+    trigger: RunTrigger = Field(default=RunTrigger.app, sa_column_kwargs={"server_default": "app"})
+    recover_from: date | None = Field(
+        default=None, description="Recovery run: reload this market-date range, cursors untouched"
+    )
+    recover_to: date | None = None
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     rows_loaded: int | None = None
@@ -99,7 +117,7 @@ class RunRead(RunBase):
 
 
 class MappingOrigin(StrEnum):
-    auto = "auto"  # guessed from the BYMA ticker, overwritten by every sync
+    auto = "auto"  # from BYMA's security profile (or guessed), refreshed by every sync
     manual = "manual"  # edited by the user, never overwritten
 
 
@@ -118,6 +136,8 @@ class CedearMappingBase(SQLModel):
 class CedearMapping(CedearMappingBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
     byma_symbol: str = Field(index=True, unique=True, description="CEDEAR ticker (pesos line)")
+    name: str | None = Field(default=None, description="Underlying company, from BYMA")
+    exchange: str | None = Field(default=None, description="Underlying's market, from BYMA")
     origin: MappingOrigin = MappingOrigin.auto
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -130,5 +150,7 @@ class CedearMappingRead(CedearMappingBase):
     model_config = SQLMODEL_READ_CONFIG
 
     byma_symbol: str
+    name: str | None
+    exchange: str | None
     origin: MappingOrigin
     updated_at: datetime

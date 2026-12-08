@@ -1,76 +1,129 @@
-"""Per-day overview of what data exists and what the pipelines did.
+"""Data coverage per market date and source (BYMA, NYSE through Yahoo), and the runs behind it.
 
-Combines the BYMA tables in DuckDB (candles, index candles) with
-run history in SQLite, keyed by Buenos Aires market date.
+A day's status per source compares the tickers loaded that day with the
+source's typical day: ``complete`` (at least ``COMPLETE_SHARE`` of it),
+``partial``, ``missing`` (a trading day with nothing loaded), ``closed``
+(weekend or exchange holiday) or ``pending`` (today and later). Missing and
+partial days are what recovery runs are for.
 """
 
-from datetime import date, datetime
+import datetime
+import enum
+import statistics
 
+import fastapi
 import pendulum
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pendulum import Date
-from pydantic import BaseModel
-from pydantic_extra_types.pendulum_dt import Date as PDate
-from sqlmodel import Session, col, select
+import pydantic
+import sqlmodel
+from pydantic_extra_types import pendulum_dt
 
-from app.db import get_session
-from app.market import BYMA, MarketClock, as_date, is_weekend
-from app.models import READ_CONFIG, Pipeline, Run, RunRead, RunStatus
-from app.warehouse import Warehouse, get_warehouse, quote
+from app import db, market, models, warehouse
 
-router = APIRouter(prefix="/calendar", tags=["calendar"])
+router = fastapi.APIRouter(prefix="/calendar", tags=["calendar"])
 
 MAX_RANGE_DAYS = 400
-INDEX_SYMBOL = "M"  # S&P Merval
-# A larger one-day index move is treated as a series break (rebase), not a return.
-INDEX_BREAK = 0.5
-ARS_ONLY = "coalesce(currency, 'ARS') = 'ARS'"  # turnover is only comparable in one currency
+# A day with fewer tickers than this share of a typical day is partial.
+COMPLETE_SHARE = 0.9
+# How far back the typical day is measured (trading days with data).
+TYPICAL_WINDOW_DAYS = 90
 
 
-class CalendarDay(BaseModel):
-    model_config = READ_CONFIG
-
-    date: date
-    weekend: bool
-    tickers: int = 0  # tickers with a daily bar that day
-    traded: int = 0  # of those, bars with volume > 0
-    index_close: float | None = None
-    index_change: float | None = None  # fraction vs the previous non-zero index close
-    index_break: bool = False  # |move| > INDEX_BREAK: rebase or glitch, change withheld
-    runs: int = 0
-    runs_failed: int = 0
-    runs_with_warnings: int = 0
-    rows_loaded: int = 0
+class SourceKey(enum.StrEnum):
+    byma = "byma"
+    yahoo = "yahoo"
 
 
-class CalendarSummary(BaseModel):
-    model_config = READ_CONFIG
-
-    first_date: date | None = None  # first/last day with candles, whole dataset
-    last_date: date | None = None
-    trading_days: int = 0  # days with candles in the requested range
-    tickers: int = 0  # distinct tickers with candles in the range
-    bars: int = 0
-    runs: int = 0
-    runs_failed: int = 0
-    runs_with_warnings: int = 0
-    last_run_at: datetime | None = None  # whole history
-    last_success_at: datetime | None = None
+class DayStatus(enum.StrEnum):
+    complete = "complete"
+    partial = "partial"
+    missing = "missing"
+    closed = "closed"
+    pending = "pending"
 
 
-class Calendar(BaseModel):
-    model_config = READ_CONFIG
+class SourceSpec(pydantic.BaseModel):
+    """Where one source's daily candles live and which exchange calendar applies."""
 
-    start: date
-    end: date
+    model_config = pydantic.ConfigDict(arbitrary_types_allowed=True)
+
+    key: SourceKey
+    label: str
+    pipeline_source: str  # key in app.etl.SOURCES
     dataset: str
-    max_traded: int  # busiest day in the range, for shading
-    days: list[CalendarDay]
-    summary: CalendarSummary
+    daily_filter: str  # SQL condition selecting daily bars in the candles table
+    has_currency: bool  # the source has an instruments table with a currency column
+    clock: market.MarketCalendar
 
 
-class TickerDay(BaseModel):
-    model_config = READ_CONFIG
+SOURCES = (
+    SourceSpec(
+        key=SourceKey.byma,
+        label="BYMA",
+        pipeline_source="byma_candles",
+        dataset="byma",
+        daily_filter="resolution = 'D'",
+        has_currency=True,
+        clock=market.BYMA,
+    ),
+    SourceSpec(
+        key=SourceKey.yahoo,
+        label="NYSE / Nasdaq (Yahoo)",
+        pipeline_source="yahoo_market",
+        dataset="yahoo",
+        daily_filter="1 = 1",
+        has_currency=False,
+        clock=market.NYSE,
+    ),
+)
+
+
+class SourceDay(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    source: SourceKey
+    status: DayStatus
+    tickers: int  # tickers with a daily bar that day
+    expected: int  # tickers on a typical day of this source
+    holiday: str | None = None
+
+
+class CoverageDay(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    date: datetime.date
+    weekend: bool
+    sources: list[SourceDay]
+
+
+class SourceSummary(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    source: SourceKey
+    label: str
+    pipeline_id: int | None  # the pipeline that loads it (for recovery runs)
+    first_date: datetime.date | None  # whole dataset
+    last_date: datetime.date | None
+    expected: int
+    counts: dict[DayStatus, int]  # days per status in the requested range
+
+
+class RunEntry(models.RunRead):
+    pipeline_name: str
+    source: SourceKey | None
+
+
+class Calendar(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    start: datetime.date
+    end: datetime.date
+    sources: list[SourceSummary]
+    days: list[CoverageDay]
+    runs: list[RunEntry]  # runs of the sources' pipelines started in the range, newest first
+
+
+class TickerDay(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
 
     symbol: str
     currency: str | None
@@ -80,201 +133,210 @@ class TickerDay(BaseModel):
     change: float | None  # fraction vs the previous traded close
 
 
-class DayDetail(BaseModel):
-    model_config = READ_CONFIG
+class DayDetail(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
 
-    date: date
-    day: CalendarDay
-    most_traded: list[TickerDay]  # ARS tickers by turnover
+    date: datetime.date
+    source: SourceKey
+    most_traded: list[TickerDay]
     gainers: list[TickerDay]
     losers: list[TickerDay]
-    runs: list[RunRead]
-    pipeline_names: dict[int, str]
 
 
-class _CandleDay(BaseModel):
-    trade_date: PDate
-    tickers: int
-    traded: int
-
-
-class _IndexDay(BaseModel):
-    trade_date: PDate
-    close: float
-    change: float | None  # None for the first point
-
-
-class _Coverage(BaseModel):
-    first_date: PDate | None
-    last_date: PDate | None
+class _CandleDay(pydantic.BaseModel):
+    trade_date: pendulum_dt.Date
     tickers: int
 
 
-class CalendarBuilder:
-    """Builds calendar days, summaries and day details for one dataset."""
+class _Coverage(pydantic.BaseModel):
+    first_date: pendulum_dt.Date | None
+    last_date: pendulum_dt.Date | None
+
+
+def spec_of(key: SourceKey) -> SourceSpec:
+    return next(spec for spec in SOURCES if spec.key == key)
+
+
+class CoverageBuilder:
+    """Coverage of every source over a date range, plus the runs of their pipelines."""
 
     def __init__(
         self,
-        session: Session,
-        warehouse: Warehouse,
-        dataset: str,
-        market: MarketClock = BYMA,
+        session: sqlmodel.Session,
+        store: warehouse.Warehouse,
+        today: pendulum.Date,
+        sources: tuple[SourceSpec, ...] = SOURCES,
     ) -> None:
-        self.session, self.warehouse, self.dataset, self.market = (
-            session,
-            warehouse,
-            dataset,
-            market,
-        )
-        self.tables = warehouse.tables(dataset)
+        self.session, self.store, self.today, self.sources = session, store, today, sources
 
-    def _table(self, name: str) -> str:
-        return quote(self.dataset, name)
+    def candles(self, spec: SourceSpec) -> str | None:
+        if "candles" not in self.store.tables(spec.dataset):
+            return None
+        return warehouse.quote(spec.dataset, "candles")
 
-    def days(self, start: Date, end: Date) -> tuple[list[CalendarDay], list[Run]]:
-        """One ``CalendarDay`` per date in ``[start, end]``, plus the runs in that range."""
-        days = {
-            d: CalendarDay(date=d, weekend=is_weekend(d))
-            for d in (start.add(days=i) for i in range((end - start).in_days() + 1))
-        }
-        self._add_candles(days, start, end)
-        self._add_index(days, start, end)
-        runs = self._runs_between(start, end)
-        for run in runs:
-            day = days[self.market.market_date_of(run.started_at)]
-            day.runs += 1
-            day.runs_failed += run.status == RunStatus.failed
-            day.runs_with_warnings += bool(run.warnings)
-            day.rows_loaded += run.rows_loaded or 0
-        return list(days.values()), runs
-
-    def calendar(self, start: Date, end: Date) -> Calendar:
-        days, runs = self.days(start, end)
-        summary = CalendarSummary(
-            trading_days=sum(d.tickers > 0 for d in days),
-            bars=sum(d.tickers for d in days),
-            runs=len(runs),
-            runs_failed=sum(d.runs_failed for d in days),
-            runs_with_warnings=sum(d.runs_with_warnings for d in days),
-        )
-        if "candles" in self.tables:
-            (coverage,) = self.warehouse.rows(
-                _Coverage,
-                f"""
-                SELECT min(trade_date) AS first_date, max(trade_date) AS last_date,
-                       count(DISTINCT symbol) FILTER (WHERE trade_date BETWEEN :start AND :end)
-                           AS tickers
-                FROM {self._table("candles")} WHERE resolution = 'D'
-                """,
-                start=start,
-                end=end,
-            )
-            summary.first_date, summary.last_date = coverage.first_date, coverage.last_date
-            summary.tickers = coverage.tickers
-        last_run = self.session.exec(select(Run).order_by(col(Run.id).desc()).limit(1)).first()
-        last_ok = self.session.exec(
-            select(Run).where(Run.status == RunStatus.success).order_by(col(Run.id).desc())
-        ).first()
-        summary.last_run_at = last_run.started_at if last_run else None
-        summary.last_success_at = last_ok.finished_at if last_ok else None
-        return Calendar(
-            start=start,
-            end=end,
-            dataset=self.dataset,
-            max_traded=max((d.traded for d in days), default=0),
-            days=days,
-            summary=summary,
-        )
-
-    def day_detail(self, day: Date, top: int) -> DayDetail:
-        (summary,), runs = self.days(day, day)
-        names = {p.id: p.name for p in self.session.exec(select(Pipeline)).all() if p.id}
-        return DayDetail(
-            date=day,
-            day=summary,
-            most_traded=self._movers(
-                day, "coalesce(currency, 'ARS') = 'ARS'", "turnover DESC", top
-            ),
-            gainers=self._movers(day, "change > 0", "change DESC", top),
-            losers=self._movers(day, "change < 0", "change ASC", top),
-            runs=[RunRead.model_validate(r) for r in reversed(runs)],
-            pipeline_names=names,
-        )
-
-    def _add_candles(self, days: dict[Date, CalendarDay], start: Date, end: Date) -> None:
-        if "candles" not in self.tables:
-            return
-        for c in self.warehouse.rows(
+    def tickers_per_day(
+        self, spec: SourceSpec, start: pendulum.Date, end: pendulum.Date
+    ) -> dict[pendulum.Date, int]:
+        table = self.candles(spec)
+        if table is None:
+            return {}
+        rows = self.store.rows(
             _CandleDay,
             f"""
-            SELECT trade_date, count(DISTINCT symbol) AS tickers,
-                   count(*) FILTER (WHERE volume > 0) AS traded
-            FROM {self._table("candles")}
-            WHERE resolution = 'D' AND trade_date BETWEEN :start AND :end
+            SELECT trade_date, count(DISTINCT symbol) AS tickers FROM {table}
+            WHERE {spec.daily_filter} AND trade_date BETWEEN :start AND :end
             GROUP BY trade_date
             """,
             start=start,
             end=end,
-        ):
-            days[c.trade_date].tickers, days[c.trade_date].traded = c.tickers, c.traded
+        )
+        return {row.trade_date: row.tickers for row in rows}
 
-    def _add_index(self, days: dict[Date, CalendarDay], start: Date, end: Date) -> None:
-        if "index_candles" not in self.tables:
-            return
-        # The change needs the previous point, which may be before `start`.
-        for i in self.warehouse.rows(
-            _IndexDay,
-            f"""
-            SELECT trade_date, close, change FROM (
-                SELECT trade_date, close,
-                       close / lag(close) OVER (ORDER BY trade_date) - 1 AS change
-                FROM {self._table("index_candles")}
-                WHERE symbol = :symbol AND resolution = 'D' AND close > 0
-            ) AS series
-            WHERE trade_date BETWEEN :start AND :end
-            """,
-            symbol=INDEX_SYMBOL,
-            start=start,
-            end=end,
-        ):
-            day = days[i.trade_date]
-            day.index_close = i.close
-            if i.change is not None and abs(i.change) > INDEX_BREAK:
-                day.index_break = True
-            else:
-                day.index_change = i.change
+    def coverage(self, spec: SourceSpec) -> _Coverage:
+        table = self.candles(spec)
+        if table is None:
+            return _Coverage(first_date=None, last_date=None)
+        (coverage,) = self.store.rows(
+            _Coverage,
+            f"SELECT min(trade_date) AS first_date, max(trade_date) AS last_date FROM {table} "
+            f"WHERE {spec.daily_filter}",
+        )
+        return coverage
 
-    def _runs_between(self, start: Date, end: Date) -> list[Run]:
-        # Widen by a day each side, then filter on the market date.
+    def status(
+        self, spec: SourceSpec, day: pendulum.Date, tickers: int, expected: int
+    ) -> DayStatus:
+        if not spec.clock.is_trading_day(day):
+            return DayStatus.closed
+        if day >= self.today:
+            return DayStatus.pending if tickers == 0 else DayStatus.complete
+        if tickers == 0:
+            return DayStatus.missing
+        return DayStatus.complete if tickers >= COMPLETE_SHARE * expected else DayStatus.partial
+
+    def pipelines(self) -> dict[str, models.Pipeline]:
+        """The first pipeline per source key in ``app.etl.SOURCES`` (by id)."""
+        found: dict[str, models.Pipeline] = {}
+        query = sqlmodel.select(models.Pipeline).order_by(sqlmodel.col(models.Pipeline.id))
+        for pipeline in self.session.exec(query).all():
+            found.setdefault(pipeline.source, pipeline)
+        return found
+
+    def runs(
+        self, start: pendulum.Date, end: pendulum.Date, pipelines: dict[str, models.Pipeline]
+    ) -> list[RunEntry]:
+        by_id = {
+            models.require_id(pipeline): (pipeline, spec.key)
+            for spec in self.sources
+            if (pipeline := pipelines.get(spec.pipeline_source)) is not None
+        }
+        if not by_id:
+            return []
         lower = pendulum.datetime(start.year, start.month, start.day).subtract(days=1)
         upper = pendulum.datetime(end.year, end.month, end.day).add(days=2)
-        runs = self.session.exec(
-            select(Run).where(Run.started_at >= lower, Run.started_at < upper).order_by(col(Run.id))
-        ).all()
-        return [r for r in runs if start <= self.market.market_date_of(r.started_at) <= end]
+        query = (
+            sqlmodel.select(models.Run)
+            .where(
+                sqlmodel.col(models.Run.pipeline_id).in_(list(by_id)),
+                models.Run.started_at >= lower,
+                models.Run.started_at < upper,
+            )
+            .order_by(sqlmodel.col(models.Run.id).desc())
+        )
+        entries: list[RunEntry] = []
+        for run in self.session.exec(query).all():
+            pipeline, key = by_id[run.pipeline_id]
+            if start <= market.BYMA.market_date_of(run.started_at) <= end:
+                entries.append(
+                    RunEntry.model_validate(
+                        {**run.model_dump(), "pipeline_name": pipeline.name, "source": key}
+                    )
+                )
+        return entries
 
-    def _movers(self, day: Date, where: str, order_by: str, top: int) -> list[TickerDay]:
+    def calendar(self, start: pendulum.Date, end: pendulum.Date) -> Calendar:
+        dates = [start.add(days=i) for i in range((end - start).in_days() + 1)]
+        pipelines = self.pipelines()
+        per_source: dict[SourceKey, list[SourceDay]] = {}
+        summaries: list[SourceSummary] = []
+        for spec in self.sources:
+            window_start = min(start, self.today.subtract(days=TYPICAL_WINDOW_DAYS))
+            counts = self.tickers_per_day(spec, window_start, end)
+            recent = [
+                n
+                for day, n in counts.items()
+                if n > 0 and spec.clock.is_trading_day(day) and day >= window_start
+            ]
+            expected = int(statistics.median(recent)) if recent else 0
+            days = [
+                SourceDay(
+                    source=spec.key,
+                    status=self.status(spec, day, counts.get(day, 0), expected),
+                    tickers=counts.get(day, 0),
+                    expected=expected,
+                    holiday=spec.clock.holiday(day),
+                )
+                for day in dates
+            ]
+            per_source[spec.key] = days
+            coverage = self.coverage(spec)
+            pipeline = pipelines.get(spec.pipeline_source)
+            summaries.append(
+                SourceSummary(
+                    source=spec.key,
+                    label=spec.label,
+                    pipeline_id=pipeline.id if pipeline else None,
+                    first_date=coverage.first_date,
+                    last_date=coverage.last_date,
+                    expected=expected,
+                    counts={
+                        status: sum(day.status == status for day in days) for status in DayStatus
+                    },
+                )
+            )
+        return Calendar(
+            start=start,
+            end=end,
+            sources=summaries,
+            days=[
+                CoverageDay(
+                    date=day,
+                    weekend=market.is_weekend(day),
+                    sources=[per_source[spec.key][i] for spec in self.sources],
+                )
+                for i, day in enumerate(dates)
+            ],
+            runs=self.runs(start, end, pipelines),
+        )
+
+    def movers(
+        self, spec: SourceSpec, day: pendulum.Date, where: str, order_by: str, top: int
+    ) -> list[TickerDay]:
         """Tickers traded on ``day`` (turnover, change vs previous traded close), filtered."""
-        if "candles" not in self.tables:
+        table = self.candles(spec)
+        if table is None:
             return []
+        has_instruments = spec.has_currency and "instruments" in self.store.tables(spec.dataset)
         currency = (
-            f"(SELECT i.currency FROM {self._table('instruments')} AS i "
-            "WHERE i.symbol = t.symbol AND i.settlement = t.settlement LIMIT 1)"
-            if "instruments" in self.tables
+            f"(SELECT i.currency FROM {warehouse.quote(spec.dataset, 'instruments')} AS i "
+            "WHERE i.symbol = t.symbol LIMIT 1)"
+            if has_instruments
             else "CAST(NULL AS TEXT)"
         )
-        return self.warehouse.rows(
+        partition = "symbol, settlement" if spec.key == SourceKey.byma else "symbol"
+        return self.store.rows(
             TickerDay,
             f"""
             SELECT * FROM (
                 SELECT symbol, {currency} AS currency, close, volume,
                        close * volume AS turnover, change
                 FROM (
-                    SELECT symbol, settlement, trade_date, close, volume,
-                           close / lag(close) OVER (PARTITION BY symbol, settlement
+                    SELECT symbol, trade_date, close, volume,
+                           close / lag(close) OVER (PARTITION BY {partition}
                                                     ORDER BY trade_date) - 1 AS change
-                    FROM {self._table("candles")}
-                    WHERE resolution = 'D' AND volume > 0 AND close > 0 AND trade_date <= :day
+                    FROM {table}
+                    WHERE {spec.daily_filter} AND volume > 0 AND close > 0
+                        AND trade_date <= :day
                 ) AS t
                 WHERE trade_date = :day
             ) AS movers
@@ -286,39 +348,49 @@ class CalendarBuilder:
             top=top,
         )
 
+    def day_detail(self, key: SourceKey, day: pendulum.Date, top: int) -> DayDetail:
+        spec = spec_of(key)
+        local_currency = "coalesce(currency, 'ARS') = 'ARS'" if key == SourceKey.byma else "1 = 1"
+        return DayDetail(
+            date=day,
+            source=key,
+            most_traded=self.movers(spec, day, local_currency, "turnover DESC", top),
+            gainers=self.movers(spec, day, "change > 0", "change DESC", top),
+            losers=self.movers(spec, day, "change < 0", "change ASC", top),
+        )
 
-def get_market() -> MarketClock:
-    """The market clock; tests override this dependency to pin "today"."""
-    return BYMA
+
+def get_today() -> pendulum.Date:
+    """Today in Buenos Aires; tests override this dependency to pin it."""
+    return market.BYMA.today()
 
 
 @router.get("")
 def get_calendar(
-    start: date | None = None,
-    end: date | None = None,
-    dataset: str = "byma",
-    session: Session = Depends(get_session),
-    warehouse: Warehouse = Depends(get_warehouse),
-    market: MarketClock = Depends(get_market),
+    start: datetime.date | None = None,
+    end: datetime.date | None = None,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    today: pendulum.Date = fastapi.Depends(get_today),
 ) -> Calendar:
-    """Daily aggregates for ``[start, end]`` (default: the current month, market time)."""
-    range_start = as_date(start) if start else market.today().start_of("month")
-    range_end = as_date(end) if end else range_start.end_of("month")
+    """Coverage per day and source for ``[start, end]`` (default: the current month)."""
+    range_start = market.as_date(start) if start else today.start_of("month")
+    range_end = market.as_date(end) if end else range_start.end_of("month")
     if range_end < range_start:
-        raise HTTPException(422, "end must be on or after start")
+        raise fastapi.HTTPException(422, "end must be on or after start")
     if (range_end - range_start).in_days() >= MAX_RANGE_DAYS:
-        raise HTTPException(422, f"Range too long (max {MAX_RANGE_DAYS} days)")
-    return CalendarBuilder(session, warehouse, dataset, market).calendar(range_start, range_end)
+        raise fastapi.HTTPException(422, f"Range too long (max {MAX_RANGE_DAYS} days)")
+    return CoverageBuilder(session, store, today).calendar(range_start, range_end)
 
 
 @router.get("/{day}")
 def get_day(
-    day: date,
-    dataset: str = "byma",
-    top: int = Query(10, ge=1, le=50),
-    session: Session = Depends(get_session),
-    warehouse: Warehouse = Depends(get_warehouse),
-    market: MarketClock = Depends(get_market),
+    day: datetime.date,
+    source: SourceKey = SourceKey.byma,
+    top: int = fastapi.Query(10, ge=1, le=50),
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    today: pendulum.Date = fastapi.Depends(get_today),
 ) -> DayDetail:
-    """What happened on one market date: most traded tickers, movers, pipeline runs."""
-    return CalendarBuilder(session, warehouse, dataset, market).day_detail(as_date(day), top)
+    """Most traded tickers and the biggest movers of one source on one market date."""
+    return CoverageBuilder(session, store, today).day_detail(source, market.as_date(day), top)

@@ -1,9 +1,11 @@
 """Executes a configured pipeline with dlt and records the outcome as a Run."""
 
+import contextlib
 import logging
 import threading
 import time
 import traceback
+from collections.abc import Generator
 
 import dlt
 from dlt.common.pipeline import TRefreshMode
@@ -11,9 +13,9 @@ from sqlmodel import Session
 
 from app.config import get_settings
 from app.db import get_engine
-from app.etl.registry import get_source
+from app.etl.registry import RECOVERABLE, get_source
 from app.logs import capture_warnings
-from app.models import Pipeline, Run, RunStatus, require_id, utcnow
+from app.models import DateRange, Pipeline, Run, RunStatus, RunTrigger, require_id, utcnow
 from app.warehouse import get_connection
 
 log = logging.getLogger(__name__)
@@ -22,8 +24,29 @@ log = logging.getLogger(__name__)
 _run_lock = threading.Lock()
 
 
-def create_run(session: Session, pipeline: Pipeline) -> Run:
-    run = Run(pipeline_id=require_id(pipeline))
+@contextlib.contextmanager
+def exclusive() -> Generator[None]:
+    """Hold the run lock: no pipeline runs while the block replaces warehouse tables."""
+    with _run_lock:
+        yield
+
+
+def create_run(
+    session: Session,
+    pipeline: Pipeline,
+    trigger: RunTrigger = RunTrigger.app,
+    recover: DateRange | None = None,
+) -> Run:
+    """Queue a run. ``recover`` makes it a recovery run: that range is loaded again,
+    without moving the incremental cursors (only sources in ``RECOVERABLE``)."""
+    if recover is not None and pipeline.source not in RECOVERABLE:
+        raise ValueError(f"Source {pipeline.source!r} has no recovery runs")
+    run = Run(
+        pipeline_id=require_id(pipeline),
+        trigger=trigger,
+        recover_from=recover.start if recover else None,
+        recover_to=recover.end if recover else None,
+    )
     session.add(run)
     session.commit()
     session.refresh(run)
@@ -66,7 +89,12 @@ def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
 
         with capture_warnings() as run_log:
             try:
-                source = get_source(pipeline.source, pipeline.params)
+                params = dict(pipeline.params)
+                if run.recover_from is not None:
+                    params["recover_from"] = run.recover_from.isoformat()
+                    if run.recover_to is not None:
+                        params["recover_to"] = run.recover_to.isoformat()
+                source = get_source(pipeline.source, params)
                 dlt_pipeline = dlt.pipeline(
                     pipeline_name=f"pipeline_{pipeline.id}",
                     destination=dlt.destinations.duckdb(get_connection()),

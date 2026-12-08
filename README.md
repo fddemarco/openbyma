@@ -53,7 +53,7 @@ US market data lands in the DuckDB schema `yahoo` (source `yahoo_market`, throug
 
 A Yahoo run stops after `budget_minutes` (30). Tickers left over, and tickers Yahoo didn't answer for, are listed in the run's warnings and the run is marked **partial**; every ticker keeps its own cursor, so running it again continues where it stopped. BYMA runs are also marked partial when a series is skipped after server errors.
 
-**CEDEAR mapping.** The app database maps each CEDEAR (pesos line, e.g. `AAPL`) to its US ticker and conversion ratio (CEDEARs per share). `POST /api/cedears/mapping/sync` (or `make cedears-sync` with the API stopped) adds every CEDEAR in `byma.instruments`, guesses the US ticker (same ticker, `KNOWN_ALIASES` such as `BRKB` -> `BRK-B`), flags guesses missing from the Yahoo universe, and infers the ratio as the median of US close / `D`-line close over the last 30 common trading days (`ratio_estimated = true`). `PUT /api/cedears/mapping/{symbol}` edits a row by hand; syncs never change manual rows.
+**CEDEAR mapping.** The app database maps each CEDEAR (pesos line, e.g. `AAPL`) to its US ticker and conversion ratio (CEDEARs per share). `POST /api/cedears/mapping/sync` (or `make cedears-sync` with the API stopped) adds every CEDEAR in `byma.instruments` and takes the underlying's ticker, name and exchange from BYMA's security profile (`bnown/fichatecnica/especies/general`, field `simboloMercado`: `BA.C` -> `BAC`, `BRKB` -> `BRK/B` -> `BRK-B`). The first sync looks up every CEDEAR (about 700, a few minutes); later syncs only new ones. Without a profile the CEDEAR ticker itself is the guess. BYMA publishes no ratio, so it is inferred from prices: the median of US close / cable-line (`C`) close over the last 30 common trading days, or, for CEDEARs with too few cable trades, US close / MEP-line (`D`) close corrected by the MEP-cable gap measured on the CEDEARs that trade on both (the `D` line trades several percent above par). Checked live on 2026-12-06: AAPL 20, MSFT 30, KO 5. `PUT /api/cedears/mapping/{symbol}` edits a row by hand; syncs never change manual rows.
 
 dbt models (`make dbt-build` with the API stopped, or `curl -X POST localhost:8000/api/transform/run`) build on those tables. They fail until `byma-candles` has loaded `candles` and `index_candles`.
 
@@ -81,12 +81,12 @@ The `indicators` pipeline (`make indicators` with the API stopped, or **Run** on
 
 Windows count **traded bars** (no-trade days are left out). Indicators need history: with the YTD load (~200 bars), `sma_200`, `momentum_12_1`, `max_drawdown_252` and the volatility percentile are mostly empty; load more with `make byma-candles ARGS="--since 2024-11-01 --full-refresh"`. GARCH is fit once on each ticker's whole history (descriptive, not a backtestable forecast). The catalog (`GET /api/indicators/catalog`, `backend/app/indicators/catalog.py`) documents every column.
 
-Two pipelines are configured. They are SQLite rows, editable in the UI:
+Three pipelines are configured (`make seed` creates the missing ones with these params). They are rows in the app database (SQLite, or Neon with `DATABASE_URL`), editable in the UI:
 
 | Pipeline | Source | Params |
 |---|---|---|
 | `byma-candles` (id 1) | `byma_candles` | `{"symbols": [], "panels": ["leading-equity", "general-equity", "cedears"], "resolutions": ["D"], "include_indices": ["M"], "start_date": "2026-01-01"}` |
-| `yahoo-market` (dataset `yahoo`) | `yahoo_market` | `{"top": 500, "years": 5, "budget_minutes": 30}` (created by `make yahoo`) |
+| `yahoo-market` (dataset `yahoo`) | `yahoo_market` | `{"top": 500, "years": 5, "budget_minutes": 30}` (created by `make seed` or `make yahoo`) |
 | `indicators` (id 2, dataset `analytics`) | `indicators` | `{"benchmark": "M"}` (created by `make indicators`) |
 
 To add the CEDEAR panel to an existing `byma-candles` row, run `make byma-candles ARGS="--panels leading-equity,general-equity,cedears"` once (flags are saved).
@@ -117,13 +117,19 @@ DuckDB allows only **one process** to write to `data/warehouse.duckdb`. Pick the
   ```
   If you run the CLI while the API is up, it fails with a DuckDB `Could not set lock on file` error. Stop the API, or use `curl`.
 
-### Scheduling
-The app has no scheduler yet. With the API running all the time, a crontab like this works (cron uses the machine's timezone; this time assumes Buenos Aires):
-```cron
-# candles after the close, Mon–Fri
-30 18 * * 1-5  curl -s -X POST localhost:8000/api/pipelines/1/run
-```
-Holidays just produce no new data.
+### Weekly workflow, Neon and the Hugging Face snapshot
+`.github/workflows/weekly.yml` runs every Saturday (09:00 Buenos Aires) on GitHub: it restores the warehouse from a **private Hugging Face dataset** (Parquet per table, dlt's cursors included), creates the default pipelines if missing, runs `byma-candles`, `yahoo-market`, the CEDEAR sync, dbt and `indicators`, and publishes the snapshot again (history squashed to one commit, so it stays small). Pipelines and runs are stored in **Neon** Postgres, so the local app shows the workflow's runs (trigger `github`). Load steps may fail or be partial; whatever loaded is still published, and the job is marked failed.
+
+Setup (all free tiers):
+1. Neon: create a project and copy its connection string. Hugging Face: create a write token. The workflow creates the dataset as private on its first run and refuses to push to a public one (Yahoo's terms allow personal use only).
+2. GitHub repository settings: secrets `NEON_DATABASE_URL` and `HF_TOKEN`, variable `HF_DATASET` (e.g. `your-user/openbyma-data`).
+3. Local `.env`: `DATABASE_URL` (the same Neon string), `HF_DATASET`, `HF_TOKEN`, and optionally `GITHUB_DISPATCH_TOKEN` (a fine-grained token with "Actions: read and write" on this repository) to start the workflow from the app.
+4. `make seed` creates the default pipelines; `make pull-data` (or **Pull latest data** on the Calendar page) replaces the local warehouse with the snapshot. Local loads replace nothing remotely until you `make push-data`; the next weekly run starts from whatever was published last.
+
+### Calendar and recovery runs
+The **Calendar** page shows, per market date, whether each source (BYMA, NYSE through Yahoo) is complete, partial (fewer than 90 % of a typical day's tickers), missing, closed (weekend or exchange holiday, from the `holidays` package) or not yet due. Click a day, shift-click another to select a range, then **Reload BYMA here** / **Reload NYSE here** (`POST /api/pipelines/{id}/recover`, runs on this machine) or **Reload both on GitHub** (`POST /api/sync/workflow`). A recovery run fetches that range again and merges it; the incremental cursors don't move. From the CLI: `make byma-candles ARGS="--recover-from 2026-11-02 --recover-to 2026-11-06"` (same flags for `make yahoo`), or run the workflow by hand with `recover_from` / `recover_to`.
+
+Bridge holidays decreed late may be missing from the holiday calendar and show as missing BYMA days; a reload that loads no candles confirms the market was closed.
 
 ### Changing what is loaded
 Edit the params on the Pipelines page, or pass CLI flags. CLI flags are merged into the saved params, and anything you omit stays as it was.

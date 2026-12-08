@@ -22,6 +22,9 @@ dependencies = [
     "numpy==2.5.3",
     "trackio==0.42.0",
     "yfinance>=1.8.0",
+    "huggingface-hub>=1.33.0",
+    "psycopg[binary]>=3.3.9",
+    "holidays>=0.109",
 ]
 
 [dependency-groups]

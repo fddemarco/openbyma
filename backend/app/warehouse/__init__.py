@@ -2,7 +2,14 @@
 
 import functools
 
-from app.warehouse.duckdb_engine import DuckDBEngine, close, cursor, get_connection
+from app.warehouse.duckdb_engine import (
+    DuckDBEngine,
+    close,
+    cursor,
+    export_parquet,
+    get_connection,
+    import_parquet,
+)
 from app.warehouse.query import QUERY_DIALECT, SQLEngine, SQLWarehouse, Warehouse, quote
 
 
@@ -20,7 +27,9 @@ __all__ = [
     "Warehouse",
     "close",
     "cursor",
+    "export_parquet",
     "get_connection",
     "get_warehouse",
+    "import_parquet",
     "quote",
 ]
