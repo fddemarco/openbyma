@@ -25,6 +25,7 @@ dependencies = [
     "huggingface-hub>=1.33.0",
     "psycopg[binary]>=3.3.9",
     "holidays>=0.109",
+    "google-auth>=2.40",
 ]
 
 [dependency-groups]

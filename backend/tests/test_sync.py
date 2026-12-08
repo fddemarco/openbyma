@@ -94,7 +94,7 @@ def test_unconfigured_sync_answers_409(client: TestClient) -> None:
     assert status == {"dataset": None, "database": "sqlite", "workflow_dispatch": False}
     response = client.post("/api/sync/pull")
     assert response.status_code == 409
-    assert "HF_DATASET" in response.json()["detail"]
+    assert "GCS_BUCKET" in response.json()["detail"]
     assert client.post("/api/sync/workflow", json={}).status_code == 409
 
 

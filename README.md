@@ -117,7 +117,12 @@ DuckDB allows only **one process** to write to `data/warehouse.duckdb`. Pick the
   ```
   If you run the CLI while the API is up, it fails with a DuckDB `Could not set lock on file` error. Stop the API, or use `curl`.
 
-### Weekly workflow, Neon and the Hugging Face snapshot
+### Running on Google Cloud
+The app runs on Google Cloud: Cloud Run (API + UI, behind a Google sign-in), a weekly Cloud Run job started by Cloud Scheduler, Cloud SQL Postgres for pipelines and runs, and a private GCS bucket for the warehouse snapshot. `infra/gcp` holds the Terraform and `.github/workflows/infra.yml` deploys it on each release, with no keys or secrets in GitHub. Setup, costs, data migration and operations: [infra/gcp/README.md](infra/gcp/README.md). Locally, set `GCS_BUCKET` in `.env` (after `gcloud auth application-default login`) to make `make pull-data` / `make push-data` and the Data sync buttons use the bucket.
+
+### Weekly workflow, Neon and the Hugging Face snapshot (before Google Cloud)
+Once the repository variable `GCP_PROJECT_ID` is set, this workflow stops running and the Cloud Run job above takes over.
+
 `.github/workflows/weekly.yml` runs every Saturday (09:00 Buenos Aires) on GitHub: it restores the warehouse from a **private Hugging Face dataset** (Parquet per table, dlt's cursors included), creates the default pipelines if missing, runs `byma-candles`, `yahoo-market`, the CEDEAR sync, dbt and `indicators`, and publishes the snapshot again (history squashed to one commit, so it stays small). Pipelines and runs are stored in **Neon** Postgres, so the local app shows the workflow's runs (trigger `github`). Load steps may fail or be partial; whatever loaded is still published, and the job is marked failed.
 
 Setup (all free tiers):
@@ -127,7 +132,7 @@ Setup (all free tiers):
 4. `make seed` creates the default pipelines; `make pull-data` (or **Pull latest data** on the Calendar page) replaces the local warehouse with the snapshot. Local loads replace nothing remotely until you `make push-data`; the next weekly run starts from whatever was published last.
 
 ### Calendar and recovery runs
-The **Calendar** page shows, per market date, whether each source (BYMA, NYSE through Yahoo) is complete, partial (fewer than 90 % of a typical day's tickers), missing, closed (weekend or exchange holiday, from the `holidays` package) or not yet due. Click a day, shift-click another to select a range, then **Reload BYMA here** / **Reload NYSE here** (`POST /api/pipelines/{id}/recover`, runs on this machine) or **Reload both on GitHub** (`POST /api/sync/workflow`). A recovery run fetches that range again and merges it; the incremental cursors don't move. From the CLI: `make byma-candles ARGS="--recover-from 2026-11-02 --recover-to 2026-11-06"` (same flags for `make yahoo`), or run the workflow by hand with `recover_from` / `recover_to`.
+The **Calendar** page shows, per market date, whether each source (BYMA, NYSE through Yahoo) is complete, partial (fewer than 90 % of a typical day's tickers), missing, closed (weekend or exchange holiday, from the `holidays` package) or not yet due. Click a day, shift-click another to select a range, then **Reload BYMA here** / **Reload NYSE here** (`POST /api/pipelines/{id}/recover`, runs on this machine) or **Reload both on GitHub** (`POST /api/sync/workflow`; on Google Cloud it starts the weekly Cloud Run job). A recovery run fetches that range again and merges it; the incremental cursors don't move. From the CLI: `make byma-candles ARGS="--recover-from 2026-11-02 --recover-to 2026-11-06"` (same flags for `make yahoo`), or run the workflow by hand with `recover_from` / `recover_to`.
 
 Bridge holidays decreed late may be missing from the holiday calendar and show as missing BYMA days; a reload that loads no candles confirms the market was closed.
 

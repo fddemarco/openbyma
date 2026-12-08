@@ -4,7 +4,8 @@
 app/
   main.py          app factory; routers mounted under /api
   config.py        Settings (env / ../.env): DATA_DIR, CORS_ORIGINS, LOG_LEVEL
-  config.py        also DATABASE_URL (Neon), HF_DATASET / HF_TOKEN, GITHUB_DISPATCH_TOKEN
+  config.py        also DATABASE_URL (Cloud SQL or Neon), GCS_BUCKET / WEEKLY_JOB, HF_DATASET / HF_TOKEN,
+                   GITHUB_DISPATCH_TOKEN, STATIC_DIR (built UI served at /), RESTORE_ON_STARTUP
   db.py            app DB engine (SQLite, or Postgres/Neon from DATABASE_URL), get_session, init_db
                    (adds new nullable/defaulted columns), seed_pipelines (DEFAULT_PIPELINES)
   models.py        SQLModel tables + Create/Update/Read schemas, HasId protocol, require_id
@@ -27,8 +28,9 @@ app/
                    US ticker from BYMA's security profile and infers ratios from C/D-line prices;
                    manual rows are never overwritten
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
-                   etl.exclusive()), DatasetHub protocol + HuggingFaceHub (private only),
-                   GitHubActions (workflow_dispatch of weekly.yml)
+                   etl.exclusive()), DatasetHub protocol + GcsHub (gcp.py) / HuggingFaceHub,
+                   WorkflowDispatcher: CloudRunJob (gcp.py) / GitHubActions (weekly.yml);
+                   Google calls use REST (httpx) + a TokenSource (Application Default Credentials)
   routers/         one module per resource; each exposes `router` (indicators also serves
                    /indicators/{symbol}/targets; portfolio; search)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings)

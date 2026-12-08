@@ -1,4 +1,4 @@
-"""Moving data between this machine, the Hugging Face snapshot and the weekly workflow."""
+"""Moving data between this machine, the published snapshot and the weekly job."""
 
 import logging
 from collections.abc import Callable
@@ -7,7 +7,7 @@ import fastapi
 import httpx
 import pydantic
 
-from app import models, storage
+from app import config, models, storage
 from app.config import get_settings
 
 router = fastapi.APIRouter(prefix="/sync", tags=["sync"])
@@ -52,13 +52,19 @@ get_snapshot = configured(storage.get_snapshot)
 get_dispatcher = configured(storage.get_dispatcher)
 
 
+def dataset_of(settings: config.Settings) -> str | None:
+    if settings.gcs_bucket:
+        return f"gs://{settings.gcs_bucket}/{settings.gcs_prefix}"
+    return settings.hf_dataset
+
+
 @router.get("")
 def status() -> SyncStatus:
     settings = get_settings()
     return SyncStatus(
-        dataset=settings.hf_dataset,
+        dataset=dataset_of(settings),
         database="postgres" if settings.database_url else "sqlite",
-        workflow_dispatch=bool(settings.github_dispatch_token),
+        workflow_dispatch=bool(settings.weekly_job or settings.github_dispatch_token),
     )
 
 
@@ -94,5 +100,5 @@ def start_workflow(
         dispatcher.dispatch(inputs)
     except httpx.HTTPStatusError as error:
         raise fastapi.HTTPException(
-            502, f"GitHub answered HTTP {error.response.status_code}"
+            502, f"{error.request.url.host} answered HTTP {error.response.status_code}"
         ) from None

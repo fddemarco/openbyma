@@ -1,0 +1,6 @@
+# Only for running Terraform by hand; the infra workflow passes these from repository variables. None are secrets.
+project_id               = "openbyma-123456"
+billing_account          = "000000-000000-000000" # gcloud billing accounts list
+deployer_service_account = "terraform-deployer@openbyma-123456.iam.gserviceaccount.com"
+web_allowed_emails       = "you@gmail.com"
+image                    = "us-east1-docker.pkg.dev/openbyma-123456/openbyma/app:<commit-sha>"

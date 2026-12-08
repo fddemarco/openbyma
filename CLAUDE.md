@@ -6,6 +6,7 @@ Stack:
 - **backend/**: FastAPI (Python 3.12, uv), dlt, DuckDB, SQLModel/SQLite
 - **frontend/**: Vue 3 + Vite + TypeScript + Tailwind v4
 - **transform/**: dbt-duckdb project
+- **infra/gcp/** + **deploy/**: Terraform and the container image for Google Cloud (Cloud Run, Cloud SQL, GCS); see `infra/gcp/README.md`
 
 ## Architecture
 
@@ -34,6 +35,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | dbt build (API stopped) | `make dbt-build` |
 | Load BYMA data (API stopped; with the API up use `curl -X POST localhost:8000/api/pipelines/<id>/run`) | `make byma-candles` (`ARGS="--symbols GGAL"`) |
 | Live BYMA API smoke test | `make test-live` |
+| Terraform fmt, validate and offline plan tests | `make infra-check` |
 
 Run Python through uv (`cd backend && uv run ...`) and JS through pnpm (`cd frontend && pnpm ...`). Never use pip or npm.
 

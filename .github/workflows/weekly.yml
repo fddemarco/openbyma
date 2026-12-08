@@ -34,6 +34,8 @@ permissions:
 
 jobs:
   load:
+    # Once the app runs on Google Cloud (GCP_PROJECT_ID is set), the openbyma-weekly Cloud Run job does this instead.
+    if: vars.GCP_PROJECT_ID == ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
