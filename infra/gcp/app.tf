@@ -56,6 +56,14 @@ resource "google_secret_manager_secret_iam_member" "database_url" {
   member    = "serviceAccount:${each.value.email}"
 }
 
+# Only the weekly job sends the summary email.
+resource "google_secret_manager_secret_iam_member" "gmail_password" {
+  count     = local.email ? 1 : 0
+  secret_id = data.google_secret_manager_secret.gmail_password[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.weekly.email}"
+}
+
 # The app's Recover button starts the job with SOURCES / RECOVER_FROM / RECOVER_TO overrides.
 resource "google_cloud_run_v2_job_iam_member" "app_runs_weekly" {
   name     = google_cloud_run_v2_job.weekly.name
@@ -200,6 +208,25 @@ resource "google_cloud_run_v2_job" "weekly" {
           name  = "SOURCES"
           value = "both"
         }
+        dynamic "env" {
+          for_each = local.email ? { GMAIL_USER = var.gmail_user, SUMMARY_RECIPIENTS = var.summary_recipients } : {}
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+        dynamic "env" {
+          for_each = local.email ? [data.google_secret_manager_secret.gmail_password[0].secret_id] : []
+          content {
+            name = "GMAIL_APP_PASSWORD"
+            value_source {
+              secret_key_ref {
+                secret  = env.value
+                version = "latest"
+              }
+            }
+          }
+        }
         env {
           name = "DATABASE_URL"
           value_source {
@@ -222,6 +249,7 @@ resource "google_cloud_run_v2_job" "weekly" {
 
   depends_on = [
     google_secret_manager_secret_iam_member.database_url,
+    google_secret_manager_secret_iam_member.gmail_password,
     google_storage_bucket_iam_member.snapshot,
     google_service_account_iam_member.deployer_acts_as,
   ]

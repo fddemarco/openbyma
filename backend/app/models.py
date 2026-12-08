@@ -154,3 +154,12 @@ class CedearMappingRead(CedearMappingBase):
     exchange: str | None
     origin: MappingOrigin
     updated_at: datetime
+
+
+class SummaryTemplateRow(SQLModel, table=True):
+    """The weekly summary template edited in the web app (one row, JSON of
+    ``app.summary.Template``), so the local app and the weekly job share it."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    template: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    updated_at: datetime = Field(default_factory=utcnow)

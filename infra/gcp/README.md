@@ -36,7 +36,10 @@ job (`deploy/weekly.sh`, the same steps the GitHub weekly workflow ran).
   restores the snapshot, loads BYMA and Yahoo, syncs the CEDEAR mapping, runs dbt and the indicators, and pushes the
   snapshot back. The app's **Recover** button starts the same job with `SOURCES` / `RECOVER_FROM` / `RECOVER_TO`
   overrides. Runs are recorded in Neon with trigger `github` (the weekly job), so they show on the Runs page, here and
-  in a local app pointed at the same `DATABASE_URL`.
+  in a local app pointed at the same `DATABASE_URL`. On regular (not recovery) runs it then sends the weekly summary
+  email when `GMAIL_USER` is set: the app password comes from the Secret Manager secret `openbyma-gmail-app-password`
+  (made by `bootstrap.sh` from a hidden prompt; only the job may read it), the sender and recipients from the
+  repository variables `GMAIL_USER` and `SUMMARY_RECIPIENTS`.
   Once `GCP_PROJECT_ID` is set, the GitHub `weekly.yml` workflow stops running.
 - **App database:** stays on Neon (free tier), reached over TLS. Its connection string lives in the Secret Manager
   secret `openbyma-database-url`, which `bootstrap.sh` creates and fills from a hidden prompt, so the value never passes
@@ -70,14 +73,15 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
      GITHUB_OWNER_ID=77105949 GITHUB_ACTOR_ID=77105949 openbyma/infra/gcp/bootstrap.sh
    ```
    It checks the ids against GitHub, asks once for the Neon connection string (the one in your `.env` /
-   `NEON_DATABASE_URL`; not echoed), then creates the state bucket, the secret, the deployer account and the GitHub
+   `NEON_DATABASE_URL`) and the Gmail app password for the summary email (empty skips it; neither is echoed), then creates the state bucket, the secret, the deployer account and the GitHub
    trust, disables the default compute account, and prints the repository variables.
 3. **Protect `main` and the release tags.** Settings -> Rules -> Rulesets: a branch ruleset for `main`, and a tag
    ruleset for `v*` that restricts creations, updates and deletions, with Repository admin in the bypass list. Google
    only accepts tokens from protected refs.
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
-   `WEB_ALLOWED_EMAILS`). None is a secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
+   `WEB_ALLOWED_EMAILS`, and for the summary email `GMAIL_USER` and optionally `SUMMARY_RECIPIENTS`). None is a
+   secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
    Environments) to approve each deploy.
 5. **Dry run.** Actions -> **infra** -> Run workflow. The summary shows the plan.
 6. **Deploy.** Publish a release on a new `v*` tag. The run builds and pushes the image and applies in a few minutes;
@@ -90,8 +94,9 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
      `make pull-data`, then `GCS_BUCKET=<project-id>-openbyma-data make push-data` (GCS wins over Hugging Face when
      both are set).
    - App database: nothing to move. Pipelines, runs and the manual CEDEAR mappings stay in Neon.
-   - Then retire the old setup: the `NEON_DATABASE_URL` and `HF_TOKEN` secrets and the `HF_DATASET` variable in
-     GitHub, and the Hugging Face dataset. Keep the Neon project.
+   - Then retire the old setup: the `NEON_DATABASE_URL`, `HF_TOKEN`, `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets
+     and the `HF_DATASET` variable in GitHub (`GMAIL_USER` moves to a variable), and the Hugging Face dataset. Keep
+     the Neon project.
 9. **Check.** Open the URL and sign in; run the job once with `gcloud run jobs execute openbyma-weekly --region
    us-east1` and watch it on the Runs page.
 

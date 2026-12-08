@@ -3,7 +3,8 @@
 # the app's Recover button with SOURCES / RECOVER_FROM / RECOVER_TO overrides). Restores the
 # warehouse from the GCS snapshot, loads BYMA and Yahoo, rebuilds dbt and the indicators, and
 # publishes the snapshot again. Runs are recorded in Neon (DATABASE_URL), so the app shows
-# them. Whatever loaded is published even if a step fails; the job then exits non-zero.
+# them. Whatever loaded is published even if a step fails; the job then exits non-zero. On regular
+# runs it then sends the weekly summary email, if GMAIL_APP_PASSWORD is set.
 set -uo pipefail
 cd "$(dirname "$0")/../backend"
 
@@ -39,7 +40,11 @@ step indicators python -m scripts.load_byma indicators
 
 set -e
 python -m scripts.sync_data push --message "Weekly update ${CLOUD_RUN_EXECUTION:-manual}"
+set +e
+if [ -z "$RECOVER_FROM" ] && [ -n "${GMAIL_APP_PASSWORD:-}" ]; then
+  step summary python -m scripts.load_byma summary --send
+fi
 if [ "${#failed[@]}" -gt 0 ]; then
-  echo "Failed: ${failed[*]}. Their runs are marked failed in the app; the data that loaded was published." >&2
+  echo "Failed: ${failed[*]}. A failed load is marked failed in the app; the data that loaded was published." >&2
   exit 1
 fi

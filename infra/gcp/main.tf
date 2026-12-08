@@ -26,6 +26,7 @@ locals {
   job_name = "openbyma-weekly"
   job_path = "projects/${var.project_id}/locations/${var.region}/jobs/${local.job_name}"
   data_dir = "/tmp/openbyma" # Cloud Run's in-memory disk
+  email    = nonsensitive(var.gmail_user != "")
 }
 
 resource "google_project_service" "this" {
@@ -37,6 +38,12 @@ resource "google_project_service" "this" {
 # Created and filled by bootstrap.sh, so the connection string never passes through Terraform, its state or a plan.
 data "google_secret_manager_secret" "database_url" {
   secret_id = var.database_url_secret
+}
+
+# Only when the weekly summary email is on (var.gmail_user set).
+data "google_secret_manager_secret" "gmail_password" {
+  count     = local.email ? 1 : 0
+  secret_id = var.gmail_password_secret
 }
 
 # -- Warehouse snapshot: Parquet per table ---------------------------------------------------------------------------------

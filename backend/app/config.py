@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = BACKEND_DIR.parent
@@ -38,11 +39,23 @@ class Settings(BaseSettings):
     github_dispatch_token: str | None = None
     github_repository: str = "fddemarco/openbyma"
     github_workflow: str = "weekly.yml"
+    # Gmail account that sends the weekly summary, with an app password (not the account
+    # password). Recipients (comma-separated) default to the account itself.
+    gmail_user: str | None = None
+    gmail_app_password: str | None = None
+    summary_recipients: Annotated[list[str], NoDecode] = []
 
     @field_validator("data_dir")
     @classmethod
     def _resolve_relative_to_project(cls, value: Path) -> Path:
         return value if value.is_absolute() else (PROJECT_DIR / value).resolve()
+
+    @field_validator("summary_recipients", mode="before")
+    @classmethod
+    def _split_addresses(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [address.strip() for address in value.split(",") if address.strip()]
+        return value
 
     def sqlite_path(self) -> Path:
         return self.data_dir / "app.sqlite"

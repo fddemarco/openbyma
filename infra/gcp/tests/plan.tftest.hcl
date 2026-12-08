@@ -7,8 +7,7 @@ mock_provider "google" {
   }
   mock_data "google_secret_manager_secret" {
     defaults = {
-      id        = "projects/openbyma-test/secrets/openbyma-database-url"
-      secret_id = "openbyma-database-url"
+      id = "projects/openbyma-test/secrets/mocked"
     }
   }
 }
@@ -104,6 +103,34 @@ run "least_privilege" {
   assert {
     condition     = google_cloud_scheduler_job.weekly.http_target[0].oauth_token[0].service_account_email == "openbyma-scheduler@openbyma-test.iam.gserviceaccount.com" && google_cloud_scheduler_job.weekly.time_zone == "America/Argentina/Buenos_Aires"
     error_message = "The scheduler starts the job as its own account, on Buenos Aires time."
+  }
+}
+
+run "summary_email_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.gmail_password) == 0 && length([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e if startswith(e.name, "GMAIL")]) == 0
+    error_message = "Without gmail_user the job gets no Gmail settings."
+  }
+}
+
+run "summary_email_reads_the_password_from_secret_manager" {
+  command = plan
+
+  variables {
+    gmail_user         = "me@gmail.com"
+    summary_recipients = "me@gmail.com,friend@example.com"
+  }
+
+  assert {
+    condition     = one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "GMAIL_APP_PASSWORD"]) == "openbyma-gmail-app-password"
+    error_message = "The Gmail app password must come from Secret Manager."
+  }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.gmail_password) == 1
+    error_message = "Only the weekly job may read the Gmail password."
   }
 }
 

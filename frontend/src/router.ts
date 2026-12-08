@@ -1,10 +1,13 @@
 import { createRouter, createWebHistory } from "vue-router";
+import CedearsView from "./views/CedearsView.vue";
 import CalendarView from "./views/CalendarView.vue";
 import DataView from "./views/DataView.vue";
 import IndicatorsView from "./views/IndicatorsView.vue";
 import PipelinesView from "./views/PipelinesView.vue";
 import PortfolioView from "./views/PortfolioView.vue";
 import RunsView from "./views/RunsView.vue";
+import SpreadsView from "./views/SpreadsView.vue";
+import SummaryView from "./views/SummaryView.vue";
 import TickerView from "./views/TickerView.vue";
 
 export const routes = [
@@ -15,6 +18,9 @@ export const routes = [
   { path: "/calendar", component: CalendarView, meta: { title: "Calendar" } },
   { path: "/indicators", component: IndicatorsView, meta: { title: "Indicators" } },
   { path: "/indicators/:symbol", component: TickerView },
+  { path: "/spreads", component: SpreadsView, meta: { title: "Spreads" } },
+  { path: "/cedears", component: CedearsView, meta: { title: "CEDEARs" } },
+  { path: "/summary", component: SummaryView, meta: { title: "Summary" } },
   { path: "/portfolio", component: PortfolioView, meta: { title: "Portfolio" } },
 ];
 

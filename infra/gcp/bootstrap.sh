@@ -59,6 +59,7 @@ SA_NAME=terraform-deployer
 SA="$SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
 POOL=github
 DB_SECRET=openbyma-database-url # var.database_url_secret in variables.tf
+GMAIL_SECRET=openbyma-gmail-app-password # var.gmail_password_secret
 PROVIDER=github
 
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -121,6 +122,23 @@ else
 fi
 gcloud secrets add-iam-policy-binding "$DB_SECRET" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
   >/dev/null
+
+echo "== Weekly summary email: secret $GMAIL_SECRET (optional)"
+if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
+  echo "It exists (to change it: gcloud secrets versions add $GMAIL_SECRET --data-file=-)."
+else
+  read -rsp "Gmail app password for the weekly summary (not shown; empty to skip the email): " GMAIL_APP_PASSWORD
+  echo
+  if [ -n "$GMAIL_APP_PASSWORD" ]; then
+    gcloud secrets create "$GMAIL_SECRET" --replication-policy=user-managed --locations="$REGION"
+    printf '%s' "$GMAIL_APP_PASSWORD" | gcloud secrets versions add "$GMAIL_SECRET" --data-file=- >/dev/null
+  fi
+  unset GMAIL_APP_PASSWORD
+fi
+if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding "$GMAIL_SECRET" --member="serviceAccount:$SA" \
+    --role=roles/secretmanager.admin >/dev/null
+fi
 
 echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
 # Enabling Compute creates a "default" network in every region, with firewall rules that admit SSH, RDP and ICMP from
@@ -185,6 +203,8 @@ None of these are secrets. Add each one:
   TF_STATE_BUCKET      $BUCKET
   WEB_ALLOWED_EMAILS   <the Google accounts that may open the app, comma-separated, e.g. you@gmail.com>
   GCP_REGION           $REGION
+  GMAIL_USER           <optional: the Gmail account that sends the weekly summary; needs the secret above>
+  SUMMARY_RECIPIENTS   <optional: comma-separated recipients; default GMAIL_USER>
 
 Then run the "infra" workflow (Actions -> infra -> Run workflow) to see the plan.
 EOF

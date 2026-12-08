@@ -47,6 +47,26 @@ variable "database_url_secret" {
   default     = "openbyma-database-url"
 }
 
+variable "gmail_user" {
+  description = "Gmail account that sends the weekly summary email. Empty: no email. Its app password is the secret gmail_password_secret (bootstrap.sh)."
+  type        = string
+  default     = ""
+  sensitive   = true # kept out of plan output, which shows up in the workflow's run summary
+}
+
+variable "summary_recipients" {
+  description = "Comma-separated recipients of the weekly summary. Empty: gmail_user."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "gmail_password_secret" {
+  description = "Secret Manager secret (made by bootstrap.sh) with the Gmail app password."
+  type        = string
+  default     = "openbyma-gmail-app-password"
+}
+
 variable "weekly_schedule" {
   description = "Cron schedule of the weekly load, in Buenos Aires time. Default: Saturdays 09:00, after Friday's close."
   type        = string

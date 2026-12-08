@@ -6,7 +6,8 @@
 # protected ref: changing the triggers here, or running it from a branch, makes the sign-in fail.
 # Required repo variables: GCP_PROJECT_ID, GCP_BILLING_ACCOUNT, GCP_WIF_PROVIDER, GCP_DEPLOYER_SA, TF_STATE_BUCKET,
 # WEB_ALLOWED_EMAILS (comma-separated Google accounts that may open the app).
-# Optional: GCP_REGION (default us-east1; must match the bootstrap region). Without GCP_PROJECT_ID nothing runs.
+# Optional: GCP_REGION (default us-east1; must match the bootstrap region), GMAIL_USER and SUMMARY_RECIPIENTS (the
+# weekly summary email; its app password is a Secret Manager secret made by bootstrap.sh). Without GCP_PROJECT_ID nothing runs.
 name: infra
 
 # A manual run is a dry run: it builds the image and shows the Terraform plan, and pushes and changes nothing. A
@@ -38,6 +39,8 @@ env:
   TF_VAR_region: ${{ vars.GCP_REGION || 'us-east1' }}
   TF_VAR_deployer_service_account: ${{ vars.GCP_DEPLOYER_SA }}
   TF_VAR_web_allowed_emails: ${{ vars.WEB_ALLOWED_EMAILS }}
+  TF_VAR_gmail_user: ${{ vars.GMAIL_USER }}
+  TF_VAR_summary_recipients: ${{ vars.SUMMARY_RECIPIENTS }}
   TF_VAR_image: ${{ vars.GCP_REGION || 'us-east1' }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/openbyma/app:${{ github.sha }}
 
 jobs:

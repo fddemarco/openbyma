@@ -1,0 +1,121 @@
+{% set th = "text-align:right;padding:4px 6px;font-weight:600;color:#64748b;font-size:11px;text-transform:uppercase;border-bottom:1px solid #e2e8f0" %}
+{% set thl = "text-align:left;padding:4px 6px;font-weight:600;color:#64748b;font-size:11px;text-transform:uppercase;border-bottom:1px solid #e2e8f0" %}
+{% set td = "text-align:right;padding:4px 6px;font-family:Menlo,Consolas,monospace;border-bottom:1px solid #f1f5f9" %}
+{% set tdl = "text-align:left;padding:4px 6px;border-bottom:1px solid #f1f5f9" %}
+{% set table = "width:100%;border-collapse:collapse;font-size:13px;margin:4px 0 8px" %}
+{% set muted = "color:#64748b;font-size:12px" %}
+{% macro returns_cells(asset) %}
+{% for value in asset.returns %}<td style="{{ td }};color:{{ value | tone }}">{{ value | percent }}</td>{% endfor %}
+{% endmacro %}
+{% macro trend_cell(trend) %}
+<td style="{{ tdl }};color:{{ '#047857' if trend == 'up' else '#b91c1c' if trend == 'down' else '#475569' }}">{{ "&#9650; up" | safe if trend == "up" else "&#9660; down" | safe if trend == "down" else "mixed" }}</td>
+{% endmacro %}
+{% macro horizon_headers() %}
+{% for horizon in summary.horizons %}<th style="{{ th }}">{{ horizon }}d</th>{% endfor %}
+{% endmacro %}
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>{{ summary.subject }}</title></head>
+<body style="margin:0;padding:16px;background:#f8fafc;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
+<div style="max-width:760px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:20px 24px">
+<h1 style="font-size:20px;margin:0 0 4px">{{ summary.subject }}</h1>
+{% if summary.as_of %}
+<p style="{{ muted }};margin:0 0 12px">US prices as of {{ summary.as_of }}. Returns over {{ summary.horizons | join(", ") }} trading days.</p>
+{% endif %}
+{% if summary.intro %}<p style="font-size:14px;margin:0 0 12px">{{ summary.intro }}</p>{% endif %}
+{% for section in summary.sections %}
+<h2 style="font-size:15px;margin:18px 0 4px;padding-top:10px;border-top:2px solid #e2e8f0">{{ section.title }}</h2>
+{% for note in section.notes %}<p style="{{ muted }};margin:2px 0">{{ note }}</p>{% endfor %}
+{% if section.assets %}
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Asset</th><th style="{{ th }}">Close</th>{{ horizon_headers() }}<th style="{{ thl }}">Trend</th></tr>
+{% for asset in section.assets %}
+<tr><td style="{{ tdl }}"><b>{{ asset.symbol }}</b>{% if asset.name %} <span style="{{ muted }}">{{ asset.name }}</span>{% endif %}</td>
+<td style="{{ td }}">{{ asset.close | number }}</td>{{ returns_cells(asset) }}{{ trend_cell(asset.trend) }}</tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if section.groups %}
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Asset</th><th style="{{ th }}">Close</th>{{ horizon_headers() }}<th style="{{ thl }}">Trend</th><th style="{{ th }}">Move</th><th style="{{ th }}">Volume</th></tr>
+{% for group in section.groups %}
+{% set asset = group.leader %}
+<tr><td style="{{ tdl }}"><b>{{ asset.symbol }}</b>{% if asset.name %} <span style="{{ muted }}">{{ asset.name }}</span>{% endif %}
+{% if group.members %}<br><span style="{{ muted }}">moves with {% for member in group.members %}{{ member.symbol }} {{ member.returns[0] | percent }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}</td>
+<td style="{{ td }}">{{ asset.close | number }}</td>{{ returns_cells(asset) }}{{ trend_cell(asset.trend) }}
+<td style="{{ td }}">{% if asset.move_z is not none %}{{ asset.move_z | number(1) }} sd{% else %}-{% endif %}</td>
+<td style="{{ td }}">{% if asset.volume_ratio %}x{{ asset.volume_ratio | number(1) }}{% else %}-{% endif %}</td></tr>
+{% endfor %}
+</table>
+<p style="{{ muted }};margin:0">Move: the latest return in standard deviations of the 100 days before. Volume: 10-day average over 100-day average.</p>
+{% endif %}
+{% if section.divergences %}
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Ahead</th><th style="{{ th }}">Return</th><th style="{{ thl }}">Behind</th><th style="{{ th }}">Return</th><th style="{{ th }}">Correlation</th><th style="{{ th }}">Gap</th></tr>
+{% for pair in section.divergences %}
+<tr><td style="{{ tdl }}"><b>{{ pair.leader }}</b> <span style="{{ muted }}">{{ pair.leader_name or "" }}</span></td>
+<td style="{{ td }};color:{{ pair.leader_return | tone }}">{{ pair.leader_return | percent }}</td>
+<td style="{{ tdl }}"><b>{{ pair.laggard }}</b> <span style="{{ muted }}">{{ pair.laggard_name or "" }}</span></td>
+<td style="{{ td }};color:{{ pair.laggard_return | tone }}">{{ pair.laggard_return | percent }}</td>
+<td style="{{ td }}">{{ pair.correlation | number }}</td><td style="{{ td }}">{{ pair.z_score | number(1) }} sd</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if section.recent_earnings %}
+<p style="margin:6px 0 0;font-size:13px;font-weight:600">Reported</p>
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Company</th><th style="{{ thl }}">Date</th><th style="{{ th }}">EPS expected</th><th style="{{ th }}">EPS reported</th><th style="{{ th }}">Surprise</th></tr>
+{% for row in section.recent_earnings %}
+<tr><td style="{{ tdl }}"><b>{{ row.symbol }}</b> <span style="{{ muted }}">{{ row.name or "" }}</span></td><td style="{{ tdl }}">{{ row.earnings_at.date() }}</td>
+<td style="{{ td }}">{{ row.eps_estimate | number }}</td><td style="{{ td }}">{{ row.eps_reported | number }}</td>
+<td style="{{ td }};color:{{ row.surprise_pct | tone }}">{% if row.surprise_pct is not none %}{{ (row.surprise_pct / 100) | percent }}{% else %}-{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if section.upcoming_earnings %}
+<p style="margin:6px 0 0;font-size:13px;font-weight:600">Coming up</p>
+<table style="{{ table }}">
+{% for row in section.upcoming_earnings %}
+<tr><td style="{{ tdl }};width:90px">{{ row.earnings_at.date() }}</td><td style="{{ tdl }}"><b>{{ row.symbol }}</b> <span style="{{ muted }}">{{ row.name or "" }}</span></td>
+<td style="{{ td }}">{% if row.eps_estimate is not none %}EPS expected {{ row.eps_estimate | number }}{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if section.fundamentals %}
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Company</th><th style="{{ thl }}">Profile</th><th style="{{ th }}">Pass</th><th style="{{ thl }}">Checks</th></tr>
+{% for line in section.fundamentals %}
+<tr><td style="{{ tdl }}"><b>{{ line.symbol }}</b></td><td style="{{ tdl }};font-size:12px">{{ line.profile or "-" }}</td>
+<td style="{{ td }}">{{ line.passed }}/{{ line.checks | length }}</td>
+<td style="{{ tdl }};font-size:12px">{% for result in line.checks %}<span style="color:{{ '#94a3b8' if result.passed is none else '#047857' if result.passed else '#b91c1c' }}">{{ result | check_text }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if section.screen %}
+<p style="margin:6px 0 2px;font-size:13px"><b>Pass every check and trend up:</b>
+{% for line in section.screen %}{{ line.symbol }} <span style="{{ muted }}">({{ line.profile }})</span>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+{% if section.spreads and section.spreads.median_ccl %}
+{% set block = section.spreads %}
+<p style="margin:4px 0;font-size:13px">Median implied CCL <b>{{ block.median_ccl | number }}</b> on {{ block.trade_date }}.</p>
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Cheapest CEDEARs</th><th style="{{ th }}">vs median</th><th style="{{ th }}">D line</th><th style="{{ thl }}">Priciest CEDEARs</th><th style="{{ th }}">vs median</th><th style="{{ th }}">D line</th></tr>
+{% for index in range([block.cheapest | length, block.priciest | length] | max) %}
+<tr>
+{% for rows in (block.cheapest, block.priciest) %}
+{% if index < rows | length %}{% set row = rows[index] %}
+<td style="{{ tdl }}"><b>{{ row.byma_symbol }}</b> <span style="{{ muted }}">{{ row.us_symbol }}</span></td>
+<td style="{{ td }};color:{{ (0 - row.gap_to_median) | tone }}">{{ row.gap_to_median | percent }}</td>
+<td style="{{ td }}">{{ row.mep_gap | percent }}</td>
+{% else %}<td style="{{ tdl }}"></td><td style="{{ td }}"></td><td style="{{ td }}"></td>{% endif %}
+{% endfor %}
+</tr>
+{% endfor %}
+</table>
+<p style="{{ muted }};margin:0">Implied CCL = pesos price x ratio / US price. Below the median, the CEDEAR is cheap in pesos.</p>
+{% endif %}
+{% endfor %}
+<p style="{{ muted }};margin:20px 0 0;border-top:1px solid #e2e8f0;padding-top:8px">Built by OpenBYMA from Yahoo Finance and BYMA data, for personal use. Not investment advice.</p>
+</div>
+</body>
+</html>

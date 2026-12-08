@@ -1,0 +1,55 @@
+{{ summary.subject }}
+{% if summary.as_of %}Prices as of {{ summary.as_of }}. Returns over {{ summary.horizons | join(", ") }} trading days.{% endif %}
+
+{% if summary.intro %}{{ summary.intro }}
+
+{% endif %}
+{% for section in summary.sections %}
+== {{ section.title }} ==
+{% for note in section.notes %}{{ note }}
+{% endfor %}
+{% for asset in section.assets %}
+{{ asset.symbol }} {{ asset.close | number }} {{ asset.currency }}: {% for value in asset.returns %}{{ summary.horizons[loop.index0] }}d {{ value | percent }}{% if not loop.last %}, {% endif %}{% endfor %}; trend {{ asset.trend }}
+{% endfor %}
+{% for group in section.groups %}
+{% set asset = group.leader %}
+{{ asset.symbol }}{% if asset.name %} ({{ asset.name }}){% endif %} {{ asset.close | number }}: {% for value in asset.returns %}{{ summary.horizons[loop.index0] }}d {{ value | percent }}{% if not loop.last %}, {% endif %}{% endfor %}; trend {{ asset.trend }}{% if asset.move_z is not none %}; move {{ asset.move_z | number(1) }} sd{% endif %}{% if asset.volume_ratio %}; volume x{{ asset.volume_ratio | number(1) }}{% endif %}
+
+{% if group.members %}  moves with: {% for member in group.members %}{{ member.symbol }} {{ member.returns[0] | percent }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% endfor %}
+{% for pair in section.divergences %}
+{{ pair.leader }} {{ pair.leader_return | percent }} vs {{ pair.laggard }} {{ pair.laggard_return | percent }} (correlation {{ pair.correlation | number }}, {{ pair.z_score | number(1) }} sd)
+{% endfor %}
+{% if section.recent_earnings %}
+Reported:
+{% for row in section.recent_earnings %}
+  {{ row.symbol }} {{ row.earnings_at.date() }}: EPS {{ row.eps_reported | number }} vs {{ row.eps_estimate | number }} expected{% if row.surprise_pct is not none %} ({{ (row.surprise_pct / 100) | percent }} surprise){% endif %}
+
+{% endfor %}
+{% endif %}
+{% if section.upcoming_earnings %}
+Coming up:
+{% for row in section.upcoming_earnings %}
+  {{ row.earnings_at.date() }} {{ row.symbol }}{% if row.name %} ({{ row.name }}){% endif %}{% if row.eps_estimate is not none %}, EPS expected {{ row.eps_estimate | number }}{% endif %}
+
+{% endfor %}
+{% endif %}
+{% for line in section.fundamentals %}
+{{ line.symbol }} [{{ line.profile or "no profile" }}] {{ line.passed }}/{{ line.checks | length }} checks: {% for result in line.checks %}{{ result | check_text }}{% if result.passed is none %} ?{% elif result.passed %} ok{% else %} no{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}
+
+{% endfor %}
+{% if section.screen %}
+Pass every check and trend up: {% for line in section.screen %}{{ line.symbol }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if section.spreads and section.spreads.median_ccl %}
+Median implied CCL {{ section.spreads.median_ccl | number }} on {{ section.spreads.trade_date }}.
+Cheapest: {% for row in section.spreads.cheapest %}{{ row.byma_symbol }} {{ row.gap_to_median | percent }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+Priciest: {% for row in section.spreads.priciest %}{{ row.byma_symbol }} {{ row.gap_to_median | percent }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+
+{% endfor %}
