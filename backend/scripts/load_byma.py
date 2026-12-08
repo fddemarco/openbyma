@@ -8,23 +8,26 @@ writer process per file.
     uv run python -m scripts.load_byma yahoo --top 500 --budget-minutes 30
     uv run python -m scripts.load_byma cedears-sync
     uv run python -m scripts.load_byma indicators
+    uv run python -m scripts.load_byma summary --send
 """
 
 import logging
 import os
 from datetime import date
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from app import cedears, db, warehouse
+from app import cedears, db, market, summary, warehouse
+from app.config import get_settings
 from app.db import get_engine, init_db
 from app.etl import create_run, execute_run
 from app.etl.sources import byma
 from app.logs import configure_logging
-from app.models import DateRange, Pipeline, Run, RunStatus, RunTrigger, require_id
+from app.models import CedearMapping, DateRange, Pipeline, Run, RunStatus, RunTrigger, require_id
 
 cli = typer.Typer(help=__doc__, no_args_is_help=True, add_completion=False)
 
@@ -254,6 +257,36 @@ def indicators(
     """Rebuild analytics.indicators from the dbt marts (run dbt first)."""
     setup_logging(verbose)
     load("indicators", {"benchmark": benchmark}, dataset, full_refresh=False)
+
+
+@cli.command("summary")
+def weekly_summary(
+    send: Annotated[bool, typer.Option(help="Email it (GMAIL_USER, GMAIL_APP_PASSWORD).")] = False,
+    out: Annotated[Path | None, typer.Option(help="Also write the HTML to this file.")] = None,
+    verbose: Verbose = False,
+) -> None:
+    """Fill the saved summary template (edited on the Summary page) and print or send it."""
+    setup_logging(verbose)
+    init_db()
+    settings = get_settings()
+    with Session(get_engine()) as session:
+        spec = summary.TemplateStore(session).load()
+        mapping = list(session.exec(select(CedearMapping)).all())
+    filled = summary.SummaryBuilder(warehouse.get_warehouse(), mapping, market.NYSE.today())
+    rendered = summary.render(filled.build(spec))
+    if out:
+        out.write_text(rendered.html)
+    typer.echo(rendered.text)
+    typer.echo(f"{rendered.words} words, about {rendered.minutes} minutes to read")
+    if not send:
+        return
+    recipients = summary.recipients_from(settings.gmail_user, settings.summary_recipients)
+    if not (settings.gmail_user and settings.gmail_app_password and recipients):
+        typer.echo("GMAIL_USER and GMAIL_APP_PASSWORD are not set: not sent", err=True)
+        raise typer.Exit(1)
+    mailer = summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
+    mailer.send(rendered.subject, rendered.html, rendered.text, recipients)
+    typer.echo(f"sent to {', '.join(recipients)}")
 
 
 if __name__ == "__main__":

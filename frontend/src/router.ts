@@ -7,6 +7,7 @@ import PipelinesView from "./views/PipelinesView.vue";
 import PortfolioView from "./views/PortfolioView.vue";
 import RunsView from "./views/RunsView.vue";
 import SpreadsView from "./views/SpreadsView.vue";
+import SummaryView from "./views/SummaryView.vue";
 import TickerView from "./views/TickerView.vue";
 
 export const routes = [
@@ -19,6 +20,7 @@ export const routes = [
   { path: "/indicators/:symbol", component: TickerView },
   { path: "/spreads", component: SpreadsView, meta: { title: "Spreads" } },
   { path: "/cedears", component: CedearsView, meta: { title: "CEDEARs" } },
+  { path: "/summary", component: SummaryView, meta: { title: "Summary" } },
   { path: "/portfolio", component: PortfolioView, meta: { title: "Portfolio" } },
 ];
 

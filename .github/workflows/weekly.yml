@@ -3,6 +3,8 @@
 # pipelines are recorded in Neon (DATABASE_URL), so they show up in the local app.
 #
 # Secrets: NEON_DATABASE_URL, HF_TOKEN. Variable: HF_DATASET (e.g. fddemarco/openbyma-data).
+# Optional, for the summary email: secrets GMAIL_USER and GMAIL_APP_PASSWORD, variable
+# SUMMARY_RECIPIENTS (comma-separated; default GMAIL_USER).
 # Started by hand (Actions tab or the app's Recover button) it can be a recovery run.
 name: Weekly data
 
@@ -41,6 +43,9 @@ jobs:
       DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_DATASET: ${{ vars.HF_DATASET }}
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      SUMMARY_RECIPIENTS: ${{ vars.SUMMARY_RECIPIENTS }}
       SOURCES: ${{ inputs.sources || 'both' }}
       RECOVER_FROM: ${{ inputs.recover_from }}
       RECOVER_TO: ${{ inputs.recover_to }}
@@ -93,10 +98,16 @@ jobs:
 
       - name: Publish the warehouse snapshot
         run: uv run python -m scripts.sync_data push --message "Weekly update ${{ github.run_id }}"
+      - name: Weekly summary email
+        id: summary
+        if: env.RECOVER_FROM == '' && env.GMAIL_APP_PASSWORD != ''
+        continue-on-error: true
+        run: uv run python -m scripts.load_byma summary --send
       - name: Fail if a step failed
         if: >-
           steps.byma.outcome == 'failure' || steps.yahoo.outcome == 'failure' ||
-          steps.cedears.outcome == 'failure' || steps.transform.outcome == 'failure'
+          steps.cedears.outcome == 'failure' || steps.transform.outcome == 'failure' ||
+          steps.summary.outcome == 'failure'
         run: |
-          echo "::error::A load step failed; its run is marked failed in the app. The data that loaded was published."
+          echo "::error::A step failed (a failed load is marked failed in the app). The data that loaded was published."
           exit 1

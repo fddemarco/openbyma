@@ -28,6 +28,8 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 ## Verification
 
 - [ ] **Yahoo screener, fundamentals and earnings live:** daily candles were checked live (2026-12-06). The screener, `get_info` and `get_earnings_dates` need Yahoo's cookie and crumb (`fc.yahoo.com`, `finance.yahoo.com`), which the Claude sandbox could not reach. Check them on the first GitHub run: `instruments` should hold about 500 `most-traded` rows and `fundamentals` / `earnings` should fill.
+- [ ] **Summary email with real data:** the builder was checked on 4 US tickers and with synthetic tests; earnings and fundamentals sections were never filled from live Yahoo data (see the item above). After the first full weekly run, open the Summary page, check the reading time stays under 10 minutes, tune the defaults (liquidity floor, z-score floors, profile thresholds), and send a test email (Gmail app password in `.env`) to check how Gmail renders it.
+- [ ] **Yahoo units for `dividend_yield` and `debt_to_equity`:** the fundamentals profiles assume both are in percent (recent Yahoo answers); confirm on live rows and adjust the default thresholds if not.
 - [ ] **First weekly workflow run:** add the secrets and variable (README "Weekly workflow"), run it by hand from the Actions tab, then `make pull-data` locally and check the Calendar page.
 
 - [ ] **Weekday live-API workflow:** `.github/workflows/byma-live.yml` (runs `pytest -m live` Mon–Fri at 21:30 UTC) has never run because the repo has no GitHub remote. After pushing, trigger it once with `workflow_dispatch` and confirm it passes.
