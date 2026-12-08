@@ -19,6 +19,7 @@ from app.routers import (
     portfolio,
     runs,
     search,
+    summary,
     sync,
     transform,
 )
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
         portfolio,
         search,
         cedears,
+        summary,
         sync,
     ):
         api.include_router(module.router)

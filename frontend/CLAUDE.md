@@ -7,7 +7,7 @@ src/
   App.vue            layout shell
   views/             one component per page (PipelinesView, RunsView, DataView, CalendarView,
                      IndicatorsView, TickerView (/indicators/:symbol, not in the nav), SpreadsView,
-                     CedearsView, PortfolioView)
+                     CedearsView, SummaryView (template builder + email preview), PortfolioView)
   components/        reusable components (+ colocated *.test.ts): StatusBadge, RunWarnings, CoverageMonth,
                      HelpTip (term link + full-page explanation) + InfoTip (for catalog entries), PriceChart, EquityChart and CompareChart
                      (lightweight-charts), VegaChart (themed Vega-Lite, SVG), TargetsPanel,
@@ -19,6 +19,7 @@ src/
   lib/coverage.ts    coverage statuses (icon, label, colors), date ranges, gap days
   lib/indicators.ts  catalog grouping, chart studies, series points, value formatting, series colors
   lib/targets.ts     target methods' copy, the target cone, hit rate
+  lib/summary.ts     summary builder: criteria fields, section help, list parsing
   lib/portfolio.ts   Portfolio form <-> URL query <-> API request, metric definitions, strategy styles
   lib/vega.ts        shared Vega-Lite theme (VEGA_CONFIG) and themed()
   test/              setup.ts (canvas stub for Vega) and shared fixtures for view tests (indicatorData.ts)

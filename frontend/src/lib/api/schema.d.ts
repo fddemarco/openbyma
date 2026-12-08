@@ -509,6 +509,85 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/summary/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Template */
+    get: operations["get_template_api_summary_template_get"];
+    /** Save Template */
+    put: operations["save_template_api_summary_template_put"];
+    post?: never;
+    /**
+     * Reset Template
+     * @description Forget the saved template and return the defaults.
+     */
+    delete: operations["reset_template_api_summary_template_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/summary/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Options */
+    get: operations["options_api_summary_options_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/summary/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview
+     * @description Fill ``spec`` (saved or not) with the current data.
+     */
+    post: operations["preview_api_summary_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/summary/send": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send
+     * @description Send the saved template's summary now.
+     */
+    post: operations["send_api_summary_send_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sync": {
     parameters: {
       query?: never;
@@ -590,6 +669,64 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * AssetGroup
+     * @description A notable asset and the notable assets that move with it.
+     */
+    AssetGroup: {
+      leader: components["schemas"]["AssetLine"];
+      /** Members */
+      members: components["schemas"]["AssetLine"][];
+    };
+    /**
+     * AssetLine
+     * @description An asset's latest close and its returns over each horizon of the template.
+     */
+    AssetLine: {
+      /** Symbol */
+      symbol: string;
+      /** Name */
+      name: string | null;
+      /** Close */
+      close: number;
+      /**
+       * Returns
+       * @description Simple return over each horizon, in the template's order
+       */
+      returns: (number | null)[];
+      /**
+       * Trend
+       * @description up: close above the 50-day average, above the 200-day; down: the reverse
+       */
+      trend: string;
+      /** Dollar Volume */
+      dollar_volume: number | null;
+      /**
+       * Volume Ratio
+       * @description Average volume over 10 days / over 100 days
+       */
+      volume_ratio: number | null;
+      /**
+       * Move Z
+       * @description Return over the notable horizon in standard deviations
+       */
+      move_z: number | null;
+      /**
+       * From High
+       * @description Close / 250-day high - 1
+       */
+      from_high: number | null;
+      /**
+       * From Low
+       * @description Close / 250-day low - 1
+       */
+      from_low: number | null;
+      /**
+       * Currency
+       * @default USD
+       */
+      currency: string;
+    };
     /** Calendar */
     Calendar: {
       /**
@@ -659,6 +796,25 @@ export interface components {
        */
       ratio_estimated?: boolean;
     };
+    /** CheckResult */
+    CheckResult: {
+      /** Metric */
+      metric: string;
+      /**
+       * Comparison
+       * @enum {string}
+       */
+      comparison: "min" | "max";
+      /** Threshold */
+      threshold: number;
+      /** Value */
+      value: number | null;
+      /**
+       * Passed
+       * @description None when Yahoo has no value
+       */
+      passed: boolean | null;
+    };
     /** Column */
     Column: {
       /** Name */
@@ -713,6 +869,172 @@ export interface components {
       sources: components["schemas"]["SourceDay"][];
     };
     /**
+     * Criteria
+     * @description How assets are picked, grouped and compared. Horizons are in trading days.
+     */
+    "Criteria-Input": {
+      /** Horizons */
+      horizons?: number[];
+      /** Benchmarks */
+      benchmarks?: string[];
+      /**
+       * Min Dollar Volume
+       * @description Average US dollars traded per day over 50 days
+       * @default 100000000
+       */
+      min_dollar_volume?: number;
+      /**
+       * Include Etfs
+       * @default false
+       */
+      include_etfs?: boolean;
+      /**
+       * Notable By
+       * @default move
+       * @enum {string}
+       */
+      notable_by?: "move" | "volume" | "breakout";
+      /**
+       * Notable Horizon
+       * @default 10
+       */
+      notable_horizon?: number;
+      /**
+       * Correlation Window
+       * @description Trading days of daily returns behind correlations
+       * @default 120
+       */
+      correlation_window?: number;
+      /**
+       * Group Correlation
+       * @description Notable assets this correlated are shown as one group
+       * @default 0.75
+       */
+      group_correlation?: number;
+      /**
+       * Divergence Horizon
+       * @default 10
+       */
+      divergence_horizon?: number;
+      /**
+       * Divergence Correlation
+       * @description Minimum correlation before the divergence horizon
+       * @default 0.8
+       */
+      divergence_correlation?: number;
+      /**
+       * Divergence Max Correlation
+       * @description Above this, pairs are share classes of one company
+       * @default 0.97
+       */
+      divergence_max_correlation?: number;
+      /**
+       * Divergence Min Z
+       * @description Return gap in standard deviations of the pair's spread
+       * @default 2
+       */
+      divergence_min_z?: number;
+      /**
+       * Earnings Lookback Days
+       * @default 7
+       */
+      earnings_lookback_days?: number;
+      /**
+       * Earnings Ahead Days
+       * @default 14
+       */
+      earnings_ahead_days?: number;
+      /**
+       * Spread Min Turnover
+       * @description Pesos traded on the day, for the CEDEAR spreads
+       * @default 10000000
+       */
+      spread_min_turnover?: number;
+    };
+    /**
+     * Criteria
+     * @description How assets are picked, grouped and compared. Horizons are in trading days.
+     */
+    "Criteria-Output": {
+      /** Horizons */
+      horizons: number[];
+      /** Benchmarks */
+      benchmarks: string[];
+      /**
+       * Min Dollar Volume
+       * @description Average US dollars traded per day over 50 days
+       * @default 100000000
+       */
+      min_dollar_volume: number;
+      /**
+       * Include Etfs
+       * @default false
+       */
+      include_etfs: boolean;
+      /**
+       * Notable By
+       * @default move
+       * @enum {string}
+       */
+      notable_by: "move" | "volume" | "breakout";
+      /**
+       * Notable Horizon
+       * @default 10
+       */
+      notable_horizon: number;
+      /**
+       * Correlation Window
+       * @description Trading days of daily returns behind correlations
+       * @default 120
+       */
+      correlation_window: number;
+      /**
+       * Group Correlation
+       * @description Notable assets this correlated are shown as one group
+       * @default 0.75
+       */
+      group_correlation: number;
+      /**
+       * Divergence Horizon
+       * @default 10
+       */
+      divergence_horizon: number;
+      /**
+       * Divergence Correlation
+       * @description Minimum correlation before the divergence horizon
+       * @default 0.8
+       */
+      divergence_correlation: number;
+      /**
+       * Divergence Max Correlation
+       * @description Above this, pairs are share classes of one company
+       * @default 0.97
+       */
+      divergence_max_correlation: number;
+      /**
+       * Divergence Min Z
+       * @description Return gap in standard deviations of the pair's spread
+       * @default 2
+       */
+      divergence_min_z: number;
+      /**
+       * Earnings Lookback Days
+       * @default 7
+       */
+      earnings_lookback_days: number;
+      /**
+       * Earnings Ahead Days
+       * @default 14
+       */
+      earnings_ahead_days: number;
+      /**
+       * Spread Min Turnover
+       * @description Pesos traded on the day, for the CEDEAR spreads
+       * @default 10000000
+       */
+      spread_min_turnover: number;
+    };
+    /**
      * DateRange
      * @description Inclusive market-date range (request body of recovery runs).
      */
@@ -745,6 +1067,46 @@ export interface components {
      * @enum {string}
      */
     DayStatus: "complete" | "partial" | "missing" | "closed" | "pending";
+    /**
+     * Divergence
+     * @description Two assets correlated before the horizon whose returns parted during it.
+     */
+    Divergence: {
+      /** Leader */
+      leader: string;
+      /** Laggard */
+      laggard: string;
+      /** Leader Name */
+      leader_name: string | null;
+      /** Laggard Name */
+      laggard_name: string | null;
+      /** Correlation */
+      correlation: number;
+      /** Leader Return */
+      leader_return: number;
+      /** Laggard Return */
+      laggard_return: number;
+      /** Z Score */
+      z_score: number;
+    };
+    /** EarningsLine */
+    EarningsLine: {
+      /** Symbol */
+      symbol: string;
+      /** Name */
+      name: string | null;
+      /**
+       * Earnings At
+       * Format: date-time
+       */
+      earnings_at: string;
+      /** Eps Estimate */
+      eps_estimate: number | null;
+      /** Eps Reported */
+      eps_reported: number | null;
+      /** Surprise Pct */
+      surprise_pct: number | null;
+    };
     /** EquityPoint */
     EquityPoint: {
       /**
@@ -795,6 +1157,28 @@ export interface components {
       | "risk"
       | "econometrics"
       | "patterns";
+    /** FundamentalLine */
+    FundamentalLine: {
+      /** Symbol */
+      symbol: string;
+      /** Name */
+      name: string | null;
+      /** Sector */
+      sector: string | null;
+      /**
+       * Profile
+       * @description Label of the matching profile
+       */
+      profile: string | null;
+      /** Checks */
+      checks: components["schemas"]["CheckResult"][];
+      /** Passed */
+      passed: number;
+      /** Known */
+      known: number;
+      /** Trend */
+      trend: string | null;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1277,6 +1661,71 @@ export interface components {
       benchmark: components["schemas"]["EquityPoint"][];
       experiment: components["schemas"]["ExperimentRef"] | null;
     };
+    /** Preview */
+    Preview: {
+      summary: components["schemas"]["Summary"];
+      rendered: components["schemas"]["Rendered"];
+    };
+    /**
+     * Profile
+     * @description A kind of company with its own fundamentals checks, matched on Yahoo's sector
+     *     (and optionally industry words); the first matching profile wins.
+     */
+    "Profile-Input": {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Sectors */
+      sectors?: string[];
+      /** Industry Words */
+      industry_words?: string[];
+      /**
+       * Min Revenue Growth
+       * @description Only companies growing revenue at least this fast
+       */
+      min_revenue_growth?: number | null;
+      /** Checks */
+      checks: components["schemas"]["Threshold"][];
+    };
+    /**
+     * Profile
+     * @description A kind of company with its own fundamentals checks, matched on Yahoo's sector
+     *     (and optionally industry words); the first matching profile wins.
+     */
+    "Profile-Output": {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Sectors */
+      sectors: string[];
+      /** Industry Words */
+      industry_words: string[];
+      /**
+       * Min Revenue Growth
+       * @description Only companies growing revenue at least this fast
+       */
+      min_revenue_growth: number | null;
+      /** Checks */
+      checks: components["schemas"]["Threshold"][];
+    };
+    /** Rendered */
+    Rendered: {
+      /** Subject */
+      subject: string;
+      /** Html */
+      html: string;
+      /** Text */
+      text: string;
+      /** Words */
+      words: number;
+      /**
+       * Minutes
+       * @description Reading time at 200 words per minute
+       */
+      minutes: number;
+    };
     /** RunEntry */
     RunEntry: {
       /** Pipeline Id */
@@ -1379,6 +1828,83 @@ export interface components {
       /** Has Indicators */
       has_indicators: boolean;
     };
+    /** Section */
+    "Section-Input": {
+      kind: components["schemas"]["SectionKind"];
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled?: boolean;
+      /** Title */
+      title: string;
+      /**
+       * Limit
+       * @description Rows in the section
+       * @default 8
+       */
+      limit?: number;
+    };
+    /** Section */
+    "Section-Output": {
+      kind: components["schemas"]["SectionKind"];
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+      /** Title */
+      title: string;
+      /**
+       * Limit
+       * @description Rows in the section
+       * @default 8
+       */
+      limit: number;
+    };
+    /**
+     * SectionKind
+     * @enum {string}
+     */
+    SectionKind: "overview" | "notable" | "divergence" | "earnings" | "fundamentals" | "spreads";
+    /**
+     * SectionReport
+     * @description One section as filled in; only the field of its kind is set.
+     */
+    SectionReport: {
+      kind: components["schemas"]["SectionKind"];
+      /** Title */
+      title: string;
+      /**
+       * Notes
+       * @description Why the section is short or empty
+       */
+      notes: string[];
+      /** Assets */
+      assets: components["schemas"]["AssetLine"][];
+      /** Groups */
+      groups: components["schemas"]["AssetGroup"][];
+      /** Divergences */
+      divergences: components["schemas"]["Divergence"][];
+      /** Recent Earnings */
+      recent_earnings: components["schemas"]["EarningsLine"][];
+      /** Upcoming Earnings */
+      upcoming_earnings: components["schemas"]["EarningsLine"][];
+      /** Fundamentals */
+      fundamentals: components["schemas"]["FundamentalLine"][];
+      /** Screen */
+      screen: components["schemas"]["FundamentalLine"][];
+      spreads: components["schemas"]["SpreadsBlock"] | null;
+    };
+    /** SendResult */
+    SendResult: {
+      /** Subject */
+      subject: string;
+      /** Recipients */
+      recipients: string[];
+      /** Minutes */
+      minutes: number;
+    };
     /** SnapshotReport */
     SnapshotReport: {
       /** Tables */
@@ -1456,6 +1982,17 @@ export interface components {
       /** Unpriced */
       unpriced: number;
     };
+    /** SpreadsBlock */
+    SpreadsBlock: {
+      /** Trade Date */
+      trade_date: string | null;
+      /** Median Ccl */
+      median_ccl: number | null;
+      /** Cheapest */
+      cheapest: components["schemas"]["Spread"][];
+      /** Priciest */
+      priciest: components["schemas"]["Spread"][];
+    };
     /**
      * Strategy
      * @enum {string}
@@ -1495,6 +2032,36 @@ export interface components {
       partial_equity: components["schemas"]["EquityPoint"][];
       /** Error */
       error: string | null;
+    };
+    /** Summary */
+    Summary: {
+      /**
+       * As Of
+       * @description Latest US trading day loaded
+       */
+      as_of: string | null;
+      /** Subject */
+      subject: string;
+      /** Intro */
+      intro: string;
+      /** Horizons */
+      horizons: number[];
+      /** Sections */
+      sections: components["schemas"]["SectionReport"][];
+    };
+    /** SummaryOptions */
+    SummaryOptions: {
+      /**
+       * Metrics
+       * @description Fundamentals a check can use
+       */
+      metrics: {
+        [key: string]: string;
+      };
+      /** Mail Configured */
+      mail_configured: boolean;
+      /** Recipients */
+      recipients: string[];
     };
     /** SyncReport */
     SyncReport: {
@@ -1583,6 +2150,59 @@ export interface components {
       volatility_source: string | null;
       /** Targets */
       targets: components["schemas"]["Target"][];
+    };
+    /** Template */
+    "Template-Input": {
+      /**
+       * Subject
+       * @default OpenBYMA weekly summary, {date}
+       */
+      subject?: string;
+      /**
+       * Intro
+       * @default
+       */
+      intro?: string;
+      /** Sections */
+      sections: components["schemas"]["Section-Input"][];
+      criteria: components["schemas"]["Criteria-Input"];
+      /** Profiles */
+      profiles: components["schemas"]["Profile-Input"][];
+    };
+    /** Template */
+    "Template-Output": {
+      /**
+       * Subject
+       * @default OpenBYMA weekly summary, {date}
+       */
+      subject: string;
+      /**
+       * Intro
+       * @default
+       */
+      intro: string;
+      /** Sections */
+      sections: components["schemas"]["Section-Output"][];
+      criteria: components["schemas"]["Criteria-Output"];
+      /** Profiles */
+      profiles: components["schemas"]["Profile-Output"][];
+    };
+    /**
+     * Threshold
+     * @description One fundamentals check: ``metric`` (a column of ``yahoo.fundamentals``) at most or
+     *     at least ``value``. Yahoo gives ratios as fractions (0.15 = 15%), except
+     *     ``debt_to_equity`` and ``dividend_yield``, which are in percent.
+     */
+    Threshold: {
+      /** Metric */
+      metric: string;
+      /**
+       * Comparison
+       * @enum {string}
+       */
+      comparison: "min" | "max";
+      /** Value */
+      value: number;
     };
     /** TickerDay */
     TickerDay: {
@@ -2643,6 +3263,161 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_template_api_summary_template_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Template-Output"];
+        };
+      };
+    };
+  };
+  save_template_api_summary_template_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Template-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Template-Output"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reset_template_api_summary_template_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Template-Output"];
+        };
+      };
+    };
+  };
+  options_api_summary_options_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SummaryOptions"];
+        };
+      };
+    };
+  };
+  preview_api_summary_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Template-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Preview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  send_api_summary_send_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SendResult"];
+        };
+      };
+      /** @description Gmail is not configured */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorDetail"];
         };
       };
     };

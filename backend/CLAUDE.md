@@ -26,6 +26,9 @@ app/
   cedears/         CEDEAR -> US ticker mapping (table CedearMapping): CedearMapper.sync takes the
                    US ticker from BYMA's security profile and infers ratios from C/D-line prices;
                    manual rows are never overwritten
+  summary/         weekly summary email: Template (sections, Criteria, fundamentals Profiles; JSON in
+                   SummaryTemplateRow via TemplateStore), SummaryBuilder (SQL + numpy over yahoo.*,
+                   no LLM), render() (Jinja2 templates in summary/templates), GmailMailer (Mailer protocol)
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
                    etl.exclusive()), DatasetHub protocol + HuggingFaceHub (private only),
                    GitHubActions (workflow_dispatch of weekly.yml)
@@ -48,7 +51,7 @@ app/
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
   load_byma.py       typer CLI: candles, yahoo (both with --recover-from/--recover-to), seed,
-                     cedears-sync, indicators; runs record trigger cli (github inside Actions)
+                     cedears-sync, indicators, summary (--send); runs record trigger cli (github inside Actions)
   sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
 typings/           local .pyi stubs for untyped dependencies (read by ty and pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
