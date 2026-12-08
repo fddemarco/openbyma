@@ -2,7 +2,7 @@
 # The weekly load, run by the "openbyma-weekly" Cloud Run job (Cloud Scheduler on Saturdays, or
 # the app's Recover button with SOURCES / RECOVER_FROM / RECOVER_TO overrides). Restores the
 # warehouse from the GCS snapshot, loads BYMA and Yahoo, rebuilds dbt and the indicators, and
-# publishes the snapshot again. Runs are recorded in Cloud SQL (DATABASE_URL), so the app shows
+# publishes the snapshot again. Runs are recorded in Neon (DATABASE_URL), so the app shows
 # them. Whatever loaded is published even if a step fails; the job then exits non-zero.
 set -uo pipefail
 cd "$(dirname "$0")/../backend"

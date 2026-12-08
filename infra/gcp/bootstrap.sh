@@ -13,6 +13,7 @@
 #
 # It creates (and is safe to re-run; existing pieces are left as they are):
 #   - a versioned, private GCS bucket for the Terraform state;
+#   - a Secret Manager secret with the Neon connection string (asked for once, without echoing);
 #   - a "terraform-deployer" service account with only the roles the Terraform in this folder needs;
 #   - a Workload Identity pool that trusts GitHub's OIDC tokens only from this repository's infra workflow, run by its
 #     owner, from a release or a manual run on main, on a protected ref (see "GitHub OIDC trust" below);
@@ -57,6 +58,7 @@ BUCKET="$PROJECT_ID-tfstate"
 SA_NAME=terraform-deployer
 SA="$SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
 POOL=github
+DB_SECRET=openbyma-database-url # var.database_url_secret in variables.tf
 PROVIDER=github
 
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -67,7 +69,8 @@ BILLING="${BILLING#billingAccounts/}"
 
 echo "== APIs the deployer needs before Terraform can enable the rest"
 gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com \
-  iamcredentials.googleapis.com sts.googleapis.com storage.googleapis.com billingbudgets.googleapis.com
+  iamcredentials.googleapis.com sts.googleapis.com storage.googleapis.com billingbudgets.googleapis.com \
+  secretmanager.googleapis.com
 
 echo "== State bucket gs://$BUCKET"
 if ! gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
@@ -84,12 +87,7 @@ gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 ||
 # Terraform grants it on the app's three service accounts only. Note that serviceAccountAdmin could still grant it
 # elsewhere; the real boundary is the GitHub trust condition below.
 for role in \
-  roles/compute.networkAdmin \
-  roles/compute.securityAdmin \
-  roles/servicenetworking.networksAdmin \
-  roles/cloudsql.admin \
   roles/run.admin \
-  roles/secretmanager.admin \
   roles/storage.admin \
   roles/cloudscheduler.admin \
   roles/iam.serviceAccountAdmin \
@@ -106,11 +104,30 @@ gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAc
 gcloud billing accounts add-iam-policy-binding "$BILLING" --member="serviceAccount:$SA" \
   --role=roles/billing.costsManager >/dev/null
 
+echo "== App database: secret $DB_SECRET (the Neon connection string)"
+# Kept out of Terraform on purpose: the value never reaches the state, a plan or GitHub. The deployer may only manage
+# who reads this one secret (it grants the app and the weekly job access).
+gcloud secrets describe "$DB_SECRET" >/dev/null 2>&1 ||
+  gcloud secrets create "$DB_SECRET" --replication-policy=user-managed --locations="$REGION"
+if [ -z "$(gcloud secrets versions list "$DB_SECRET" --filter=state=enabled --format='value(name)' --limit=1)" ]; then
+  read -rsp "Neon connection string (postgresql://...; not shown): " DATABASE_URL
+  echo
+  [[ "$DATABASE_URL" == postgres://* || "$DATABASE_URL" == postgresql://* ]] ||
+    fail "that doesn't look like a Postgres connection string"
+  printf '%s' "$DATABASE_URL" | gcloud secrets versions add "$DB_SECRET" --data-file=- >/dev/null
+  unset DATABASE_URL
+else
+  echo "It already has a value (to change it: gcloud secrets versions add $DB_SECRET --data-file=-)."
+fi
+gcloud secrets add-iam-policy-binding "$DB_SECRET" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
+  >/dev/null
+
 echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
 # Enabling Compute creates a "default" network in every region, with firewall rules that admit SSH, RDP and ICMP from
-# anywhere, and a default service account that may hold Editor. Nothing runs on them. If Compute wasn't enabled yet
-# (a fresh project), run this script again after the first deploy to remove them.
-if gcloud compute networks describe default >/dev/null 2>&1; then
+# anywhere, and a default service account that may hold Editor. OpenBYMA never enables Compute, so on a fresh project
+# there is nothing to remove; this cleans up projects where it was enabled before.
+COMPUTE="$(gcloud services list --enabled --filter=config.name=compute.googleapis.com --format='value(config.name)')"
+if [ -n "$COMPUTE" ] && gcloud compute networks describe default >/dev/null 2>&1; then
   for rule in $(gcloud compute firewall-rules list --filter="network ~ /global/networks/default$" --format="value(name)"); do
     gcloud compute firewall-rules delete "$rule" --quiet
   done

@@ -5,9 +5,14 @@ mock_provider "google" {
       number = "123456789012"
     }
   }
+  mock_data "google_secret_manager_secret" {
+    defaults = {
+      id        = "projects/openbyma-test/secrets/openbyma-database-url"
+      secret_id = "openbyma-database-url"
+    }
+  }
 }
 
-mock_provider "random" {}
 
 variables {
   project_id               = "openbyma-test"
@@ -40,24 +45,12 @@ run "app_is_private_and_behind_iap" {
     error_message = "One instance only: DuckDB has a single writer and the warehouse lives in memory."
   }
 
-  assert {
-    condition     = google_cloud_run_v2_service.app.template[0].vpc_access[0].egress == "PRIVATE_RANGES_ONLY" && google_cloud_run_v2_job.weekly.template[0].template[0].vpc_access[0].egress == "PRIVATE_RANGES_ONLY"
-    error_message = "The app and the job reach Cloud SQL over the VPC."
-  }
 }
 
 run "data_stays_private" {
   command = plan
 
-  assert {
-    condition     = google_sql_database_instance.main.settings[0].ip_configuration[0].ipv4_enabled == false
-    error_message = "Cloud SQL must not have a public IP."
-  }
 
-  assert {
-    condition     = google_sql_database_instance.main.deletion_protection && google_sql_database_instance.main.settings[0].backup_configuration[0].enabled
-    error_message = "The app database must be protected from deletion and backed up."
-  }
 
   assert {
     condition     = google_storage_bucket.data.public_access_prevention == "enforced" && google_storage_bucket.data.uniform_bucket_level_access && google_storage_bucket.data.versioning[0].enabled
@@ -65,8 +58,13 @@ run "data_stays_private" {
   }
 
   assert {
-    condition     = google_sql_user.app.password == null && google_secret_manager_secret_version.database_url.secret_data == null
-    error_message = "The database password must only travel through write-only arguments."
+    condition     = one([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url" && one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"
+    error_message = "The app and the job read DATABASE_URL from the Neon secret, never from a plain value."
+  }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.database_url) == 2 && toset([for m in google_secret_manager_secret_iam_member.database_url : m.role]) == toset(["roles/secretmanager.secretAccessor"])
+    error_message = "Only the app and the weekly job may read the database URL."
   }
 
   assert {

@@ -51,7 +51,7 @@ resource "google_storage_bucket_iam_member" "snapshot" {
 
 resource "google_secret_manager_secret_iam_member" "database_url" {
   for_each  = local.workloads
-  secret_id = google_secret_manager_secret.database_url.id
+  secret_id = data.google_secret_manager_secret.database_url.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${each.value.email}"
 }
@@ -89,13 +89,6 @@ resource "google_cloud_run_v2_service" "app" {
       max_instance_count = 1 # one DuckDB writer, and the warehouse lives in the instance's memory
     }
 
-    vpc_access {
-      egress = "PRIVATE_RANGES_ONLY" # Cloud SQL over the VPC; BYMA, Yahoo and Google APIs directly
-      network_interfaces {
-        network    = local.vpc_access.network
-        subnetwork = local.vpc_access.subnetwork
-      }
-    }
 
     containers {
       image = var.image
@@ -124,7 +117,7 @@ resource "google_cloud_run_v2_service" "app" {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
-            secret  = google_secret_manager_secret.database_url.secret_id
+            secret  = data.google_secret_manager_secret.database_url.secret_id
             version = "latest"
           }
         }
@@ -154,7 +147,6 @@ resource "google_cloud_run_v2_service" "app" {
 
   depends_on = [
     google_secret_manager_secret_iam_member.database_url,
-    google_secret_manager_secret_version.database_url,
     google_storage_bucket_iam_member.snapshot,
     google_service_account_iam_member.deployer_acts_as,
   ]
@@ -191,13 +183,6 @@ resource "google_cloud_run_v2_job" "weekly" {
       timeout         = "5400s"
       max_retries     = 0 # a retry would load on top of a half-finished run; the Recover button reruns on purpose
 
-      vpc_access {
-        egress = "PRIVATE_RANGES_ONLY"
-        network_interfaces {
-          network    = local.vpc_access.network
-          subnetwork = local.vpc_access.subnetwork
-        }
-      }
 
       containers {
         image   = var.image
@@ -219,7 +204,7 @@ resource "google_cloud_run_v2_job" "weekly" {
           name = "DATABASE_URL"
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.database_url.secret_id
+              secret  = data.google_secret_manager_secret.database_url.secret_id
               version = "latest"
             }
           }
@@ -237,7 +222,6 @@ resource "google_cloud_run_v2_job" "weekly" {
 
   depends_on = [
     google_secret_manager_secret_iam_member.database_url,
-    google_secret_manager_secret_version.database_url,
     google_storage_bucket_iam_member.snapshot,
     google_service_account_iam_member.deployer_acts_as,
   ]

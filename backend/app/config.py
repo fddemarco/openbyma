@@ -16,8 +16,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Where `make trackio` serves the experiment dashboard; the Portfolio page links to it.
     trackio_url: str = "http://localhost:7860"
-    # App state (pipelines, runs, CEDEAR mapping). Unset: SQLite in DATA_DIR. On Google Cloud
-    # the Cloud SQL Postgres URL, shared by the app and the weekly job.
+    # App state (pipelines, runs, CEDEAR mapping). Unset: SQLite in DATA_DIR. In production a
+    # Neon Postgres URL, shared by the local app, the Cloud Run app and the weekly job.
     database_url: str | None = None
     # Private GCS bucket (and object prefix) that holds the warehouse tables as Parquet. Wins
     # over HF_DATASET when both are set.

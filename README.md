@@ -118,9 +118,9 @@ DuckDB allows only **one process** to write to `data/warehouse.duckdb`. Pick the
   If you run the CLI while the API is up, it fails with a DuckDB `Could not set lock on file` error. Stop the API, or use `curl`.
 
 ### Running on Google Cloud
-The app runs on Google Cloud: Cloud Run (API + UI, behind a Google sign-in), a weekly Cloud Run job started by Cloud Scheduler, Cloud SQL Postgres for pipelines and runs, and a private GCS bucket for the warehouse snapshot. `infra/gcp` holds the Terraform and `.github/workflows/infra.yml` deploys it on each release, with no keys or secrets in GitHub. Setup, costs, data migration and operations: [infra/gcp/README.md](infra/gcp/README.md). Locally, set `GCS_BUCKET` in `.env` (after `gcloud auth application-default login`) to make `make pull-data` / `make push-data` and the Data sync buttons use the bucket.
+The app runs on Google Cloud: Cloud Run (API + UI, behind a Google sign-in), a weekly Cloud Run job started by Cloud Scheduler, Neon Postgres (unchanged) for pipelines and runs, and a private GCS bucket for the warehouse snapshot. `infra/gcp` holds the Terraform and `.github/workflows/infra.yml` deploys it on each release, with no keys or secrets in GitHub. Setup, costs, data migration and operations: [infra/gcp/README.md](infra/gcp/README.md). Locally, set `GCS_BUCKET` in `.env` (after `gcloud auth application-default login`) to make `make pull-data` / `make push-data` and the Data sync buttons use the bucket.
 
-### Weekly workflow, Neon and the Hugging Face snapshot (before Google Cloud)
+### Weekly workflow and the Hugging Face snapshot (before Google Cloud)
 Once the repository variable `GCP_PROJECT_ID` is set, this workflow stops running and the Cloud Run job above takes over.
 
 `.github/workflows/weekly.yml` runs every Saturday (09:00 Buenos Aires) on GitHub: it restores the warehouse from a **private Hugging Face dataset** (Parquet per table, dlt's cursors included), creates the default pipelines if missing, runs `byma-candles`, `yahoo-market`, the CEDEAR sync, dbt and `indicators`, and publishes the snapshot again (history squashed to one commit, so it stays small). Pipelines and runs are stored in **Neon** Postgres, so the local app shows the workflow's runs (trigger `github`). Load steps may fail or be partial; whatever loaded is still published, and the job is marked failed.

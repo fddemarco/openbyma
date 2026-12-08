@@ -6,7 +6,7 @@ Stack:
 - **backend/**: FastAPI (Python 3.12, uv), dlt, DuckDB, SQLModel/SQLite
 - **frontend/**: Vue 3 + Vite + TypeScript + Tailwind v4
 - **transform/**: dbt-duckdb project
-- **infra/gcp/** + **deploy/**: Terraform and the container image for Google Cloud (Cloud Run, Cloud SQL, GCS); see `infra/gcp/README.md`
+- **infra/gcp/** + **deploy/**: Terraform and the container image for Google Cloud (Cloud Run, GCS; the app database stays on Neon); see `infra/gcp/README.md`
 
 ## Architecture
 

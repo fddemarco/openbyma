@@ -41,16 +41,10 @@ variable "web_allowed_emails" {
   }
 }
 
-variable "db_tier" {
-  description = "Cloud SQL machine type. db-f1-micro (shared core, 0.6 GB) is the cheapest, about US$9/month."
+variable "database_url_secret" {
+  description = "Secret Manager secret (made by bootstrap.sh) that holds the Neon connection string, DATABASE_URL."
   type        = string
-  default     = "db-f1-micro"
-}
-
-variable "db_password_version" {
-  description = "Bump to generate a new database password (it is write-only: never stored in the state or shown in a plan)."
-  type        = number
-  default     = 1
+  default     = "openbyma-database-url"
 }
 
 variable "weekly_schedule" {
@@ -62,5 +56,5 @@ variable "weekly_schedule" {
 variable "budget_amount_usd" {
   description = "Monthly budget. Alerts at 50%, 90% and 100% of it, counting usage paid with free-trial credits too."
   type        = number
-  default     = 20
+  default     = 10
 }

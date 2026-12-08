@@ -1,15 +1,11 @@
 terraform {
-  # 1.11+ for write-only arguments and ephemeral resources: the database password never reaches the state or a plan.
-  required_version = ">= 1.11"
+  # 1.9+ for variable validations that refer to other variables.
+  required_version = ">= 1.9"
 
   required_providers {
     google = {
       source  = "hashicorp/google"
       version = "~> 8.12"
-    }
-    random = {
-      source  = "hashicorp/random"
-      version = "~> 3.9"
     }
   }
 

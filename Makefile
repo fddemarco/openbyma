@@ -86,5 +86,5 @@ trackio: ## Serve the trackio dashboard of portfolio experiments (http://localho
 clean: ## Delete local data (SQLite, DuckDB, dlt state)
 	rm -rf data
 
-infra-check: ## Terraform fmt, validate and offline plan tests for infra/gcp (needs terraform >= 1.11)
+infra-check: ## Terraform fmt, validate and offline plan tests for infra/gcp (needs terraform >= 1.9)
 	cd infra/gcp && terraform fmt -check -recursive && terraform init -backend=false -lockfile=readonly >/dev/null && terraform validate && terraform test
