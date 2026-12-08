@@ -468,6 +468,47 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/cedears/spreads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Spreads
+     * @description Implied CCL of every priced CEDEAR on ``day`` (default: the latest day both markets
+     *     traded), its gap to the median, and the MEP line's premium, cheapest first.
+     */
+    get: operations["spreads_api_cedears_spreads_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cedears/compare/{byma_symbol}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare
+     * @description A CEDEAR's BYMA prices next to its US share over the last ``days`` days.
+     */
+    get: operations["compare_api_cedears_compare__byma_symbol__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sync": {
     parameters: {
       query?: never;
@@ -624,6 +665,40 @@ export interface components {
       name: string;
       /** Data Type */
       data_type: string;
+    };
+    /** ComparePoint */
+    ComparePoint: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Value */
+      value: number;
+    };
+    /** CompareSeries */
+    CompareSeries: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Currency */
+      currency: string;
+      /** Points */
+      points: components["schemas"]["ComparePoint"][];
+    };
+    /** Comparison */
+    Comparison: {
+      /** Byma Symbol */
+      byma_symbol: string;
+      /** Us Symbol */
+      us_symbol: string;
+      /** Name */
+      name: string | null;
+      /** Ratio */
+      ratio: number | null;
+      /** Series */
+      series: components["schemas"]["CompareSeries"][];
     };
     /** CoverageDay */
     CoverageDay: {
@@ -1342,6 +1417,44 @@ export interface components {
       counts: {
         [key: string]: number;
       };
+    };
+    /** Spread */
+    Spread: {
+      /** Byma Symbol */
+      byma_symbol: string;
+      /** Us Symbol */
+      us_symbol: string;
+      /** Name */
+      name: string | null;
+      /** Ratio */
+      ratio: number;
+      /** Ratio Estimated */
+      ratio_estimated: boolean;
+      /** Ars Close */
+      ars_close: number;
+      /** Ars Turnover */
+      ars_turnover: number;
+      /** Us Close */
+      us_close: number;
+      /** Implied Ccl */
+      implied_ccl: number;
+      /** Gap To Median */
+      gap_to_median: number;
+      /** Mep Close */
+      mep_close: number | null;
+      /** Mep Gap */
+      mep_gap: number | null;
+    };
+    /** SpreadTable */
+    SpreadTable: {
+      /** Trade Date */
+      trade_date: string | null;
+      /** Median Ccl */
+      median_ccl: number | null;
+      /** Spreads */
+      spreads: components["schemas"]["Spread"][];
+      /** Unpriced */
+      unpriced: number;
     };
     /**
      * Strategy
@@ -2466,6 +2579,70 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SyncReport"];
+        };
+      };
+    };
+  };
+  spreads_api_cedears_spreads_get: {
+    parameters: {
+      query?: {
+        day?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpreadTable"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_api_cedears_compare__byma_symbol__get: {
+    parameters: {
+      query?: {
+        days?: number;
+      };
+      header?: never;
+      path: {
+        byma_symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Comparison"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

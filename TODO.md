@@ -10,6 +10,8 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 
 ## Missing features
 
+- [ ] **CEDEAR B-class tickers:** the mapping lists second lines such as `AAPLB`, `ABNBB`, `ABTB` next to `AAPL`, `ABNB`, `ABT` (same US ticker, no ratio). Find out what they are on BYMA (a different CEDEAR program or class) and either estimate their ratio the same way or skip them in the sync.
+- [ ] **Ticker page for CEDEARs without indicators:** the BYMA / NYSE comparison shows, but the rest of the page is an error box until the `indicators` pipeline has run for that ticker. Show the price chart from the candles alone.
 - [ ] **Scheduler:** trigger `byma-candles` after the close on business days (about 18:30 Buenos Aires), then `POST /api/transform/run`, then the `indicators` pipeline (id 2), in that order. Today this needs an external cron (README "Scheduling") and three manual steps.
 - [ ] **Alerts:** per ticker, a low and a high price to buy and to sell at (prefilled from the ticker page's buy/sell targets), checked after each `byma-candles` load, with a history shown in the UI. Notify through a Telegram bot first: it only needs `TELEGRAM_BOT_TOKEN` and a chat id in `.env`, and one HTTPS call. Email (SMTP settings, deliverability) can be a second channel behind the same `Notifier` protocol. Later rules: percent-change thresholds, moving-average crosses, volume spikes (the columns exist in `analytics.indicators`).
 - [ ] **Bookkeeping:** record buys and sells (ticker, settlement, date, quantity, price, fees, currency) in SQLite, and show positions, average cost, realized and unrealized gains and losses (marked to the latest close in `analytics.indicators`), and a trade history page. Dividends, splits and ARS/USD conversion are open questions.
