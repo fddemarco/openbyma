@@ -6,9 +6,10 @@ src/
   router.ts          routes; entries with `meta.title` show up in the nav
   App.vue            layout shell
   views/             one component per page (PipelinesView, RunsView, DataView, CalendarView,
-                     IndicatorsView, TickerView (/indicators/:symbol, not in the nav), PortfolioView)
+                     IndicatorsView, TickerView (/indicators/:symbol, not in the nav), SpreadsView,
+                     CedearsView, PortfolioView)
   components/        reusable components (+ colocated *.test.ts): StatusBadge, RunWarnings, CoverageMonth,
-                     HelpTip (term link + full-page explanation) + InfoTip (for catalog entries), PriceChart and EquityChart
+                     HelpTip (term link + full-page explanation) + InfoTip (for catalog entries), PriceChart, EquityChart and CompareChart
                      (lightweight-charts), VegaChart (themed Vega-Lite, SVG), TargetsPanel,
                      TickerSearch (header combobox)
   lib/api/client.ts  typed openapi-fetch client `api` + convenience type aliases

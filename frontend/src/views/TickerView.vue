@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import InfoTip from "@/components/InfoTip.vue";
 import PriceChart from "@/components/PriceChart.vue";
+import SourceCompare from "@/components/SourceCompare.vue";
 import TargetsPanel from "@/components/TargetsPanel.vue";
 import {
   api,
@@ -263,5 +264,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
         </section>
       </aside>
     </div>
+
+    <SourceCompare :symbol="symbol" />
   </div>
 </template>
