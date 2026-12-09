@@ -3,7 +3,8 @@ import {
   balance,
   formatBalance,
   groupVotes,
-  groupsByHorizon,
+  horizonLabel,
+  sectionsOf,
   segments,
   voteOf,
 } from "@/lib/signals";
@@ -37,10 +38,18 @@ it("computes the balance and the bar's shares", () => {
   expect(segments({ positive: 0, neutral: 0, negative: 0 }).positive).toBe(0);
 });
 
-it("splits the groups by horizon, short term first", () => {
-  const sections = groupsByHorizon([
-    signalVote("sma_200", 3, 1, true, "long"),
+it("splits the groups by horizon, shortest first, then by family", () => {
+  const sections = sectionsOf([
+    signalVote("sma_200", 3, 1, true, 200),
     signalVote("ema_12", 1, -1, true),
+    signalVote("mfi", 2, 0, true, 20, "volume"),
   ]);
-  expect(sections.map((section) => section.horizon)).toEqual(["short", "long"]);
+  expect(sections.map((section) => section.horizon)).toEqual([20, 200]);
+  expect(sections[0]?.families.map((family) => family.label)).toEqual(["Trend", "Volume"]);
+});
+
+it("labels horizons with their calendar length", () => {
+  expect(horizonLabel(10)).toBe("10 bars (about 2 weeks)");
+  expect(horizonLabel(50)).toBe("50 bars (about 2 months)");
+  expect(horizonLabel(252)).toBe("252 bars (about 1 year)");
 });

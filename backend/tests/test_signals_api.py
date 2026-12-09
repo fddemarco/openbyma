@@ -44,6 +44,9 @@ def test_latest_counts_match_the_indicator_rows(built: testclient.TestClient) ->
     assert counts[0]["positive"] == bar["signals_positive"]
     assert counts[0]["negative"] == bar["signals_negative"]
     assert counts[0]["positive"] + counts[0]["neutral"] + counts[0]["negative"] > 0
+    assert sum(entry["positive"] for entry in counts[0]["horizons"]) == counts[0]["positive"]
+    statistical = built.get("/api/signals", params={"method": "statistical"}).json()
+    assert [row["symbol"] for row in statistical] == ["GGAL"]
 
 
 def test_breakdown_lists_every_vote_and_counts_only_representatives(
@@ -65,4 +68,35 @@ def test_breakdown_lists_every_vote_and_counts_only_representatives(
     first = detail["votes"][0]
     assert set(first["values"]) == set(first["columns"])
 
+    latest = built.get("/api/signals").json()[0]
+    assert (detail["positive"], detail["negative"]) == (latest["positive"], latest["negative"])
+    statistical = built.get("/api/signals/GGAL", params={"method": "statistical"}).json()
+    assert statistical["votes"][0]["method"] == "statistical"
+
     assert built.get("/api/signals/NOPE").status_code == 404
+
+
+def test_pipeline_params_set_the_horizons_and_the_method(built: testclient.TestClient) -> None:
+    params: dict[str, object] = {
+        "benchmark": "M",
+        "horizons": [10, 50, 100, 200],
+        "method": "statistical",
+    }
+    response = built.post(
+        "/api/pipelines",
+        json={
+            "name": "indicators-statistical",
+            "source": "indicators",
+            "dataset": "analytics",
+            "params": params,
+        },
+    )
+    run = pipeline_helpers.run_pipeline(built, response.json()["id"])
+    assert run["status"] == "success", run
+
+    groups = built.get("/api/signals/groups", params={"method": "statistical"}).json()
+    assert {group["horizon"] for group in groups} <= {10, 50, 100, 200}
+    assert 10 in {group["horizon"] for group in groups}
+    bar = next(row for row in built.get("/api/indicators").json() if row["symbol"] == "GGAL")
+    latest = built.get("/api/signals", params={"method": "statistical"}).json()[0]
+    assert bar["signals_positive"] == latest["positive"]

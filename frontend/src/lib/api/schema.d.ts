@@ -323,7 +323,7 @@ export interface paths {
     };
     /**
      * Groups
-     * @description Every voting indicator with its group; representatives are the ones counted.
+     * @description Every voting indicator with its grain and group; representatives are counted.
      */
     get: operations["groups_api_signals_groups_get"];
     put?: never;
@@ -1909,17 +1909,12 @@ export interface components {
       updated_at: string;
     };
     /**
-     * Horizon
-     * @description The time scale a vote speaks about, from the longest lookback it reads.
-     * @enum {string}
-     */
-    Horizon: "short" | "medium" | "long";
-    /**
      * HorizonCount
-     * @description The counted votes of one horizon (they add up to the ticker's counts).
+     * @description The counted votes of one horizon on one bar (a row of ``analytics.signal_counts``).
      */
     HorizonCount: {
-      horizon: components["schemas"]["Horizon"];
+      /** Horizon */
+      horizon: number;
       /** Positive */
       positive: number;
       /** Neutral */
@@ -3277,7 +3272,7 @@ export interface components {
     };
     /**
      * SignalBreakdown
-     * @description The counts, split by horizon, and every indicator's vote behind them.
+     * @description The counts and every indicator's vote behind them.
      */
     SignalBreakdown: {
       /** Symbol */
@@ -3310,7 +3305,7 @@ export interface components {
     };
     /**
      * SignalCount
-     * @description The latest bar of one ticker, reduced to its signal counts.
+     * @description The latest bar of one ticker, reduced to its signal counts (total and per horizon).
      */
     SignalCount: {
       /** Symbol */
@@ -3336,6 +3331,8 @@ export interface components {
       neutral: number;
       /** Negative */
       negative: number;
+      /** Horizons */
+      horizons: components["schemas"]["HorizonCount"][];
     };
     /**
      * SignalGroup
@@ -3353,7 +3350,12 @@ export interface components {
       columns: string[];
       /** Reading */
       reading: string;
-      horizon: components["schemas"]["Horizon"];
+      /** Method */
+      method: string;
+      /** Significance */
+      significance: number;
+      /** Horizon */
+      horizon: number;
       /** Bars */
       bars: number;
       /** Rule */
@@ -3368,6 +3370,11 @@ export interface components {
       coverage: number;
     };
     /**
+     * SignalMethod
+     * @enum {string}
+     */
+    SignalMethod: "standard" | "statistical";
+    /**
      * SignalVote
      * @description A ``SignalGroup`` with the indicator's vote on one bar: 1, 0, -1, or null (no data).
      */
@@ -3381,7 +3388,12 @@ export interface components {
       columns: string[];
       /** Reading */
       reading: string;
-      horizon: components["schemas"]["Horizon"];
+      /** Method */
+      method: string;
+      /** Significance */
+      significance: number;
+      /** Horizon */
+      horizon: number;
       /** Bars */
       bars: number;
       /** Rule */
@@ -4811,7 +4823,9 @@ export interface operations {
   };
   groups_api_signals_groups_get: {
     parameters: {
-      query?: never;
+      query?: {
+        method?: components["schemas"]["SignalMethod"];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -4827,11 +4841,21 @@ export interface operations {
           "application/json": components["schemas"]["SignalGroup"][];
         };
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
   };
   latest_api_signals_get: {
     parameters: {
       query?: {
+        method?: components["schemas"]["SignalMethod"];
         panel?: string | null;
       };
       header?: never;
@@ -4865,6 +4889,7 @@ export interface operations {
       query?: {
         settlement?: string;
         as_of?: string | null;
+        method?: components["schemas"]["SignalMethod"];
       };
       header?: never;
       path: {

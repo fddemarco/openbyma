@@ -6,6 +6,7 @@ import SignedChange from "@/components/SignedChange.vue";
 import {
   api,
   errorMessage,
+  type HorizonCount,
   type SignalBreakdown,
   type SignalCount,
   type SignalVote,
@@ -13,16 +14,20 @@ import {
 import { formatPct } from "@/lib/calendar";
 import { formatValue } from "@/lib/indicators";
 import {
+  METHODS,
   METHOD_TEXT,
   VOTE_STYLES,
   balance,
   describeCounts,
   formatBalance,
-  HORIZON_LABELS,
-  groupsByHorizon,
+  horizonLabel,
+  sectionsOf,
   segments,
   voteOf,
+  type Method,
 } from "@/lib/signals";
+
+const VOTES = ["positive", "neutral", "negative"] as const;
 
 const route = useRoute();
 const router = useRouter();
@@ -35,6 +40,9 @@ const expanded = ref(new Set<number>());
 
 const symbol = computed(() => (route.query.symbol ? String(route.query.symbol) : null));
 const settlement = computed(() => String(route.query.settlement ?? "24HS"));
+const method = computed<Method>(() =>
+  route.query.method === "statistical" ? "statistical" : "standard",
+);
 const search = computed(() => String(route.query.q ?? ""));
 const panel = computed(() => String(route.query.panel ?? ""));
 
@@ -47,20 +55,19 @@ const visible = computed(() => {
     .filter((row) => !query || row.symbol.includes(query))
     .filter((row) => !panel.value || row.panel === panel.value);
 });
-const sections = computed(() => (detail.value ? groupsByHorizon(detail.value.votes) : []));
-const groupCount = computed(() =>
-  sections.value.reduce((total, section) => total + section.groups.length, 0),
+const horizons = computed(() =>
+  [...new Set(rows.value.flatMap((row) => row.horizons.map((entry) => entry.horizon)))].sort(
+    (left, right) => left - right,
+  ),
 );
-
-function horizonCount(horizon: string) {
-  return (
-    detail.value?.horizons.find((entry) => entry.horizon === horizon) ?? {
-      positive: 0,
-      neutral: 0,
-      negative: 0,
-    }
-  );
-}
+const sections = computed(() => (detail.value ? sectionsOf(detail.value.votes) : []));
+const groupCount = computed(() =>
+  sections.value.reduce(
+    (total, section) =>
+      total + section.families.reduce((sum, family) => sum + family.groups.length, 0),
+    0,
+  ),
+);
 const indicatorCount = computed(() => detail.value?.votes.length ?? 0);
 
 function go(query: Record<string, string | undefined>) {
@@ -78,10 +85,21 @@ function toggle(group: number) {
   expanded.value = next;
 }
 
+function countAt(row: { horizons: HorizonCount[] }, horizon: number): HorizonCount {
+  return (
+    row.horizons.find((entry) => entry.horizon === horizon) ?? {
+      horizon,
+      positive: 0,
+      neutral: 0,
+      negative: 0,
+    }
+  );
+}
+
 function inputs(vote: SignalVote): string {
   return Object.entries(vote.values)
     .map(([column, value]) => `${column} ${formatValue(value ?? null)}`)
-    .join(" \u00b7 ");
+    .join(" · ");
 }
 
 async function load() {
@@ -90,20 +108,25 @@ async function load() {
   if (symbol.value) {
     expanded.value = new Set();
     const { data, error: failure } = await api.GET("/api/signals/{symbol}", {
-      params: { path: { symbol: symbol.value }, query: { settlement: settlement.value } },
+      params: {
+        path: { symbol: symbol.value },
+        query: { settlement: settlement.value, method: method.value },
+      },
     });
     detail.value = data ?? null;
     if (failure) error.value = errorMessage(failure);
   } else {
     detail.value = null;
-    const { data, error: failure } = await api.GET("/api/signals");
+    const { data, error: failure } = await api.GET("/api/signals", {
+      params: { query: { method: method.value } },
+    });
     if (failure) error.value = errorMessage(failure);
     else rows.value = data;
   }
   loading.value = false;
 }
 
-watch([symbol, settlement], load, { immediate: true });
+watch([symbol, settlement, method], load, { immediate: true });
 </script>
 
 <template>
@@ -111,7 +134,10 @@ watch([symbol, settlement], load, { immediate: true });
     <div class="flex flex-wrap items-end gap-3">
       <div class="mr-auto">
         <h2 class="text-lg font-semibold">
-          <RouterLink v-if="symbol" :to="{ query: {} }" class="link font-normal"
+          <RouterLink
+            v-if="symbol"
+            :to="{ query: { method: route.query.method } }"
+            class="link font-normal"
             >Signals</RouterLink
           >
           <template v-else>Signals</template>
@@ -121,16 +147,30 @@ watch([symbol, settlement], load, { immediate: true });
           How many independent indicators read each ticker as positive, neutral or negative.
           <HelpTip
             label="How the count works"
-            definition="Each counted indicator stands for a group of indicators whose votes move together, so one idea is counted once."
+            definition="Each counted indicator stands for a group of indicators of the same horizon, family and reading whose votes move together, so one idea is counted once."
             :interpretation="METHOD_TEXT"
           />
         </p>
+      </div>
+      <div class="flex items-center gap-1 text-sm" role="group" aria-label="Method">
+        <button
+          v-for="(info, key) in METHODS"
+          :key="key"
+          type="button"
+          class="btn"
+          :class="method === key ? 'border-accent bg-accent-soft font-semibold text-accent' : ''"
+          :aria-pressed="method === key"
+          :title="info.definition"
+          @click="go({ method: key === 'standard' ? undefined : key })"
+        >
+          {{ info.label }}
+        </button>
       </div>
       <template v-if="!symbol">
         <label class="text-sm">
           <span class="sr-only">Search ticker</span>
           <input
-            class="input w-40"
+            class="input w-36"
             placeholder="Search ticker"
             :value="search"
             @input="go({ q: ($event.target as HTMLInputElement).value || undefined })"
@@ -139,7 +179,7 @@ watch([symbol, settlement], load, { immediate: true });
         <label class="text-sm">
           <span class="sr-only">Panel</span>
           <select
-            class="input w-44"
+            class="input w-40"
             :value="panel"
             @change="go({ panel: ($event.target as HTMLSelectElement).value || undefined })"
           >
@@ -149,6 +189,12 @@ watch([symbol, settlement], load, { immediate: true });
         </label>
       </template>
     </div>
+    <p class="text-xs text-ink-2">
+      <HelpTip
+        :label="`${METHODS[method].label} method`"
+        :definition="METHODS[method].definition"
+      />: {{ METHODS[method].summary }}
+    </p>
 
     <p v-if="error" class="text-sm text-danger">{{ error }}</p>
     <p v-else-if="loading" class="text-sm text-ink-2">Loading&#x2026;</p>
@@ -163,7 +209,7 @@ watch([symbol, settlement], load, { immediate: true });
           </div>
         </div>
         <div
-          v-for="vote in ['positive', 'neutral', 'negative'] as const"
+          v-for="vote in VOTES"
           :key="vote"
           class="rounded-md border border-line px-4 py-2 text-center"
         >
@@ -192,73 +238,76 @@ watch([symbol, settlement], load, { immediate: true });
         <tbody v-for="section in sections" :key="section.horizon">
           <tr>
             <th colspan="4" class="bg-paper text-left">
-              <span class="font-semibold text-ink">{{
-                HORIZON_LABELS[section.horizon].title
-              }}</span>
-              <span class="ml-1 font-normal text-ink-2"
-                >({{ HORIZON_LABELS[section.horizon].scope }})</span
-              >
+              <span class="font-semibold text-ink">{{ horizonLabel(section.horizon) }}</span>
               <span
-                v-for="vote in ['positive', 'neutral', 'negative'] as const"
+                v-for="vote in VOTES"
                 :key="vote"
                 class="num ml-3 font-normal"
                 :class="VOTE_STYLES[vote].tone"
-                :title="`${horizonCount(section.horizon)[vote]} ${VOTE_STYLES[vote].text.toLowerCase()}`"
                 ><span aria-hidden="true">{{ VOTE_STYLES[vote].icon }}</span>
-                {{ horizonCount(section.horizon)[vote] }}
+                {{ countAt(detail, section.horizon)[vote] }}
                 <span class="sr-only">{{ VOTE_STYLES[vote].text }}</span></span
               >
             </th>
           </tr>
-          <template v-for="entry in section.groups" :key="entry.group">
+          <template v-for="family in section.families" :key="family.family">
             <tr>
-              <td>
-                <HelpTip
-                  :label="entry.representative.label"
-                  :meta="`Counted for group ${entry.group}: ${entry.representative.horizon} term, ${entry.representative.reading} reading, ${entry.representative.bars} bars`"
-                  :definition="entry.representative.rule"
-                  :interpretation="`Stands for ${entry.members.length} look-alike(s). It votes on ${formatPct(entry.representative.coverage, 0)} of bars.`"
-                />
-              </td>
-              <td :class="VOTE_STYLES[voteOf(entry.representative.vote)].tone">
-                <span aria-hidden="true">{{
-                  VOTE_STYLES[voteOf(entry.representative.vote)].icon
-                }}</span>
-                {{ VOTE_STYLES[voteOf(entry.representative.vote)].text }}
-              </td>
-              <td class="num text-sm text-ink-2">{{ inputs(entry.representative) }}</td>
-              <td class="text-right">
-                <button
-                  v-if="entry.members.length"
-                  type="button"
-                  class="link text-sm"
-                  :aria-expanded="expanded.has(entry.group)"
-                  @click="toggle(entry.group)"
-                >
-                  {{ entry.agreeing }} of {{ entry.members.length }} agree
-                  <template v-if="expanded.has(entry.group)">&uarr;</template>
-                  <template v-else>&darr;</template>
-                </button>
-                <span v-else class="text-sm text-ink-3">none</span>
+              <td colspan="4" class="pt-3 pb-1 text-xs font-semibold tracking-wide text-ink-2">
+                {{ family.label }}
               </td>
             </tr>
-            <template v-if="expanded.has(entry.group)">
-              <tr v-for="member in entry.members" :key="member.indicator" class="bg-sunken">
-                <td class="pl-8 text-sm">
+            <template v-for="entry in family.groups" :key="entry.group">
+              <tr>
+                <td class="pl-6">
                   <HelpTip
-                    :label="member.label"
-                    :meta="`Look-alike in group ${entry.group}, not counted`"
-                    :definition="member.rule"
-                    :interpretation="`Its votes correlate ${formatValue(member.correlation ?? null)} on average with the rest of the group. It votes on ${formatPct(member.coverage, 0)} of bars.`"
+                    :label="entry.representative.label"
+                    :meta="`Counted for group ${entry.group}: ${family.label.toLowerCase()}, ${entry.representative.reading} reading, ${entry.representative.bars} bars`"
+                    :definition="entry.representative.rule"
+                    :interpretation="`Stands for ${entry.members.length} look-alike(s). It votes on ${formatPct(entry.representative.coverage, 0)} of bars.`"
                   />
                 </td>
-                <td class="text-sm" :class="VOTE_STYLES[voteOf(member.vote)].tone">
-                  <span aria-hidden="true">{{ VOTE_STYLES[voteOf(member.vote)].icon }}</span>
-                  {{ VOTE_STYLES[voteOf(member.vote)].text }}
+                <td :class="VOTE_STYLES[voteOf(entry.representative.vote)].tone">
+                  <span aria-hidden="true">{{
+                    VOTE_STYLES[voteOf(entry.representative.vote)].icon
+                  }}</span>
+                  {{ VOTE_STYLES[voteOf(entry.representative.vote)].text }}
                 </td>
-                <td class="num text-sm text-ink-2">{{ inputs(member) }}</td>
-                <td></td>
+                <td class="num text-right text-sm text-ink-2">
+                  {{ inputs(entry.representative) }}
+                </td>
+                <td class="text-right">
+                  <button
+                    v-if="entry.members.length"
+                    type="button"
+                    class="link text-sm"
+                    :aria-expanded="expanded.has(entry.group)"
+                    @click="toggle(entry.group)"
+                  >
+                    {{ entry.agreeing }} of {{ entry.members.length }} agree
+                    <template v-if="expanded.has(entry.group)">&uarr;</template>
+                    <template v-else>&darr;</template>
+                  </button>
+                  <span v-else class="text-sm text-ink-3">none</span>
+                </td>
               </tr>
+              <template v-if="expanded.has(entry.group)">
+                <tr v-for="member in entry.members" :key="member.indicator" class="bg-sunken">
+                  <td class="pl-12 text-sm">
+                    <HelpTip
+                      :label="member.label"
+                      :meta="`Look-alike in group ${entry.group}, not counted`"
+                      :definition="member.rule"
+                      :interpretation="`Its votes correlate ${formatValue(member.correlation ?? null)} on average with the rest of the group. It votes on ${formatPct(member.coverage, 0)} of bars.`"
+                    />
+                  </td>
+                  <td class="text-sm" :class="VOTE_STYLES[voteOf(member.vote)].tone">
+                    <span aria-hidden="true">{{ VOTE_STYLES[voteOf(member.vote)].icon }}</span>
+                    {{ VOTE_STYLES[voteOf(member.vote)].text }}
+                  </td>
+                  <td class="num text-right text-sm text-ink-2">{{ inputs(member) }}</td>
+                  <td></td>
+                </tr>
+              </template>
             </template>
           </template>
         </tbody>
@@ -277,10 +326,11 @@ watch([symbol, settlement], load, { immediate: true });
             <th>Ticker</th>
             <th class="text-right">Close</th>
             <th class="text-right">1d</th>
-            <th class="text-right">Positive</th>
-            <th class="text-right">Neutral</th>
-            <th class="text-right">Negative</th>
-            <th class="w-64">Balance</th>
+            <th v-for="horizon in horizons" :key="horizon" class="text-right">
+              <span :title="horizonLabel(horizon)">{{ horizon }} bars</span>
+            </th>
+            <th class="text-right">Total</th>
+            <th class="w-56">Balance</th>
           </tr>
         </thead>
         <tbody>
@@ -292,7 +342,9 @@ watch([symbol, settlement], load, { immediate: true });
           >
             <td>
               <RouterLink
-                :to="{ query: { symbol: row.symbol, settlement: row.settlement } }"
+                :to="{
+                  query: { ...route.query, symbol: row.symbol, settlement: row.settlement },
+                }"
                 class="font-semibold text-accent hover:underline"
                 @click.stop
                 >{{ row.symbol }}</RouterLink
@@ -304,15 +356,25 @@ watch([symbol, settlement], load, { immediate: true });
               <SignedChange :value="row.daily_return" :text="formatPct(row.daily_return)" />
             </td>
             <td
-              v-for="vote in ['positive', 'neutral', 'negative'] as const"
-              :key="vote"
-              class="text-right num"
-              :class="VOTE_STYLES[vote].tone"
+              v-for="horizon in horizons"
+              :key="horizon"
+              class="text-right num text-sm"
+              :aria-label="`${horizon} bars: ${describeCounts(countAt(row, horizon))}`"
             >
-              <span class="mr-0.5 text-[0.8em]" aria-hidden="true">{{
-                VOTE_STYLES[vote].icon
-              }}</span
-              >{{ row[vote] }}
+              <span v-for="vote in VOTES" :key="vote" class="ml-1.5" :class="VOTE_STYLES[vote].tone"
+                ><span class="text-[0.8em]" aria-hidden="true">{{ VOTE_STYLES[vote].icon }}</span
+                >{{ countAt(row, horizon)[vote] }}</span
+              >
+            </td>
+            <td class="text-right num" :aria-label="describeCounts(row)">
+              <span
+                v-for="vote in VOTES"
+                :key="vote"
+                class="ml-1.5 font-semibold"
+                :class="VOTE_STYLES[vote].tone"
+                ><span class="text-[0.8em]" aria-hidden="true">{{ VOTE_STYLES[vote].icon }}</span
+                >{{ row[vote] }}</span
+              >
             </td>
             <td>
               <div class="flex items-center gap-2">
@@ -338,8 +400,9 @@ watch([symbol, settlement], load, { immediate: true });
       </table>
       <p class="text-xs text-ink-2">
         Latest traded bar per ticker ({{ visible.length }} of {{ rows.length }}), most positive on
-        balance first. Each count covers the independent indicators that have data on that bar;
-        click a ticker to see what is behind it.
+        balance first. Counts are &#x25b2; positive, &#x25cf; neutral, &#x25bc; negative, per
+        horizon and in total; indicators still warming up are left out. Click a ticker to see what
+        is behind them.
       </p>
     </template>
   </section>

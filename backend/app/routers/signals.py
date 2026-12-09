@@ -1,27 +1,29 @@
 """Signal counts: how many decorrelated indicators read positive, neutral and negative.
 
-``analytics.indicators`` carries the counts on every bar and ``analytics.signal_groups``
-says which indicator stands for which group (both written by the ``indicators`` pipeline).
+The ``indicators`` pipeline writes ``analytics.signal_counts`` (counts per bar, horizon and
+method) and ``analytics.signal_groups`` (which indicator stands for which group).
 """
 
 import datetime
 
 import fastapi
-import polars as pl
 import pydantic
 
 from app import indicators, models, warehouse
 
 router = fastapi.APIRouter(prefix="/signals", tags=["signals"])
 
-SCHEMA, INDICATORS, GROUPS = "analytics", "indicators", "signal_groups"
+SCHEMA, INDICATORS = "analytics", "indicators"
+GROUPS, COUNTS = "signal_groups", "signal_counts"
+# Enough history for the rules that scale an oscillator by its own typical size.
+HISTORY_BARS = 130
 NOT_BUILT = (
     "Signals have not been built yet: run the `indicators` pipeline (after byma-candles and dbt)."
 )
 
 
 class SignalCount(pydantic.BaseModel):
-    """The latest bar of one ticker, reduced to its signal counts."""
+    """The latest bar of one ticker, reduced to its signal counts (total and per horizon)."""
 
     model_config = models.READ_CONFIG
 
@@ -35,76 +37,122 @@ class SignalCount(pydantic.BaseModel):
     positive: int
     neutral: int
     negative: int
+    horizons: list[indicators.HorizonCount]
 
 
-class HorizonCount(pydantic.BaseModel):
-    """The counted votes of one horizon (they add up to the ticker's counts)."""
+class SignalBreakdown(SignalCount):
+    """The counts and every indicator's vote behind them."""
 
-    model_config = models.READ_CONFIG
+    votes: list[indicators.SignalVote]
 
-    horizon: indicators.Horizon
+
+class LatestRow(pydantic.BaseModel):
+    symbol: str
+    settlement: str
+    currency: str | None
+    panel: str | None
+    trade_date: datetime.date
+    close: float
+    daily_return: float | None
+    horizon: int
     positive: int
     neutral: int
     negative: int
 
 
-class SignalBreakdown(SignalCount):
-    """The counts, split by horizon, and every indicator's vote behind them."""
-
-    horizons: list[HorizonCount]
-    votes: list[indicators.SignalVote]
-
-
-def require_tables(store: warehouse.Warehouse) -> tuple[str, str]:
-    if not {INDICATORS, GROUPS} <= store.tables(SCHEMA):
+def require_tables(store: warehouse.Warehouse) -> None:
+    if not {INDICATORS, GROUPS, COUNTS} <= store.tables(SCHEMA):
         raise fastapi.HTTPException(404, NOT_BUILT)
-    return warehouse.quote(SCHEMA, INDICATORS), warehouse.quote(SCHEMA, GROUPS)
 
 
-COUNT_COLUMNS = """
-    symbol, settlement, currency, panel, trade_date, close, daily_return,
-    COALESCE(signals_positive, 0) AS positive,
-    COALESCE(signals_neutral, 0) AS neutral,
-    COALESCE(signals_negative, 0) AS negative
-"""
+def read_groups(
+    store: warehouse.Warehouse, method: indicators.SignalMethod
+) -> list[indicators.SignalGroup]:
+    return store.rows(
+        indicators.SignalGroup,
+        f"""
+        SELECT * FROM {warehouse.quote(SCHEMA, GROUPS)} WHERE method = :method
+        ORDER BY "group", representative DESC, indicator
+        """,
+        method=method.value,
+    )
+
+
+def summarize(rows: list[LatestRow]) -> list[SignalCount]:
+    """Rows of one ticker per horizon, folded into one ``SignalCount`` per ticker."""
+    tickers: dict[tuple[str, str], SignalCount] = {}
+    for row in rows:
+        horizon = indicators.HorizonCount(
+            horizon=row.horizon, positive=row.positive, neutral=row.neutral, negative=row.negative
+        )
+        current = tickers.get((row.symbol, row.settlement))
+        if current is None:
+            tickers[(row.symbol, row.settlement)] = SignalCount.model_validate(
+                row.model_dump() | {"horizons": [horizon]}
+            )
+            continue
+        current.positive += row.positive
+        current.neutral += row.neutral
+        current.negative += row.negative
+        current.horizons.append(horizon)
+    return list(tickers.values())
 
 
 @router.get("/groups")
 def groups(
+    method: indicators.SignalMethod = indicators.SignalMethod.standard,
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
 ) -> list[indicators.SignalGroup]:
-    """Every voting indicator with its group; representatives are the ones counted."""
-    _, table = require_tables(store)
-    return store.rows(
-        indicators.SignalGroup,
-        f'SELECT * FROM {table} ORDER BY "group", representative DESC, indicator',
-    )
+    """Every voting indicator with its grain and group; representatives are counted."""
+    require_tables(store)
+    return read_groups(store, method)
 
 
 @router.get("")
 def latest(
+    method: indicators.SignalMethod = indicators.SignalMethod.standard,
     panel: str | None = None,
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
 ) -> list[SignalCount]:
     """The counts on every ticker's latest bar, most positive on balance first."""
-    table, _ = require_tables(store)
+    require_tables(store)
     filters: dict[str, object] = {"panel": panel} if panel else {}
-    panel_filter = "AND panel = :panel" if panel else ""
-    return store.rows(
-        SignalCount,
+    panel_filter = "AND bars.panel = :panel" if panel else ""
+    rows = store.rows(
+        LatestRow,
         f"""
-        SELECT {COUNT_COLUMNS} FROM (
-            SELECT *, ROW_NUMBER() OVER (
-                PARTITION BY symbol, settlement ORDER BY trade_date DESC
-            ) AS bar_rank
-            FROM {table}
-        ) AS ranked
-        WHERE bar_rank = 1 {panel_filter}
-        ORDER BY COALESCE(signals_positive, 0) - COALESCE(signals_negative, 0) DESC,
-                 avg_turnover_20 DESC NULLS LAST, symbol
+        WITH ranked AS (
+            SELECT symbol, settlement, currency, panel, trade_date, close, daily_return,
+                   avg_turnover_20,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY symbol, settlement ORDER BY trade_date DESC
+                   ) AS bar_rank
+            FROM {warehouse.quote(SCHEMA, INDICATORS)}
+        ), totals AS (
+            SELECT symbol, settlement, trade_date,
+                   SUM(positive) - SUM(negative) AS balance
+            FROM {warehouse.quote(SCHEMA, COUNTS)}
+            WHERE method = :method
+            GROUP BY symbol, settlement, trade_date
+        )
+        SELECT bars.symbol, bars.settlement, bars.currency, bars.panel, bars.trade_date,
+               bars.close, bars.daily_return, counts.horizon, counts.positive,
+               counts.neutral, counts.negative
+        FROM ranked AS bars
+        JOIN {warehouse.quote(SCHEMA, COUNTS)} AS counts
+          ON counts.symbol = bars.symbol AND counts.settlement = bars.settlement
+         AND counts.trade_date = bars.trade_date AND counts.method = :method
+        JOIN totals
+          ON totals.symbol = bars.symbol AND totals.settlement = bars.settlement
+         AND totals.trade_date = bars.trade_date
+        WHERE bars.bar_rank = 1 {panel_filter}
+        ORDER BY totals.balance DESC, bars.avg_turnover_20 DESC NULLS LAST, bars.symbol,
+                 counts.horizon
         """,
+        method=method.value,
         **filters,
     )
+    return summarize(rows)
 
 
 @router.get("/{symbol}")
@@ -112,84 +160,70 @@ def breakdown(
     symbol: str,
     settlement: str = "24HS",
     as_of: datetime.date | None = None,
+    method: indicators.SignalMethod = indicators.SignalMethod.standard,
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
 ) -> SignalBreakdown:
     """The counts on the latest bar up to ``as_of``, with each indicator's vote and inputs."""
-    table, groups_table = require_tables(store)
+    require_tables(store)
     bounds = {"as_of": as_of} if as_of else {}
     as_of_filter = "AND trade_date <= :as_of" if as_of else ""
-    bar = store.frame(
+    history = store.frame(
         f"""
-        SELECT * FROM {table}
-        WHERE symbol = :symbol AND settlement = :settlement {as_of_filter}
-        ORDER BY trade_date DESC
-        LIMIT 1
+        SELECT * FROM (
+            SELECT * FROM {warehouse.quote(SCHEMA, INDICATORS)}
+            WHERE symbol = :symbol AND settlement = :settlement {as_of_filter}
+            ORDER BY trade_date DESC
+            LIMIT :count
+        ) AS recent
+        ORDER BY trade_date
         """,
         symbol=symbol,
         settlement=settlement,
+        count=HISTORY_BARS,
         **bounds,
     )
-    if bar.is_empty():
+    if history.is_empty():
         raise fastapi.HTTPException(404, f"No signals for {symbol} {settlement}")
-    members = store.rows(
-        indicators.SignalGroup,
-        f'SELECT * FROM {groups_table} ORDER BY "group", representative DESC, indicator',
-    )
-    votes = cast_votes(bar, members)
-    return SignalBreakdown.model_validate(
-        counts(bar) | {"horizons": by_horizon(votes), "votes": votes},
-    )
-
-
-def counts(bar: pl.DataFrame) -> dict[str, object]:
-    row = bar.row(0, named=True)
-    return {
-        name: row[name]
-        for name in (
-            "symbol",
-            "settlement",
-            "currency",
-            "panel",
-            "trade_date",
-            "close",
-            "daily_return",
-        )
-    } | {
-        "positive": row["signals_positive"] or 0,
-        "neutral": row["signals_neutral"] or 0,
-        "negative": row["signals_negative"] or 0,
-    }
-
-
-def cast_votes(
-    bar: pl.DataFrame, members: list[indicators.SignalGroup]
-) -> list[indicators.SignalVote]:
-    """Each member's vote on ``bar``; rules unknown to this version are left out."""
+    members = read_groups(store, method)
     rules = {rule.key: rule for rule in indicators.RULES}
     known = [member for member in members if member.indicator in rules]
-    table = indicators.vote_table(bar, [rules[member.indicator] for member in known])
-    row = bar.row(0, named=True)
-    return [
+    significance = known[0].significance if known else indicators.SIGNIFICANCE
+    table = indicators.vote_table(
+        history, method, significance, [rules[member.indicator] for member in known]
+    )
+    row = history.row(-1, named=True)
+    votes = [
         indicators.SignalVote.model_validate(
             member.model_dump()
             | {
-                "vote": table[member.indicator][0],
-                "values": {column: row.get(column) for column in member.columns},
+                "vote": table[member.indicator][-1],
+                "values": {name: row.get(name) for name in member.columns},
             }
         )
         for member in known
     ]
-
-
-def by_horizon(votes: list[indicators.SignalVote]) -> list[HorizonCount]:
+    horizons = sorted({member.horizon for member in known})
     counted = [vote for vote in votes if vote.representative]
-    return [
-        HorizonCount(
+    per_horizon = [
+        indicators.HorizonCount(
             horizon=horizon,
-            positive=sum(vote.vote == 1 for vote in mine),
-            neutral=sum(vote.vote == 0 for vote in mine),
-            negative=sum(vote.vote == -1 for vote in mine),
+            positive=sum(vote.vote == 1 for vote in counted if vote.horizon == horizon),
+            neutral=sum(vote.vote == 0 for vote in counted if vote.horizon == horizon),
+            negative=sum(vote.vote == -1 for vote in counted if vote.horizon == horizon),
         )
-        for horizon in indicators.Horizon
-        if (mine := [vote for vote in counted if vote.horizon == horizon])
+        for horizon in horizons
     ]
+    return SignalBreakdown(
+        symbol=symbol,
+        settlement=settlement,
+        currency=row["currency"],
+        panel=row["panel"],
+        trade_date=row["trade_date"],
+        close=row["close"],
+        daily_return=row["daily_return"],
+        positive=sum(entry.positive for entry in per_horizon),
+        neutral=sum(entry.neutral for entry in per_horizon),
+        negative=sum(entry.negative for entry in per_horizon),
+        horizons=per_horizon,
+        votes=votes,
+    )

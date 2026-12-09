@@ -2,11 +2,19 @@
 
 from app.indicators.builder import IndicatorBuilder, MissingInputError
 from app.indicators.catalog import CATALOG
-from app.indicators.decorrelation import CLUSTER_CORRELATION, COUNT_COLUMNS, count, select
+from app.indicators.decorrelation import (
+    COUNT_COLUMNS,
+    DEFAULT_HORIZONS,
+    SignalSettings,
+    count,
+    horizon_counts,
+    horizon_of,
+    select,
+)
 from app.indicators.engine import COLUMNS, MIN_BARS, SCHEMA, compute
 from app.indicators.models import (
     Family,
-    Horizon,
+    HorizonCount,
     IndicatorBar,
     IndicatorInfo,
     Kind,
@@ -15,46 +23,38 @@ from app.indicators.models import (
     SignalVote,
     TrendRegime,
     VolatilityRegime,
-    horizon_of,
 )
-from app.indicators.votes import (
-    RULES,
-    LevelRule,
-    Reading,
-    RegimeRule,
-    Rule,
-    ZoneRule,
-    vote_table,
-)
+from app.indicators.votes import RULES, SIGNIFICANCE, Reading, Rule, SignalMethod, vote_table
 
 __all__ = [
     "CATALOG",
-    "CLUSTER_CORRELATION",
     "COLUMNS",
     "COUNT_COLUMNS",
+    "DEFAULT_HORIZONS",
     "RULES",
+    "SIGNIFICANCE",
     "MIN_BARS",
     "SCHEMA",
     "Family",
-    "Horizon",
-    "horizon_of",
+    "HorizonCount",
     "IndicatorBar",
     "IndicatorBuilder",
     "IndicatorInfo",
     "Kind",
-    "LevelRule",
     "MissingInputError",
     "Pane",
     "Reading",
-    "RegimeRule",
     "Rule",
     "SignalGroup",
+    "SignalMethod",
+    "SignalSettings",
     "SignalVote",
     "TrendRegime",
     "VolatilityRegime",
-    "ZoneRule",
     "compute",
     "count",
+    "horizon_counts",
+    "horizon_of",
     "select",
     "vote_table",
 ]

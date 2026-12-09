@@ -1,6 +1,5 @@
-import type { SignalCount, SignalVote } from "@/lib/api/client";
-
-type Horizon = SignalVote["horizon"];
+import type { Family, SignalCount, SignalVote } from "@/lib/api/client";
+import { FAMILY_LABELS } from "@/lib/indicators";
 
 export type Vote = "positive" | "neutral" | "negative" | "missing";
 
@@ -55,21 +54,70 @@ export function groupVotes(votes: SignalVote[]): VoteGroup[] {
     );
 }
 
-export const HORIZON_LABELS: Record<Horizon, { title: string; scope: string }> = {
-  short: { title: "Short term", scope: "up to 14 bars: the next days" },
-  medium: { title: "Medium term", scope: "15 to 60 bars: the next weeks" },
-  long: { title: "Long term", scope: "more than 60 bars: the regime" },
+export type Method = "standard" | "statistical";
+
+export const METHODS: Record<Method, { label: string; summary: string; definition: string }> = {
+  standard: {
+    label: "Standard",
+    summary: "the usual chart-reading rules, as TradingView's Technical Ratings apply them.",
+    definition:
+      "TradingView's Technical Ratings rules where TradingView rates the indicator (price " +
+      "above or below a moving average; RSI below 30 and rising, above 70 and falling; " +
+      "Stochastic below 20 with %K above %D; MACD above or below its signal...), and the " +
+      "zones in each indicator's catalog entry for the rest.",
+  },
+  statistical: {
+    label: "Statistical",
+    summary: "neutral unless the reading is significant at 95% against noise.",
+    definition:
+      "A reading is neutral unless it is too large to be noise. Distances from an average " +
+      "and returns are measured against a random walk with the ticker's own volatility, " +
+      "zero-line oscillators (MACD, PPO, TRIX, TSI, force index...) against their own " +
+      "typical size over 120 bars, and the vote stays neutral while the z-score is below " +
+      "1.96 (95% two-sided). Bounded oscillators and on/off states keep their standard rule.",
+  },
 };
 
-const HORIZON_ORDER: Horizon[] = ["short", "medium", "long"];
+/** A horizon in bars, with its rough calendar length: "20 bars (about 1 month)". */
+export function horizonLabel(bars: number): string {
+  if (bars < 21) {
+    const weeks = Math.max(1, Math.round(bars / 5));
+    return `${bars} bars (about ${weeks} week${weeks === 1 ? "" : "s"})`;
+  }
+  if (bars < 252) {
+    const months = Math.round(bars / 21);
+    return `${bars} bars (about ${months} month${months === 1 ? "" : "s"})`;
+  }
+  const years = Math.round(bars / 252);
+  return `${bars} bars (about ${years} year${years === 1 ? "" : "s"})`;
+}
 
-/** ``groupVotes`` split by horizon, short term first; horizons without votes are left out. */
-export function groupsByHorizon(votes: SignalVote[]): { horizon: Horizon; groups: VoteGroup[] }[] {
+export interface FamilySection {
+  family: Family;
+  label: string;
+  groups: VoteGroup[];
+}
+
+/** Groups by horizon (shortest first), then by family in catalog order. */
+export function sectionsOf(votes: SignalVote[]): { horizon: number; families: FamilySection[] }[] {
   const groups = groupVotes(votes);
-  return HORIZON_ORDER.map((horizon) => ({
+  const horizons = [...new Set(groups.map((entry) => entry.representative.horizon))].sort(
+    (left, right) => left - right,
+  );
+  const families = Object.keys(FAMILY_LABELS) as Family[];
+  return horizons.map((horizon) => ({
     horizon,
-    groups: groups.filter((entry) => entry.representative.horizon === horizon),
-  })).filter((entry) => entry.groups.length);
+    families: families
+      .map((family) => ({
+        family,
+        label: FAMILY_LABELS[family],
+        groups: groups.filter(
+          (entry) =>
+            entry.representative.horizon === horizon && entry.representative.family === family,
+        ),
+      }))
+      .filter((section) => section.groups.length),
+  }));
 }
 
 /** Positive minus negative. */
@@ -102,11 +150,12 @@ export function describeCounts(row: Pick<SignalCount, "positive" | "neutral" | "
 export const METHOD_TEXT =
   "Many indicators restate each other: the close above its 12-bar EMA, above its 10-bar KAMA " +
   "and above the Parabolic SAR are mostly one fact. Each indicator first gets a vote " +
-  "(positive, neutral or negative) from the reading its catalog entry describes. Votes are " +
-  "only compared within the same grain: the same horizon (short, up to 14 bars; medium, 15 to " +
-  "60; long, more than 60) and the same reading (trend, or overbought/oversold, which bets " +
-  "against the trend). Within a grain, votes that move together over every ticker and day " +
-  "(average absolute correlation of 0.6 or more) form a group, and only one member per group " +
-  "is counted: the one that best stands for the others and has data on most bars. Nothing is " +
-  "removed: open a ticker to see the counts per horizon, every group and the look-alikes " +
-  "behind each counted vote.";
+  "(positive, neutral or negative) under the chosen method. Each vote then goes to the " +
+  "horizon nearest its lookback (20, 50 and 200 bars by default: about a month, a quarter " +
+  "and a year; set them in the indicators pipeline's params). Votes are only compared " +
+  "within the same horizon, family (trend, momentum, volume...) and reading (trend, or " +
+  "overbought/oversold, which bets against the trend). Within that grain, votes that move " +
+  "together over every ticker and day (average absolute correlation of 0.6 or more) form a " +
+  "group, and only one member per group is counted: the one that best stands for the " +
+  "others and has data on most bars. Indicators still warming up are left out. Nothing is " +
+  "removed: open a ticker to see the counts per horizon, every group and its look-alikes.";

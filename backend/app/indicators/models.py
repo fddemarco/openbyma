@@ -43,23 +43,6 @@ class VolatilityRegime(enum.StrEnum):
     high = "high"
 
 
-class Horizon(enum.StrEnum):
-    """The time scale a vote speaks about, from the longest lookback it reads."""
-
-    short = "short"  # up to 14 bars: the next days
-    medium = "medium"  # 15 to 60 bars: the next weeks
-    long = "long"  # more than 60 bars: the regime
-
-
-SHORT_BARS, MEDIUM_BARS = 14, 60
-
-
-def horizon_of(bars: int) -> Horizon:
-    if bars <= SHORT_BARS:
-        return Horizon.short
-    return Horizon.medium if bars <= MEDIUM_BARS else Horizon.long
-
-
 class Kind(enum.StrEnum):
     """How an indicator is read."""
 
@@ -252,7 +235,9 @@ class SignalGroup(pydantic.BaseModel):
     # The ``analytics.indicators`` columns the vote reads (comma-separated in the table).
     columns: list[str]
     reading: str  # trend: high is bullish; contrarian: high is overbought
-    horizon: Horizon
+    method: str  # standard (TradingView and catalog zones) or statistical (significance)
+    significance: float  # the |z| the statistical method needs
+    horizon: int  # the horizon, in bars, nearest to the vote's lookback
     bars: int  # the longest lookback the vote reads
     rule: str  # when the vote is positive, neutral or negative, in words
     group: int
@@ -268,6 +253,17 @@ class SignalGroup(pydantic.BaseModel):
     def row(self) -> dict[str, Any]:
         """The flat ``analytics.signal_groups`` row (dlt would turn a list into a child table)."""
         return self.model_dump(mode="json") | {"columns": ",".join(self.columns)}
+
+
+class HorizonCount(pydantic.BaseModel):
+    """The counted votes of one horizon on one bar (a row of ``analytics.signal_counts``)."""
+
+    model_config = app_models.READ_CONFIG
+
+    horizon: int
+    positive: int
+    neutral: int
+    negative: int
 
 
 class SignalVote(SignalGroup):

@@ -67,7 +67,9 @@ INPUT_COLUMNS = (
 )
 
 
-def compute(bars: pl.DataFrame) -> pl.DataFrame:
+def compute(
+    bars: pl.DataFrame, signals: decorrelation.SignalSettings | None = None
+) -> pl.DataFrame:
     """Every indicator for ``bars`` (``INPUT_COLUMNS``, traded days only), one row per bar.
 
     ``benchmark_level`` is the index level on the bar's date, null where the ticker is
@@ -103,5 +105,7 @@ def compute(bars: pl.DataFrame) -> pl.DataFrame:
     cleaned = result.with_columns(
         pl.when(pl.col(name).is_finite()).then(pl.col(name)).alias(name) for name in floats
     )
-    counted = decorrelation.count(cleaned, decorrelation.select(cleaned))
+    settings = signals or decorrelation.SignalSettings()
+    groups = decorrelation.select(cleaned, settings)
+    counted = decorrelation.count(cleaned, groups, settings)
     return counted.select(COLUMNS).cast(SCHEMA)

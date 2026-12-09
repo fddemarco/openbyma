@@ -31,7 +31,7 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 
 ## Verification
 
-- [ ] **Signal groups on real data:** the decorrelation (`analytics.signal_groups`) was checked on synthetic random walks only (BYMA was unreachable from the sandbox). After the next `indicators` run, open the Signals page and check the groups make sense (moving averages together, oscillators split), that SMA 200 and 12-1 momentum are not chosen as representatives while their history is short, and tune `CLUSTER_CORRELATION` (0.6) if too many or too few groups form.
+- [ ] **Signal groups on real data:** the votes, the decorrelation (`analytics.signal_groups`) and both methods were checked on synthetic random walks only (BYMA was unreachable from the sandbox). After the next `indicators` run, open the Signals page in both methods: check the groups make sense, how many votes the statistical method leaves non-neutral on trending tickers, that SMA 200 and 12-1 momentum don't leave the long horizon empty while history is short, and tune the 0.6 correlation and the default horizons (20, 50, 200). The Ichimoku spans are compared as stored; check whether `senkou_a` / `senkou_b` hold the value plotted at the bar (shifted 26 bars) as TradingView's rule assumes.
 
 - [ ] **Strategy analytics on real data:** the deflated Sharpe ratio, bootstrap ranges, sweeps and the new predefined strategies were checked on random-walk prices only. After the next weekly load, open the Strategies page and check that dual momentum finds EFA, EEM and IEF (default Yahoo ETFs), that inverse volatility and HRP differ from equal weight when holdings are more than 4 (with 3 holdings the 25% cap makes all three identical), and that the summary's "Strong trends" list is short and sensible.
 

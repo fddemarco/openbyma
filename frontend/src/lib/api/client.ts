@@ -37,6 +37,7 @@ export type TickerDay = Schemas["TickerDay"];
 export type IndicatorBar = Schemas["IndicatorBar"];
 export type IndicatorInfo = Schemas["IndicatorInfo"];
 export type SignalCount = Schemas["SignalCount"];
+export type HorizonCount = Schemas["HorizonCount"];
 export type SignalBreakdown = Schemas["SignalBreakdown"];
 export type SignalGroup = Schemas["SignalGroup"];
 export type SignalVote = Schemas["SignalVote"];
