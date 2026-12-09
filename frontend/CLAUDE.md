@@ -6,6 +6,7 @@ src/
   router.ts          routes; entries with `meta.title` show up in the nav
   App.vue            layout shell
   views/             one component per page (PipelinesView, RunsView, DataView, CalendarView,
+                     SignalsView (/signals: counts, ?symbol= drills down to groups and look-alikes),
                      IndicatorsView, TickerView (/indicators/:symbol, not in the nav), SpreadsView,
                      CedearsView, SummaryView (template builder + email preview), PortfolioView,
                      HoldingsView, StrategiesView, StrategyView (/strategies/:key, editor at /strategies/new),
@@ -21,6 +22,7 @@ src/
   lib/calendar.ts    calendar helpers: month grid, shade buckets + validated blue ramp, % formatting
   lib/coverage.ts    coverage statuses (icon, label, colors), date ranges, gap days
   lib/indicators.ts  catalog grouping, chart studies, series points, value formatting, series colors
+  lib/signals.ts     vote styles (icon + word + color), grouping votes by look-alikes, count bar shares
   lib/targets.ts     target methods' copy, the target cone, hit rate
   lib/summary.ts     summary builder: criteria fields, section help, list parsing
   lib/portfolio.ts   Portfolio form <-> URL query <-> API request, metric definitions, strategy styles

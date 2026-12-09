@@ -69,7 +69,7 @@ dbt models (`make dbt-build` with the API stopped, or `curl -X POST localhost:80
 | `marts.daily_returns` | daily bars of traded days per ticker, `turnover`, `previous_close` and `daily_return` (fraction) since the previous traded day |
 | `marts.index_daily_returns` | daily index closes and returns; `is_series_break` marks moves above 50 % (the `M` rebase) and their return is null |
 
-The `indicators` pipeline (`make indicators` with the API stopped, or **Run** on the Pipelines page) reads those marts and writes **`analytics.indicators`**: one row per ticker and traded day with 118 columns (59 tickers, 10,335 rows on 2026-10-25). It is rebuilt from scratch on every run and takes about 7 seconds.
+The `indicators` pipeline (`make indicators` with the API stopped, or **Run** on the Pipelines page) reads those marts and writes **`analytics.indicators`**: one row per ticker and traded day with 121 columns (59 tickers, 10,335 rows on 2026-10-25). It is rebuilt from scratch on every run and takes about 7 seconds.
 
 | Family | Examples | Computed with |
 |---|---|---|
@@ -83,8 +83,11 @@ The `indicators` pipeline (`make indicators` with the API stopped, or **Run** on
 | Risk | VaR, CVaR, CDaR, EVaR, Ulcer index, semi-deviation, max drawdown | skfolio |
 | Econometrics | GARCH(1,1) volatility and forecast, ADF / KPSS / variance-ratio p-values | arch |
 | Patterns | the 61 TA-Lib candlestick patterns, summarized as bullish / bearish lists and a score | TA-Lib |
+| Signal counts | `signals_positive`, `signals_neutral`, `signals_negative`: how many decorrelated indicators read the bar bullish, neutral or bearish | polars, numpy |
 
 Windows count **traded bars** (no-trade days are left out). Indicators need history: with the YTD load (~200 bars), `sma_200`, `momentum_12_1`, `max_drawdown_252` and the volatility percentile are mostly empty; load more with `make byma-candles ARGS="--since 2024-11-01 --full-refresh"`. GARCH is fit once on each ticker's whole history (descriptive, not a backtestable forecast). The catalog (`GET /api/indicators/catalog`, `backend/app/indicators/catalog.py`) documents every column.
+
+**Signal counts.** 36 directional indicators each get a vote, +1 / 0 / -1, from the reading their catalog entry describes (`backend/app/indicators/votes.py`: the close more than 1 % above or below an average, RSI beyond 30 / 70 read as oversold / overbought, MACD above or below zero...). Columns that measure size rather than direction (volatility, risk, p-values) have no vote. Many votes restate each other, so the pipeline correlates every pair of votes over all tickers and days (pairs with fewer than 250 common bars count as unrelated), groups them by average-linkage clustering on the absolute correlation (threshold 0.6), and counts one member per group: the one with the highest mean correlation to its group times its coverage (`decorrelation.py`). Clustering was chosen over PCA because a principal component has no reading of its own, so it can't vote without an arbitrary threshold; a representative is a real indicator you can chart. The groups are recomputed on every run and stored in **`analytics.signal_groups`** (indicator, label, group, representative, mean correlation, coverage, rule in words). A vote still warming up (null inputs) is in none of the three counts. The Signals page shows the counts per ticker by default and drills down to the counted indicators, then to every look-alike; the API is `GET /api/signals`, `/api/signals/groups` and `/api/signals/{symbol}`.
 
 Three pipelines are configured (`make seed` creates the missing ones with these params). They are rows in the app database (SQLite, or Neon with `DATABASE_URL`), editable in the UI:
 

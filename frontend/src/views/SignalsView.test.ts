@@ -1,0 +1,84 @@
+import { fireEvent, render, screen, within } from "@testing-library/vue";
+import { beforeEach, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { api, type SignalBreakdown, type SignalCount } from "@/lib/api/client";
+import { signalVote } from "@/test/signalData";
+import SignalsView from "@/views/SignalsView.vue";
+
+vi.mock("@/lib/api/client", async (original) => ({
+  ...(await original<typeof import("@/lib/api/client")>()),
+  api: { GET: vi.fn() },
+}));
+
+function count(symbol: string, positive: number, neutral: number, negative: number): SignalCount {
+  return {
+    symbol,
+    settlement: "24HS",
+    currency: "ARS",
+    panel: "leading-equity",
+    trade_date: "2026-12-04",
+    close: 100,
+    daily_return: 0.01,
+    positive,
+    neutral,
+    negative,
+  };
+}
+
+const rows = [count("GGAL", 5, 2, 1), count("YPFD", 1, 3, 4)];
+const detail: SignalBreakdown = {
+  ...count("GGAL", 1, 1, 0),
+  votes: [
+    signalVote("close_vs_ema_12", 1, 1, true),
+    signalVote("close_vs_sma_20", 1, 1),
+    signalVote("close_vs_psar", 1, -1),
+    signalVote("rsi_14", 2, 0, true),
+  ],
+};
+
+beforeEach(() => {
+  vi.mocked(api.GET).mockImplementation((async (path: string) =>
+    path === "/api/signals" ? { data: rows } : { data: detail }) as never);
+});
+
+async function renderView(query = "") {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/signals", component: SignalsView },
+      { path: "/indicators/:symbol", component: { template: "<div />" } },
+    ],
+  });
+  await router.push(`/signals${query}`);
+  render(SignalsView, { global: { plugins: [router] } });
+  return router;
+}
+
+it("shows only the counts by default", async () => {
+  await renderView();
+  await screen.findByText("GGAL");
+  const ggal = screen.getAllByRole("row")[1]!;
+  expect(within(ggal).getByText("5")).toBeTruthy();
+  expect(within(ggal).getByRole("img").getAttribute("aria-label")).toBe(
+    "5 positive, 2 neutral, 1 negative",
+  );
+  expect(within(ggal).getByText("+4")).toBeTruthy();
+  expect(screen.queryByText("Counted indicator")).toBeNull();
+});
+
+it("drills down to the counted indicators, then to their look-alikes", async () => {
+  const router = await renderView();
+  await fireEvent.click(await screen.findByText("YPFD"));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.symbol).toBe("YPFD"));
+  await screen.findByText("Counted indicator");
+
+  expect(screen.getByText("CLOSE_VS_EMA_12")).toBeTruthy();
+  expect(screen.queryByText("CLOSE_VS_PSAR")).toBeNull();
+  const toggle = screen.getByRole("button", { name: /1 of 2 agree/ });
+  await fireEvent.click(toggle);
+  expect(screen.getByText("CLOSE_VS_PSAR")).toBeTruthy();
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("link", { name: /All 4 indicators/ }).getAttribute("href")).toBe(
+    "/indicators/GGAL?settlement=24HS",
+  );
+});

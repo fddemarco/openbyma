@@ -2,6 +2,7 @@
 
 import datetime
 import enum
+from typing import Any
 
 import pydantic
 
@@ -19,6 +20,7 @@ class Family(enum.StrEnum):
     risk = "risk"
     econometrics = "econometrics"
     patterns = "patterns"
+    signals = "signals"
 
 
 class Pane(enum.StrEnum):
@@ -208,8 +210,49 @@ class IndicatorBar(pydantic.BaseModel):
     cdl_bearish: str | None = None
     cdl_score: float | None = None
 
+    signals_positive: int | None = None
+    signals_neutral: int | None = None
+    signals_negative: int | None = None
+
 
 TEXT_COLUMNS = frozenset(
     {"symbol", "settlement", "currency", "panel", "trend_regime", "vol_regime"}
     | {"cdl_bullish", "cdl_bearish"}
 )
+
+
+class SignalGroup(pydantic.BaseModel):
+    """One voting indicator, the group of look-alikes it belongs to, and its role there.
+
+    A row of ``analytics.signal_groups``.
+    """
+
+    model_config = app_models.READ_CONFIG
+
+    indicator: str  # the rule's key
+    label: str
+    family: Family
+    # The ``analytics.indicators`` columns the vote reads (comma-separated in the table).
+    columns: list[str]
+    reading: str  # trend: high is bullish; contrarian: high is overbought
+    rule: str  # when the vote is positive, neutral or negative, in words
+    group: int
+    representative: bool  # its vote is the one counted for the group
+    correlation: float | None  # mean |correlation| with the other members; null when alone
+    coverage: float  # share of bars where it votes
+
+    @pydantic.field_validator("columns", mode="before")
+    @classmethod
+    def split_columns(cls, value: object) -> object:
+        return value.split(",") if isinstance(value, str) else value
+
+    def row(self) -> dict[str, Any]:
+        """The flat ``analytics.signal_groups`` row (dlt would turn a list into a child table)."""
+        return self.model_dump(mode="json") | {"columns": ",".join(self.columns)}
+
+
+class SignalVote(SignalGroup):
+    """A ``SignalGroup`` with the indicator's vote on one bar: 1, 0, -1, or null (no data)."""
+
+    vote: int | None
+    values: dict[str, float | str | None]  # the input columns' readings on that bar

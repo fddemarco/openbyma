@@ -19,6 +19,9 @@ app/
     trend.py … patterns.py  one module per family: frame of one ticker in, columns added
     engine.py        compute(): runs the families per ticker (order matters), final schema
     builder.py       IndicatorBuilder: reads marts.daily_returns + the benchmark via Warehouse
+    votes.py         RULES: a +1/0/-1 vote per directional indicator (LevelRule, ZoneRule, RegimeRule)
+    decorrelation.py select(): groups correlated votes, one representative each (analytics.signal_groups);
+                     count(): signals_positive/neutral/negative, added by compute()
   targets/         buy/sell targets per horizon: TargetMethod protocol + volatility / trend / ATR bands,
                    plan() (realized closes for past dates)
   portfolio/       universe filter (liquidity, panel, currency), skfolio strategies, walk-forward
@@ -58,7 +61,8 @@ app/
         client.py      YahooApi protocol, YFinanceClient
         universe.py    DEFAULT_ETFS, build_universe (top by traded value + ETFs + CEDEAR underlyings)
         source.py      Budget, CandleLoader, SnapshotLoader, the yahoo_market @dlt.source
-      indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators (replace)
+      indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators and
+                     analytics.signal_groups (replace)
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
   load_byma.py       typer CLI: candles, yahoo (both with --recover-from/--recover-to), seed,
@@ -86,6 +90,7 @@ Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`
 
 ## Indicators, targets, portfolio
 - A new indicator: add the column to `IndicatorBar` (`indicators/models.py`), compute it in its family module, and add a `CATALOG` entry (family, kind, pane, plain-language definition and interpretation). `test_every_indicator_column_is_in_the_catalog` keeps the three in sync. Library calls (TA-Lib, arch, skfolio) take numpy arrays from `arrays.Prices` / `arrays.floats` and return through `arrays.column` (NaN -> null).
+- A new vote: add a rule to `votes.RULES` reading existing columns; the grouping and the counts pick it up on the next `indicators` run.
 - A new target method: implement `targets.TargetMethod.band` and register it in `METHODS` and the `Method` enum.
 - A new strategy: add it to `portfolio.Strategy`, `STRATEGIES` (label, description) and `estimator()`. Optimizer failures are reported per strategy, not raised.
 - A new named-strategy rule (`app.strategies`): add the parameter to `InvestmentStrategy` and `RULE_FIELDS` (so it changes the fingerprint), apply it in `weights.target()` using only rows up to the decision day, add its history to `lookback_days()`, describe it in `describe()`, and add it to `sweep.parameters()` / `GRIDS` if it is numeric. Every predefined strategy needs an evidence text, references and an honest `strength`.

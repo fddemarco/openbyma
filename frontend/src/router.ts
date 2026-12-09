@@ -8,6 +8,7 @@ import PipelinesView from "./views/PipelinesView.vue";
 import PortfolioView from "./views/PortfolioView.vue";
 import RulesView from "./views/RulesView.vue";
 import RunsView from "./views/RunsView.vue";
+import SignalsView from "./views/SignalsView.vue";
 import SpreadsView from "./views/SpreadsView.vue";
 import StrategiesView from "./views/StrategiesView.vue";
 import StrategyView from "./views/StrategyView.vue";
@@ -20,6 +21,7 @@ export const routes = [
   { path: "/runs", component: RunsView, meta: { title: "Runs" } },
   { path: "/data", component: DataView, meta: { title: "Data" } },
   { path: "/calendar", component: CalendarView, meta: { title: "Calendar" } },
+  { path: "/signals", component: SignalsView, meta: { title: "Signals" } },
   { path: "/indicators", component: IndicatorsView, meta: { title: "Indicators" } },
   { path: "/indicators/:symbol", component: TickerView },
   { path: "/spreads", component: SpreadsView, meta: { title: "Spreads" } },
