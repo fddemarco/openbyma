@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCell, formatDuration } from "./format";
+import { changeDirection, formatCell, formatDuration } from "./format";
 
 describe("formatDuration", () => {
   it("formats seconds, minutes and hours", () => {
@@ -19,5 +19,15 @@ describe("formatCell", () => {
     expect(formatCell(null)).toBe("∅");
     expect(formatCell({ a: 1 })).toBe('{"a":1}');
     expect(formatCell(3.5)).toBe("3.5");
+  });
+});
+
+describe("changeDirection", () => {
+  it("points up, down or flat", () => {
+    expect(changeDirection(0.01)).toBe("gain");
+    expect(changeDirection(-0.01)).toBe("loss");
+    expect(changeDirection(0)).toBe("flat");
+    expect(changeDirection(null)).toBe("flat");
+    expect(changeDirection(Number.NaN)).toBe("flat");
   });
 });

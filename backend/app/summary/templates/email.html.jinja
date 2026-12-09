@@ -1,14 +1,14 @@
-{% set th = "text-align:right;padding:4px 6px;font-weight:600;color:#64748b;font-size:11px;text-transform:uppercase;border-bottom:1px solid #e2e8f0" %}
-{% set thl = "text-align:left;padding:4px 6px;font-weight:600;color:#64748b;font-size:11px;text-transform:uppercase;border-bottom:1px solid #e2e8f0" %}
-{% set td = "text-align:right;padding:4px 6px;font-family:Menlo,Consolas,monospace;border-bottom:1px solid #f1f5f9" %}
-{% set tdl = "text-align:left;padding:4px 6px;border-bottom:1px solid #f1f5f9" %}
+{% set th = "text-align:right;padding:4px 6px;font-weight:600;color:" ~ colors.ink_2 ~ ";font-size:12px;border-bottom:1px solid " ~ colors.line %}
+{% set thl = "text-align:left;padding:4px 6px;font-weight:600;color:" ~ colors.ink_2 ~ ";font-size:12px;border-bottom:1px solid " ~ colors.line %}
+{% set td = "text-align:right;padding:4px 6px;font-variant-numeric:tabular-nums;white-space:nowrap;border-bottom:1px solid " ~ colors.line_soft %}
+{% set tdl = "text-align:left;padding:4px 6px;border-bottom:1px solid " ~ colors.line_soft %}
 {% set table = "width:100%;border-collapse:collapse;font-size:13px;margin:4px 0 8px" %}
-{% set muted = "color:#64748b;font-size:12px" %}
+{% set muted = "color:" ~ colors.ink_2 ~ ";font-size:12px" %}
 {% macro returns_cells(asset) %}
-{% for value in asset.returns %}<td style="{{ td }};color:{{ value | tone }}">{{ value | percent }}</td>{% endfor %}
+{% for value in asset.returns %}<td style="{{ td }};color:{{ value | tone }}">{{ value | arrow }}{{ value | percent }}</td>{% endfor %}
 {% endmacro %}
 {% macro trend_cell(trend) %}
-<td style="{{ tdl }};color:{{ '#047857' if trend == 'up' else '#b91c1c' if trend == 'down' else '#475569' }}">{{ "&#9650; up" | safe if trend == "up" else "&#9660; down" | safe if trend == "down" else "mixed" }}</td>
+<td style="{{ tdl }};color:{{ colors.gain if trend == 'up' else colors.loss if trend == 'down' else colors.ink_2 }}">{{ "&#9650; up" | safe if trend == "up" else "&#9660; down" | safe if trend == "down" else "mixed" }}</td>
 {% endmacro %}
 {% macro horizon_headers() %}
 {% for horizon in summary.horizons %}<th style="{{ th }}">{{ horizon }}d</th>{% endfor %}
@@ -16,15 +16,19 @@
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>{{ summary.subject }}</title></head>
-<body style="margin:0;padding:16px;background:#f8fafc;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
-<div style="max-width:760px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:20px 24px">
-<h1 style="font-size:20px;margin:0 0 4px">{{ summary.subject }}</h1>
+<body style="margin:0;padding:16px;background:{{ colors.paper }};font-family:{{ colors.font }};color:{{ colors.ink }}">
+<div style="max-width:760px;margin:0 auto;background:{{ colors.surface }};border:1px solid {{ colors.line }};border-radius:8px;padding:20px 24px">
+<table role="presentation" style="border-collapse:collapse;margin:0 0 16px"><tr>
+<td style="width:22px;height:22px;padding:0;background:{{ colors.ink }};border-radius:5px;text-align:center;vertical-align:middle;line-height:0;font-size:0"><span style="display:inline-block;width:4px;height:7px;margin:0 2px 0 0;background:{{ colors.surface }};border-radius:1px;vertical-align:middle"></span><span style="display:inline-block;width:4px;height:10px;margin:-3px 0 0;background:{{ colors.mark_up }};border-radius:1px;vertical-align:middle"></span></td>
+<td style="padding:0 0 0 8px;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:{{ colors.ink }}">OpenBYMA</td>
+</tr></table>
+<h1 style="font-size:22px;line-height:28px;font-weight:600;letter-spacing:-0.015em;margin:0 0 4px">{{ summary.subject }}</h1>
 {% if summary.as_of %}
 <p style="{{ muted }};margin:0 0 12px">US prices as of {{ summary.as_of }}. Returns over {{ summary.horizons | join(", ") }} trading days.</p>
 {% endif %}
 {% if summary.intro %}<p style="font-size:14px;margin:0 0 12px">{{ summary.intro }}</p>{% endif %}
 {% for section in summary.sections %}
-<h2 style="font-size:15px;margin:18px 0 4px;padding-top:10px;border-top:2px solid #e2e8f0">{{ section.title }}</h2>
+<h2 style="font-size:16px;font-weight:600;margin:20px 0 4px;padding-top:12px;border-top:1px solid {{ colors.line }}">{{ section.title }}</h2>
 {% for note in section.notes %}<p style="{{ muted }};margin:2px 0">{{ note }}</p>{% endfor %}
 {% if section.assets %}
 <table style="{{ table }}">
@@ -54,9 +58,9 @@
 <tr><th style="{{ thl }}">Ahead</th><th style="{{ th }}">Return</th><th style="{{ thl }}">Behind</th><th style="{{ th }}">Return</th><th style="{{ th }}">Correlation</th><th style="{{ th }}">Gap</th></tr>
 {% for pair in section.divergences %}
 <tr><td style="{{ tdl }}"><b>{{ pair.leader }}</b> <span style="{{ muted }}">{{ pair.leader_name or "" }}</span></td>
-<td style="{{ td }};color:{{ pair.leader_return | tone }}">{{ pair.leader_return | percent }}</td>
+<td style="{{ td }};color:{{ pair.leader_return | tone }}">{{ pair.leader_return | arrow }}{{ pair.leader_return | percent }}</td>
 <td style="{{ tdl }}"><b>{{ pair.laggard }}</b> <span style="{{ muted }}">{{ pair.laggard_name or "" }}</span></td>
-<td style="{{ td }};color:{{ pair.laggard_return | tone }}">{{ pair.laggard_return | percent }}</td>
+<td style="{{ td }};color:{{ pair.laggard_return | tone }}">{{ pair.laggard_return | arrow }}{{ pair.laggard_return | percent }}</td>
 <td style="{{ td }}">{{ pair.correlation | number }}</td><td style="{{ td }}">{{ pair.z_score | number(1) }} sd</td></tr>
 {% endfor %}
 </table>
@@ -68,7 +72,7 @@
 {% for row in section.recent_earnings %}
 <tr><td style="{{ tdl }}"><b>{{ row.symbol }}</b> <span style="{{ muted }}">{{ row.name or "" }}</span></td><td style="{{ tdl }}">{{ row.earnings_at.date() }}</td>
 <td style="{{ td }}">{{ row.eps_estimate | number }}</td><td style="{{ td }}">{{ row.eps_reported | number }}</td>
-<td style="{{ td }};color:{{ row.surprise_pct | tone }}">{% if row.surprise_pct is not none %}{{ (row.surprise_pct / 100) | percent }}{% else %}-{% endif %}</td></tr>
+<td style="{{ td }};color:{{ row.surprise_pct | tone }}">{% if row.surprise_pct is not none %}{{ row.surprise_pct | arrow }}{{ (row.surprise_pct / 100) | percent }}{% else %}-{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% endif %}
@@ -87,7 +91,7 @@
 {% for line in section.fundamentals %}
 <tr><td style="{{ tdl }}"><b>{{ line.symbol }}</b></td><td style="{{ tdl }};font-size:12px">{{ line.profile or "-" }}</td>
 <td style="{{ td }}">{{ line.passed }}/{{ line.checks | length }}</td>
-<td style="{{ tdl }};font-size:12px">{% for result in line.checks %}<span style="color:{{ '#94a3b8' if result.passed is none else '#047857' if result.passed else '#b91c1c' }}">{{ result | check_text }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+<td style="{{ tdl }};font-size:12px">{% for result in line.checks %}<span style="color:{{ colors.ink_3 if result.passed is none else colors.gain if result.passed else colors.loss }}">{{ result | check_text }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
 {% endfor %}
 </table>
 {% endif %}
@@ -117,13 +121,13 @@
 {% if section.allocation %}
 {% set alloc = section.allocation %}
 <p style="margin:4px 0;font-size:13px">Portfolio <b>US$ {{ alloc.total_usd | compact }}</b>{% if alloc.ccl %} at CCL {{ alloc.ccl | number }}{% endif %}.
-{% if alloc.usd_return is not none %} Since purchase in USD: <b style="color:{{ alloc.usd_return | tone }}">{{ alloc.usd_return | percent }}</b>{% if alloc.benchmark_return is not none %} vs {{ alloc.benchmark }} {{ alloc.benchmark_return | percent }}{% endif %}.{% endif %}</p>
+{% if alloc.usd_return is not none %} Since purchase in USD: <b style="color:{{ alloc.usd_return | tone }}">{{ alloc.usd_return | arrow }}{{ alloc.usd_return | percent }}</b>{% if alloc.benchmark_return is not none %} vs {{ alloc.benchmark }} {{ alloc.benchmark_return | percent }}{% endif %}.{% endif %}</p>
 <table style="{{ table }}">
 <tr><th style="{{ thl }}">Sleeve</th><th style="{{ th }}">Value (US$)</th><th style="{{ th }}">Weight</th><th style="{{ th }}">Target</th><th style="{{ th }}">Drift</th><th style="{{ th }}">Trade (US$)</th></tr>
 {% for sleeve in alloc.sleeves %}
 <tr><td style="{{ tdl }}">{{ sleeve.label }}</td><td style="{{ td }}">{{ sleeve.value_usd | compact }}</td>
 <td style="{{ td }}">{{ sleeve.weight | ratio }}</td><td style="{{ td }}">{{ sleeve.target | ratio }}</td>
-<td style="{{ td }};color:{{ '#b91c1c' if sleeve.outside_band else '#475569' }}">{{ sleeve.drift | points }}</td>
+<td style="{{ td }};color:{{ colors.loss if sleeve.outside_band else colors.ink_2 }}">{{ sleeve.drift | points }}</td>
 <td style="{{ td }}">{% if sleeve.trade_usd is not none %}{{ sleeve.trade_usd | number(0) }}{% else %}-{% endif %}</td></tr>
 {% endfor %}
 </table>
@@ -135,7 +139,7 @@
 <p style="margin:2px 0;font-size:13px">Drift is for information: the next rebalancing review is {{ alloc.next_review or "not scheduled" }}.{% if alloc.underweight %} Send new cash and dividends to <b>{{ alloc.underweight }}</b>.{% endif %}</p>
 {% endif %}
 {% for breach in alloc.breaches %}
-<p style="margin:2px 0;font-size:13px;color:#b91c1c">{{ "Position" if breach.scope == "position" else "Sector" }} <b>{{ breach.name }}</b> is {{ breach.weight | ratio }} of the portfolio, above the {{ breach.cap | ratio }} cap.</p>
+<p style="margin:2px 0;font-size:13px;color:{{ colors.loss }}">{{ "Position" if breach.scope == "position" else "Sector" }} <b>{{ breach.name }}</b> is {{ breach.weight | ratio }} of the portfolio, above the {{ breach.cap | ratio }} cap.</p>
 {% endfor %}
 {% endif %}
 {% if section.positions %}
@@ -144,10 +148,10 @@
 {% for line in section.positions %}
 <tr><td style="{{ tdl }}"><b>{{ line.symbol }}</b>{% if line.name %} <span style="{{ muted }}">{{ line.name }}</span>{% endif %}{% if line.held_days is not none %}<br><span style="{{ muted }}">held {{ line.held_days }} days</span>{% endif %}</td>
 <td style="{{ td }}">{{ line.weight | ratio }}</td>
-<td style="{{ td }};color:{{ line.peso_return | tone }}">{{ line.peso_return | percent }}</td>
-<td style="{{ td }};color:{{ line.usd_return | tone }}">{{ line.usd_return | percent }}</td>
+<td style="{{ td }};color:{{ line.peso_return | tone }}">{{ line.peso_return | arrow }}{{ line.peso_return | percent }}</td>
+<td style="{{ td }};color:{{ line.usd_return | tone }}">{{ line.usd_return | arrow }}{{ line.usd_return | percent }}</td>
 <td style="{{ td }}">{{ line.ccl_effect | percent }}</td>
-<td style="{{ td }};color:{{ line.excess_return | tone }}">{{ line.excess_return | percent }}</td>
+<td style="{{ td }};color:{{ line.excess_return | tone }}">{{ line.excess_return | arrow }}{{ line.excess_return | percent }}</td>
 {% if line.trend %}{{ trend_cell(line.trend) }}{% else %}<td style="{{ tdl }}">-</td>{% endif %}</tr>
 {% endfor %}
 </table>
@@ -164,27 +168,27 @@
 {% endif %}
 {% if section.discipline %}
 {% set disc = section.discipline %}
-<p style="margin:4px 0;font-size:13px">This month: <b style="color:{{ '#b91c1c' if disc.month_trades > disc.max_trades else '#0f172a' }}">{{ disc.month_trades }} trades</b> (budget {{ disc.max_trades }}), about <b style="color:{{ '#b91c1c' if disc.month_cost_usd > disc.cost_budget_usd else '#0f172a' }}">US$ {{ disc.month_cost_usd | number(0) }}</b> in costs (budget US$ {{ disc.cost_budget_usd | number(0) }}).</p>
+<p style="margin:4px 0;font-size:13px">This month: <b style="color:{{ colors.loss if disc.month_trades > disc.max_trades else colors.ink }}">{{ disc.month_trades }} trades</b> (budget {{ disc.max_trades }}), about <b style="color:{{ colors.loss if disc.month_cost_usd > disc.cost_budget_usd else colors.ink }}">US$ {{ disc.month_cost_usd | number(0) }}</b> in costs (budget US$ {{ disc.cost_budget_usd | number(0) }}).</p>
 <p style="margin:2px 0;font-size:13px">Realized this year: {{ disc.realized_winners }} gains (US$ {{ disc.realized_gains_usd | number(0) }}), {{ disc.realized_losers }} losses (US$ {{ disc.realized_losses_usd | number(0) }}).</p>
 {% if disc.losers_held_long %}<p style="margin:2px 0;font-size:13px">Losers held longer than your median winner ({{ disc.winner_median_days }} days): <b>{{ disc.losers_held_long | join(", ") }}</b>. Judge each as if buying it today.</p>{% endif %}
 {% for route in disc.routes %}
-<p style="margin:2px 0;font-size:13px">Planned buy <b>{{ route.byma_symbol }}</b>: {% if route.gap_to_median is none %}no spread data today.{% elif route.expensive %}<span style="color:#b91c1c">implied CCL {{ route.gap_to_median | percent }} above the median</span>; another route to the same exposure is cheaper.{% else %}implied CCL {{ route.gap_to_median | percent }} vs the median, fine.{% endif %}</p>
+<p style="margin:2px 0;font-size:13px">Planned buy <b>{{ route.byma_symbol }}</b>: {% if route.gap_to_median is none %}no spread data today.{% elif route.expensive %}<span style="color:{{ colors.loss }}">implied CCL {{ route.gap_to_median | percent }} above the median</span>; another route to the same exposure is cheaper.{% else %}implied CCL {{ route.gap_to_median | percent }} vs the median, fine.{% endif %}</p>
 {% endfor %}
 {% endif %}
 {% if section.backtests %}
 <table style="{{ table }}">
 <tr><th style="{{ thl }}">Strategy</th><th style="{{ th }}">Return</th><th style="{{ th }}">Max. drawdown</th><th style="{{ th }}">Volatility</th><th style="{{ th }}">Trades</th></tr>
 {% for result in section.backtests %}
-<tr><td style="{{ tdl }}">{% if summary.app_url %}<a href="{{ summary.app_url }}/strategies/{{ result.key }}" style="color:#0f172a">{{ result.name }}</a>{% else %}{{ result.name }}{% endif %}</td>
-{% if result.metrics %}<td style="{{ td }};color:{{ result.metrics.total_return | tone }}">{{ result.metrics.total_return | percent }}</td><td style="{{ td }}">{{ result.metrics.max_drawdown | percent }}</td><td style="{{ td }}">{{ result.metrics.volatility | ratio }}</td><td style="{{ td }}">{{ result.metrics.rebalances }}</td>
+<tr><td style="{{ tdl }}">{% if summary.app_url %}<a href="{{ summary.app_url }}/strategies/{{ result.key }}" style="color:{{ colors.ink }}">{{ result.name }}</a>{% else %}{{ result.name }}{% endif %}</td>
+{% if result.metrics %}<td style="{{ td }};color:{{ result.metrics.total_return | tone }}">{{ result.metrics.total_return | arrow }}{{ result.metrics.total_return | percent }}</td><td style="{{ td }}">{{ result.metrics.max_drawdown | percent }}</td><td style="{{ td }}">{{ result.metrics.volatility | ratio }}</td><td style="{{ td }}">{{ result.metrics.rebalances }}</td>
 {% else %}<td colspan="4" style="{{ tdl }};{{ muted }}">No result: {{ result.reason }}</td>{% endif %}</tr>
 {% endfor %}
 </table>
 <p style="{{ muted }};margin:0">Your holdings (CEDEARs as their US share) replayed on past dollar prices with each strategy's rules, costs included. What would have happened, not a forecast.</p>
 {% endif %}
-{% if summary.app_url and section.kind in ("allocation", "positions", "discipline") %}<p style="{{ muted }};margin:2px 0"><a href="{{ summary.app_url }}/rules#{{ section.kind }}" style="color:#64748b">How these rules work</a></p>{% endif %}
+{% if summary.app_url and section.kind in ("allocation", "positions", "discipline") %}<p style="{{ muted }};margin:2px 0"><a href="{{ summary.app_url }}/rules#{{ section.kind }}" style="color:{{ colors.ink_2 }}">How these rules work</a></p>{% endif %}
 {% endfor %}
-<p style="{{ muted }};margin:20px 0 0;border-top:1px solid #e2e8f0;padding-top:8px">Built by OpenBYMA from Yahoo Finance and BYMA data, for personal use. Not investment advice.</p>
+<p style="{{ muted }};margin:20px 0 0;border-top:1px solid {{ colors.line }};padding-top:8px">Built by OpenBYMA from Yahoo Finance and BYMA data, for personal use. Not investment advice.</p>
 </div>
 </body>
 </html>

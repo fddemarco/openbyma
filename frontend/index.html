@@ -3,9 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14233a" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>OpenBYMA</title>
+    <script>
+      // Set the mode before the first paint so a dark page never flashes light. lib/theme.ts takes over after.
+      (function () {
+        var saved = localStorage.getItem("openbyma-theme");
+        var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900">
+  <body>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

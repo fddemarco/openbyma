@@ -31,10 +31,10 @@ function money(value: number | null | undefined, digits = 2): string {
 }
 
 function gapTone(gap: number | null | undefined): string {
-  if (gap === null || gap === undefined) return "text-slate-400";
-  if (gap <= -0.02) return "text-emerald-700";
-  if (gap >= 0.02) return "text-red-700";
-  return "text-slate-700";
+  if (gap === null || gap === undefined) return "text-ink-3";
+  if (gap <= -0.02) return "text-gain";
+  if (gap >= 0.02) return "text-loss";
+  return "text-ink";
 }
 
 async function load() {
@@ -55,31 +55,31 @@ onMounted(load);
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <h1 class="text-xl font-semibold">CEDEAR spreads</h1>
-      <span v-if="table?.trade_date" class="text-sm text-slate-500">
+      <span v-if="table?.trade_date" class="text-sm text-ink-2">
         {{ table.trade_date }} &middot; median
         <HelpTip
           label="implied CCL"
           definition="For each CEDEAR: pesos close times the ratio, divided by the US close. The median over all priced CEDEARs is the market's dollar rate."
           interpretation="A CEDEAR below the median is cheap in pesos compared to its US share; above it, expensive."
         />
-        <span class="ml-1 font-mono">{{ money(table.median_ccl) }}</span>
+        <span class="ml-1 num">{{ money(table.median_ccl) }}</span>
       </span>
     </div>
 
     <form class="card flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load">
       <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Day</span>
+        <span class="text-ink-2">Day</span>
         <input v-model="day" type="date" class="input" aria-label="Day" />
       </label>
       <button class="btn" type="submit" :disabled="loading">
         {{ loading ? "Loading\u2026" : "Load" }}
       </button>
       <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Search</span>
+        <span class="text-ink-2">Search</span>
         <input v-model="text" class="input" placeholder="Ticker or name" aria-label="Search" />
       </label>
       <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Min. pesos traded</span>
+        <span class="text-ink-2">Min. pesos traded</span>
         <select v-model.number="minTurnover" class="input" aria-label="Minimum turnover">
           <option :value="0">Any</option>
           <option :value="1_000_000">1M</option>
@@ -88,7 +88,7 @@ onMounted(load);
         </select>
       </label>
       <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Sort</span>
+        <span class="text-ink-2">Sort</span>
         <select v-model="sort" class="input" aria-label="Sort">
           <option value="gap">Cheapest first</option>
           <option value="turnover">Most traded</option>
@@ -96,19 +96,19 @@ onMounted(load);
           <option value="symbol">Ticker</option>
         </select>
       </label>
-      <RouterLink to="/cedears" class="ml-auto text-indigo-600 hover:underline">
+      <RouterLink to="/cedears" class="ml-auto text-accent hover:underline">
         Edit the mapping &rarr;
       </RouterLink>
     </form>
 
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
-    <p v-else-if="table && !table.spreads.length" class="card text-sm text-slate-500">
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
+    <p v-else-if="table && !table.spreads.length" class="card text-sm text-ink-2">
       No CEDEAR has both prices and a ratio yet. Load the BYMA (cedears panel) and Yahoo pipelines,
       then sync the mapping.
     </p>
 
     <section v-if="table && table.spreads.length" class="card overflow-x-auto">
-      <p class="mb-2 text-xs text-slate-500">
+      <p class="mb-2 text-xs text-ink-2">
         {{ rows.length }} of {{ table.spreads.length }} CEDEARs shown.
         <template v-if="table.unpriced">
           {{ table.unpriced }} mapped CEDEARs had no ratio or no price on both markets that day.
@@ -116,7 +116,7 @@ onMounted(load);
         Ratios marked ~ are estimated from prices.
       </p>
       <table class="w-full text-sm">
-        <thead class="text-left text-xs text-slate-500 uppercase">
+        <thead class="text-left text-xs text-ink-2 uppercase">
           <tr>
             <th class="py-1">CEDEAR</th>
             <th>US</th>
@@ -141,30 +141,30 @@ onMounted(load);
             <th class="text-right">ARS traded</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-100">
+        <tbody class="divide-y divide-line-soft">
           <tr v-for="row in rows" :key="row.byma_symbol">
             <td class="py-1">
               <RouterLink
                 :to="`/indicators/${row.byma_symbol}`"
-                class="font-medium text-indigo-600 hover:underline"
+                class="font-medium text-accent hover:underline"
                 >{{ row.byma_symbol }}</RouterLink
               >
-              <span class="ml-1 text-xs text-slate-500">{{ row.name }}</span>
+              <span class="ml-1 text-xs text-ink-2">{{ row.name }}</span>
             </td>
             <td>{{ row.us_symbol }}</td>
-            <td class="text-right font-mono">
+            <td class="text-right num">
               <template v-if="row.ratio_estimated">~</template>{{ row.ratio }}
             </td>
-            <td class="text-right font-mono">{{ money(row.ars_close) }}</td>
-            <td class="text-right font-mono">{{ money(row.us_close) }}</td>
-            <td class="text-right font-mono">{{ money(row.implied_ccl) }}</td>
-            <td class="text-right font-mono" :class="gapTone(row.gap_to_median)">
+            <td class="text-right num">{{ money(row.ars_close) }}</td>
+            <td class="text-right num">{{ money(row.us_close) }}</td>
+            <td class="text-right num">{{ money(row.implied_ccl) }}</td>
+            <td class="text-right num" :class="gapTone(row.gap_to_median)">
               {{ formatPct(row.gap_to_median) }}
             </td>
-            <td class="text-right font-mono" :class="gapTone(row.mep_gap)">
+            <td class="text-right num" :class="gapTone(row.mep_gap)">
               {{ formatPct(row.mep_gap) }}
             </td>
-            <td class="text-right font-mono">{{ formatCompact(row.ars_turnover) }}</td>
+            <td class="text-right num">{{ formatCompact(row.ars_turnover) }}</td>
           </tr>
         </tbody>
       </table>

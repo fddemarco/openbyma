@@ -3,9 +3,9 @@ import type { AssetWeight, InvestmentStrategy } from "@/lib/api/client";
 import { SERIES_COLORS } from "@/lib/indicators";
 
 export const STRENGTH: Record<InvestmentStrategy["strength"], { label: string; tone: string }> = {
-  strong: { label: "Strong evidence", tone: "bg-emerald-50 text-emerald-800" },
-  moderate: { label: "Moderate evidence", tone: "bg-sky-50 text-sky-800" },
-  speculative: { label: "Speculative", tone: "bg-amber-50 text-amber-800" },
+  strong: { label: "Strong evidence", tone: "bg-ok-soft text-ok" },
+  moderate: { label: "Moderate evidence", tone: "bg-info-soft text-info" },
+  speculative: { label: "Speculative", tone: "bg-warn-soft text-warn" },
 };
 
 export const METRICS = [

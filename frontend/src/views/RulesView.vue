@@ -30,12 +30,12 @@ onMounted(async () => {
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <h1 class="text-xl font-semibold">Portfolio rules</h1>
-      <span class="text-sm text-slate-500">
+      <span class="text-sm text-ink-2">
         What the weekly email checks on your holdings, how, and why. Thresholds are set on the
         Holdings page and in the Summary criteria.
       </span>
     </div>
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
     <section v-for="group in groups" :id="group.key" :key="group.key" class="space-y-2">
       <h2 class="text-lg font-semibold">{{ group.title }}</h2>
       <article
@@ -46,15 +46,15 @@ onMounted(async () => {
       >
         <div class="flex items-baseline gap-2">
           <h3 class="font-semibold">{{ rule.name }}</h3>
-          <span class="text-xs text-slate-500">{{ rule.strength }}</span>
+          <span class="text-xs text-ink-2">{{ rule.strength }}</span>
         </div>
         <p><span class="font-medium">When:</span> {{ rule.trigger }}</p>
         <p><span class="font-medium">How:</span> {{ rule.logic }}</p>
         <p><span class="font-medium">Why:</span> {{ rule.evidence }}</p>
-        <p v-if="rule.settings.length" class="text-slate-600">
+        <p v-if="rule.settings.length" class="text-ink-2">
           <span class="font-medium">Settings:</span> {{ rule.settings.join("; ") }}
         </p>
-        <ul class="list-disc pl-5 text-xs text-slate-500">
+        <ul class="list-disc pl-5 text-xs text-ink-2">
           <li v-for="reference in rule.references" :key="reference">{{ reference }}</li>
         </ul>
       </article>

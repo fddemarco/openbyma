@@ -56,7 +56,7 @@ watch(pipelineId, load);
         <button class="btn" @click="load">Refresh</button>
       </div>
     </div>
-    <p v-if="!runs.length" class="text-sm text-slate-500">No runs yet.</p>
+    <p v-if="!runs.length" class="text-sm text-ink-2">No runs yet.</p>
     <table v-else class="table">
       <thead>
         <tr>
@@ -71,7 +71,7 @@ watch(pipelineId, load);
       <tbody>
         <template v-for="r in runs" :key="r.id">
           <tr
-            :class="{ 'cursor-pointer hover:bg-slate-50': hasDetails(r) }"
+            :class="{ 'cursor-pointer hover:bg-sunken': hasDetails(r) }"
             @click="expanded = expanded === r.id ? null : r.id"
           >
             <td>{{ r.id }}</td>
@@ -80,7 +80,7 @@ watch(pipelineId, load);
               <StatusBadge :status="r.status" />
               <span
                 v-if="r.warnings.length"
-                class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                class="ml-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn"
                 :title="`${r.warnings.length} warning(s), click to expand`"
                 >⚠ {{ r.warnings.length }}</span
               >
@@ -93,7 +93,7 @@ watch(pipelineId, load);
             <td colspan="6" class="space-y-2">
               <pre
                 v-if="r.error"
-                class="max-h-64 overflow-auto rounded bg-red-50 p-2 text-xs text-red-800"
+                class="max-h-64 overflow-auto rounded bg-danger-soft p-2 text-xs text-danger"
                 >{{ r.error }}</pre>
               <RunWarnings v-if="r.warnings.length" :warnings="r.warnings" />
             </td>

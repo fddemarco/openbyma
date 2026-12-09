@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/client";
 import { formatCompact } from "@/lib/calendar";
 import { formatValue } from "@/lib/indicators";
+import { activeTheme, themedColor } from "@/lib/theme";
 import {
   CURRENCY_CHOICES,
   METRICS,
@@ -130,7 +131,7 @@ onMounted(async () => {
       <section class="card space-y-3 text-sm" aria-labelledby="universe-title">
         <h2 id="universe-title" class="text-lg font-semibold">Universe</h2>
         <fieldset>
-          <legend class="text-xs font-semibold text-slate-500 uppercase">Panels</legend>
+          <legend class="text-xs font-semibold text-ink-2 uppercase">Panels</legend>
           <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
             <label v-for="panel in PANEL_CHOICES" :key="panel" class="inline-flex gap-1">
               <input
@@ -143,7 +144,7 @@ onMounted(async () => {
           </div>
         </fieldset>
         <fieldset>
-          <legend class="flex items-center gap-1 text-xs font-semibold text-slate-500 uppercase">
+          <legend class="flex items-center gap-1 text-xs font-semibold text-ink-2 uppercase">
             <HelpTip
               label="Currencies"
               definition="ARS tickers trade in pesos; D tickers (MEP) in USD, C tickers (cable) in EXT."
@@ -163,7 +164,7 @@ onMounted(async () => {
         </fieldset>
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-0.5" for="min-turnover">
-            <span class="flex items-center gap-1 text-xs text-slate-500">
+            <span class="flex items-center gap-1 text-xs text-ink-2">
               <HelpTip
                 label="Minimum average turnover"
                 definition="Average daily traded value (close × volume, zero on days without trades) over the liquidity lookback, in the ticker's currency."
@@ -183,7 +184,7 @@ onMounted(async () => {
             />
           </label>
           <label class="flex flex-col gap-0.5" for="min-traded">
-            <span class="flex items-center gap-1 text-xs text-slate-500">
+            <span class="flex items-center gap-1 text-xs text-ink-2">
               <HelpTip
                 label="Minimum days traded"
                 definition="Share of the lookback's market days the ticker traded on."
@@ -204,7 +205,7 @@ onMounted(async () => {
             />
           </label>
           <label class="flex flex-col gap-0.5">
-            <span class="text-xs text-slate-500">Liquidity lookback (bars)</span>
+            <span class="text-xs text-ink-2">Liquidity lookback (bars)</span>
             <input
               class="input"
               type="number"
@@ -215,7 +216,7 @@ onMounted(async () => {
             />
           </label>
           <label class="flex flex-col gap-0.5">
-            <span class="text-xs text-slate-500">Max tickers (most liquid)</span>
+            <span class="text-xs text-ink-2">Max tickers (most liquid)</span>
             <input
               class="input"
               type="number"
@@ -226,15 +227,15 @@ onMounted(async () => {
             />
           </label>
         </div>
-        <p v-if="universeError" class="text-red-600">{{ universeError }}</p>
+        <p v-if="universeError" class="text-danger">{{ universeError }}</p>
         <template v-else>
-          <p class="text-slate-600">
+          <p class="text-ink-2">
             <strong>{{ included.length }}</strong> ticker(s) included, {{ excluded.length }}
             excluded.
             <button
               v-if="excluded.length"
               type="button"
-              class="text-indigo-700 hover:underline"
+              class="text-accent hover:underline"
               @click="showExcluded = !showExcluded"
             >
               {{ showExcluded ? "Hide" : "Show" }} excluded
@@ -254,7 +255,7 @@ onMounted(async () => {
                 <tr
                   v-for="ticker in showExcluded ? universe : included"
                   :key="ticker.symbol"
-                  :class="ticker.included ? '' : 'text-slate-400'"
+                  :class="ticker.included ? '' : 'text-ink-3'"
                 >
                   <td>
                     <RouterLink
@@ -267,8 +268,8 @@ onMounted(async () => {
                     >
                     <span class="ml-1 text-xs">{{ ticker.currency ?? "" }}</span>
                   </td>
-                  <td class="text-right font-mono">{{ formatCompact(ticker.avg_turnover) }}</td>
-                  <td class="text-right font-mono">{{ percent(ticker.traded_share, 0) }}</td>
+                  <td class="text-right num">{{ formatCompact(ticker.avg_turnover) }}</td>
+                  <td class="text-right num">{{ percent(ticker.traded_share, 0) }}</td>
                   <td>{{ ticker.included ? "✓ included" : `✕ ${ticker.reason}` }}</td>
                 </tr>
               </tbody>
@@ -280,7 +281,7 @@ onMounted(async () => {
       <section class="card space-y-3 text-sm" aria-labelledby="strategies-title">
         <h2 id="strategies-title" class="text-lg font-semibold">Strategies and backtest</h2>
         <fieldset>
-          <legend class="text-xs font-semibold text-slate-500 uppercase">Strategies</legend>
+          <legend class="text-xs font-semibold text-ink-2 uppercase">Strategies</legend>
           <div class="mt-1 grid gap-1 sm:grid-cols-2">
             <label
               v-for="info in strategyInfos"
@@ -295,7 +296,9 @@ onMounted(async () => {
               <span
                 class="inline-block w-3 border-t-2"
                 :class="strategyStyle(info.strategy).dashed ? 'border-dashed' : ''"
-                :style="{ borderColor: strategyStyle(info.strategy).color }"
+                :style="{
+                  borderColor: themedColor(strategyStyle(info.strategy).color, activeTheme),
+                }"
                 aria-hidden="true"
               />
               <HelpTip
@@ -308,7 +311,7 @@ onMounted(async () => {
         </fieldset>
         <div class="grid grid-cols-3 gap-3">
           <label class="flex flex-col gap-0.5" for="train-bars">
-            <span class="flex items-center gap-1 text-xs text-slate-500">
+            <span class="flex items-center gap-1 text-xs text-ink-2">
               <HelpTip
                 label="Walk-forward backtest"
                 definition="Each strategy is fit on the last `train` bars, held for the next `test` bars, then refit and rolled forward. Only the held periods count."
@@ -328,7 +331,7 @@ onMounted(async () => {
             />
           </label>
           <label class="flex flex-col gap-0.5">
-            <span class="text-xs text-slate-500">Rebalance every (bars)</span>
+            <span class="text-xs text-ink-2">Rebalance every (bars)</span>
             <input
               class="input"
               type="number"
@@ -339,7 +342,7 @@ onMounted(async () => {
             />
           </label>
           <label class="flex flex-col gap-0.5">
-            <span class="text-xs text-slate-500">Max weight (%)</span>
+            <span class="text-xs text-ink-2">Max weight (%)</span>
             <input
               class="input"
               type="number"
@@ -358,8 +361,8 @@ onMounted(async () => {
         >
           {{ running ? "Optimizing…" : "Run backtest" }}
         </button>
-        <p v-if="runError" class="text-red-600">{{ runError }}</p>
-        <p class="text-xs text-slate-500">
+        <p v-if="runError" class="text-danger">{{ runError }}</p>
+        <p class="text-xs text-ink-2">
           Long-only and fully invested. Backtests ignore commissions and taxes; past results don't
           predict future ones.
         </p>
@@ -369,13 +372,13 @@ onMounted(async () => {
     <template v-if="result">
       <section class="card space-y-3 text-sm" aria-labelledby="results-title">
         <h2 id="results-title" class="text-lg font-semibold">Out-of-sample results</h2>
-        <p class="text-slate-600">
+        <p class="text-ink-2">
           {{ result.start }} → {{ result.end }} · {{ result.observations }} days of returns on
           {{ result.universe.filter((ticker) => ticker.included).length }} tickers. Growth of 1,
           rebalanced every {{ form.testBars }} bars.
         </p>
         <EquityChart :strategies="succeeded" :benchmark="result.benchmark" />
-        <p v-for="item in failed" :key="item.strategy" class="text-red-600">
+        <p v-for="item in failed" :key="item.strategy" class="text-danger">
           ✕ {{ item.label }} failed: {{ item.error }}
         </p>
         <div class="overflow-x-auto">
@@ -398,7 +401,7 @@ onMounted(async () => {
             <tbody>
               <tr v-for="item in succeeded" :key="item.strategy">
                 <td>{{ item.label }}</td>
-                <td v-for="metric in METRICS" :key="metric.key" class="text-right font-mono">
+                <td v-for="metric in METRICS" :key="metric.key" class="text-right num">
                   {{
                     metric.percent
                       ? percent(item.metrics?.[metric.key])
@@ -419,7 +422,7 @@ onMounted(async () => {
 
       <section class="card space-y-2 text-sm" aria-labelledby="weights-title">
         <h2 id="weights-title" class="text-lg font-semibold">Allocation to hold now</h2>
-        <p class="text-xs text-slate-500">
+        <p class="text-xs text-ink-2">
           Each strategy refit on the latest {{ form.trainBars }} bars. Bars show the weight.
         </p>
         <div class="overflow-x-auto">
@@ -441,13 +444,9 @@ onMounted(async () => {
                     >{{ symbol }}</RouterLink
                   >
                 </td>
-                <td
-                  v-for="item in succeeded"
-                  :key="item.strategy"
-                  class="relative text-right font-mono"
-                >
+                <td v-for="item in succeeded" :key="item.strategy" class="relative text-right num">
                   <span
-                    class="absolute inset-y-1 right-0 rounded-l bg-blue-100"
+                    class="absolute inset-y-1 right-0 rounded-l bg-accent-soft"
                     :style="{ width: `${(weightOf(item, symbol) ?? 0) * 100}%` }"
                     aria-hidden="true"
                   />
@@ -462,12 +461,12 @@ onMounted(async () => {
 
     <section class="card space-y-2 text-sm" aria-labelledby="experiments-title">
       <h2 id="experiments-title" class="text-lg font-semibold">Experiments (trackio)</h2>
-      <p v-if="result?.experiment" class="text-slate-700">
+      <p v-if="result?.experiment" class="text-ink">
         This run was logged to trackio project <code>{{ result.experiment.project }}</code> as group
         <code>{{ result.experiment.group }}</code> (one run per strategy, with its settings, metrics
         and equity curve).
       </p>
-      <p class="text-slate-600">
+      <p class="text-ink-2">
         Every backtest is recorded locally in <code>{{ experiments?.directory }}</code
         >. Start the dashboard with <code>{{ experiments?.command }}</code> to compare runs, then
         <a
@@ -475,17 +474,17 @@ onMounted(async () => {
           :href="dashboardUrl"
           target="_blank"
           rel="noopener"
-          class="text-indigo-700 hover:underline"
+          class="text-accent hover:underline"
           >open it ↗</a
         >.
       </p>
       <details>
-        <summary class="cursor-pointer text-slate-700">Show the dashboard here</summary>
+        <summary class="cursor-pointer text-ink">Show the dashboard here</summary>
         <iframe
           v-if="dashboardUrl"
           :src="dashboardUrl"
           title="trackio dashboard"
-          class="mt-2 h-[36rem] w-full rounded border border-slate-200"
+          class="mt-2 h-[36rem] w-full rounded border border-line"
         />
       </details>
     </section>

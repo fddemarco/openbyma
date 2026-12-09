@@ -17,15 +17,14 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import InfoTip from "@/components/InfoTip.vue";
 import type { IndicatorBar, IndicatorInfo, TargetSet } from "@/lib/api/client";
 import {
-  DOWN_COLOR,
   SERIES_COLORS,
-  UP_COLOR,
   formatValue,
   patternMarkers,
   seriesPoints,
   type Study,
 } from "@/lib/indicators";
 import { targetCone } from "@/lib/targets";
+import { SERIES_LIGHT, activeTheme, chartChrome, chartPalette, themedColor } from "@/lib/theme";
 
 const props = defineProps<{
   bars: IndicatorBar[];
@@ -54,7 +53,7 @@ const PANE_HEIGHT = 120;
 
 function colorFor(study: Study, member: number): string {
   const slot = props.colorSlots[study.id] ?? 0;
-  return SERIES_COLORS[(slot + member) % SERIES_COLORS.length] ?? "#2a78d6";
+  return themedColor(SERIES_COLORS[(slot + member) % SERIES_COLORS.length] ?? SERIES_LIGHT[0]);
 }
 
 function addStudy(api: IChartApi, study: Study, pane: number): LegendEntry[] {
@@ -83,14 +82,14 @@ function addStudy(api: IChartApi, study: Study, pane: number): LegendEntry[] {
       isHistogram
         ? points.map((point) => ({
             ...point,
-            color: point.value >= 0 ? UP_COLOR : DOWN_COLOR,
+            color: point.value >= 0 ? chartPalette().up : chartPalette().down,
           }))
         : points,
     );
     for (const price of info.reference_lines) {
       series.createPriceLine({
         price,
-        color: "#94a3b8",
+        color: chartPalette().reference,
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         axisLabelVisible: false,
@@ -119,19 +118,17 @@ function build() {
   if (!container.value || props.bars.length === 0) return;
   const api = createChart(container.value, {
     autoSize: true,
-    layout: { background: { color: "#ffffff" }, textColor: "#475569", fontSize: 11 },
-    grid: { vertLines: { color: "#f1f5f9" }, horzLines: { color: "#f1f5f9" } },
+    ...chartChrome(),
     crosshair: { mode: CrosshairMode.Normal },
-    timeScale: { borderColor: "#e2e8f0" },
-    rightPriceScale: { borderColor: "#e2e8f0" },
   });
   chart = api;
 
+  const { up, down } = chartPalette();
   const candles = api.addSeries(CandlestickSeries, {
-    upColor: UP_COLOR,
-    downColor: DOWN_COLOR,
-    wickUpColor: UP_COLOR,
-    wickDownColor: DOWN_COLOR,
+    upColor: up,
+    downColor: down,
+    wickUpColor: up,
+    wickDownColor: down,
     borderVisible: false,
   });
   candles.setData(
@@ -154,7 +151,7 @@ function build() {
     props.bars.map((bar) => ({
       time: bar.trade_date,
       value: bar.volume,
-      color: bar.close >= bar.open ? "#1baf7a55" : "#e3494855",
+      color: `${bar.close >= bar.open ? up : down}55`,
     })),
   );
   if (props.showPatterns) {
@@ -164,7 +161,7 @@ function build() {
         time: marker.time,
         position: marker.bullish ? "belowBar" : "aboveBar",
         shape: marker.bullish ? "arrowUp" : "arrowDown",
-        color: marker.bullish ? UP_COLOR : DOWN_COLOR,
+        color: marker.bullish ? up : down,
         text: marker.bullish ? "▲" : "▼",
         id: marker.text,
       })),
@@ -184,10 +181,11 @@ function build() {
 
 function addTargetCone(api: IChartApi, targets: TargetSet) {
   const cone = targetCone(targets);
+  const palette = chartPalette();
   const lines: [keyof typeof cone, string, string][] = [
-    ["sell", DOWN_COLOR, "Sell target"],
-    ["expected", "#475569", "Expected"],
-    ["buy", UP_COLOR, "Buy target"],
+    ["sell", palette.down, "Sell target"],
+    ["expected", palette.muted, "Expected"],
+    ["buy", palette.up, "Buy target"],
   ];
   for (const [key, color, title] of lines) {
     const series = api.addSeries(LineSeries, {
@@ -205,9 +203,20 @@ function addTargetCone(api: IChartApi, targets: TargetSet) {
 }
 
 onMounted(build);
-watch(() => [props.bars, props.overlays, props.panes, props.showPatterns, props.targets], build, {
-  deep: false,
-});
+watch(
+  () => [
+    props.bars,
+    props.overlays,
+    props.panes,
+    props.showPatterns,
+    props.targets,
+    activeTheme.value,
+  ],
+  build,
+  {
+    deep: false,
+  },
+);
 onBeforeUnmount(() => {
   chart?.remove();
   chart = null;
@@ -220,8 +229,8 @@ function paneLabel(pane: number): string {
 
 <template>
   <div>
-    <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-      <span v-if="hoveredBar" class="font-mono text-slate-800">
+    <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
+      <span v-if="hoveredBar" class="num text-ink">
         {{ hoveredBar.trade_date }} · O {{ formatValue(hoveredBar.open) }} H
         {{ formatValue(hoveredBar.high) }} L {{ formatValue(hoveredBar.low) }} C
         {{ formatValue(hoveredBar.close) }}
@@ -233,18 +242,16 @@ function paneLabel(pane: number): string {
         </template>
       </span>
     </div>
-    <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700" aria-label="Legend">
+    <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink" aria-label="Legend">
       <li v-for="entry in legend" :key="entry.info.column" class="flex items-center gap-1">
         <span
           class="inline-block h-0.5 w-3 rounded"
           :style="{ backgroundColor: entry.color }"
           aria-hidden="true"
         />
-        <span class="text-slate-500">{{ paneLabel(entry.pane) }} ·</span>
+        <span class="text-ink-2">{{ paneLabel(entry.pane) }} &#xb7;</span>
         <InfoTip :info="entry.info" />
-        <span class="font-mono">{{
-          formatValue(hovered[entry.info.column] ?? null, entry.info)
-        }}</span>
+        <span class="num">{{ formatValue(hovered[entry.info.column] ?? null, entry.info) }}</span>
       </li>
     </ul>
     <div

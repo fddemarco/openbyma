@@ -58,10 +58,39 @@ def points(value: float | None) -> str:
     return f"{value * 100:+.1f} pp"
 
 
+class EmailPalette(pydantic.BaseModel):
+    """The light-mode tokens of docs/visual-identity.md, as literal hex for inline email styles."""
+
+    model_config = pydantic.ConfigDict(frozen=True)
+
+    paper: str = "#f5f7f9"
+    surface: str = "#ffffff"
+    ink: str = "#14233a"
+    ink_2: str = "#4b5b70"
+    ink_3: str = "#5a697e"
+    line: str = "#d5dde6"
+    line_soft: str = "#e7ecf2"
+    accent: str = "#1c5fa8"
+    mark_up: str = "#7fb6ec"
+    gain: str = "#0b6e52"
+    loss: str = "#b23a22"
+    font: str = "Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+
+
+PALETTE = EmailPalette()
+
+
 def tone(value: float | None) -> str:
     if value is None or value == 0:
-        return "#475569"
-    return "#047857" if value > 0 else "#b91c1c"
+        return PALETTE.ink_2
+    return PALETTE.gain if value > 0 else PALETTE.loss
+
+
+def arrow(value: float | None) -> str:
+    """An up or down triangle before a signed change, so its direction never rests on color."""
+    if value is None or value == 0:
+        return ""
+    return "\u25b2 " if value > 0 else "\u25bc "
 
 
 def check_text(result: report.CheckResult) -> str:
@@ -83,6 +112,7 @@ def environment() -> jinja2.Environment:
         "number": number,
         "compact": compact,
         "tone": tone,
+        "arrow": arrow,
         "ratio": ratio,
         "points": points,
         "check_text": check_text,
@@ -92,7 +122,7 @@ def environment() -> jinja2.Environment:
 
 def render(summary: report.Summary) -> Rendered:
     env = environment()
-    html = env.get_template("email.html.jinja").render(summary=summary)
+    html = env.get_template("email.html.jinja").render(summary=summary, colors=PALETTE)
     text = env.get_template("email.txt.jinja").render(summary=summary)
     text = re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
     words = len(text.split())

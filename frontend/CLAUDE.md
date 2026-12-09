@@ -25,7 +25,8 @@ src/
   lib/portfolio.ts   Portfolio form <-> URL query <-> API request, metric definitions, strategy styles
   lib/vega.ts        shared Vega-Lite theme (VEGA_CONFIG) and themed()
   test/              setup.ts (canvas stub for Vega) and shared fixtures for view tests (indicatorData.ts)
-  style.css          Tailwind import + shared component classes (.btn, .card, .input, .table)
+  lib/theme.ts       light/dark mode (data-theme on <html>), chart palettes, chartChrome(), themedColor()
+  style.css          design tokens (light + dark), Tailwind theme, shared classes (.btn, .card, .input, .table, .link, .num)
 ```
 
 ## Conventions
@@ -35,7 +36,10 @@ src/
   `const { data, error } = await api.GET("/api/runs", { params: { query: { limit: 10 } } })`.
   Paths and bodies are type-checked against the OpenAPI schema. Use `errorMessage(error)` for display.
 - If a type is missing or stale, the backend changed: run `make gen-api`. Don't hand-write API types.
-- Style with Tailwind utilities, and reuse the `.btn`, `.card`, `.input` and `.table` classes from `style.css`.
+- Style with Tailwind utilities, and reuse the `.btn`, `.card`, `.input`, `.table`, `.link` and `.num` classes from `style.css`.
+- Colors come from the design tokens (`docs/visual-identity.md`): `bg-surface`, `bg-paper`, `text-ink`, `text-ink-2`, `border-line`, `text-accent`, `text-gain`/`text-loss` for market direction, `ok`/`warn`/`danger`/`info` for status. Never Tailwind's palette (`slate-500`, `indigo-600`, `bg-white`): `lib/tokens.test.ts` fails on it. Tokens switch with dark mode on their own, so you rarely need `dark:`.
+- Signed changes (returns, deltas) render through `SignedChange.vue`: color plus sign plus arrow.
+- Charts take colors from `lib/theme.ts` (`chartChrome()`, `chartPalette()`, `themedColor()`) and rebuild when `activeTheme` changes.
 - `@/` is an alias for `src/`. Import with absolute `@/` paths (`@/lib/indicators`), not relative ones (`./indicators`); older tests still use relative imports.
 - In dev, the Vite server proxies `/api` to `localhost:8000`.
 - Charts: pick the tool with the `choose-chart` skill: `lightweight-charts` for price and time-series charts with panes and pan/zoom, Vega-Lite (`VegaChart`) for statistical and categorical charts, plain HTML for tiles and in-table bars. Mock `lightweight-charts` in tests (`vi.mock("lightweight-charts")`, jsdom has no canvas) and assert on the series requested. Line colors come from `SERIES_COLORS` in a fixed order per entity (study or strategy), never by position in the current selection; past eight, add a dash pattern instead of a new hue.

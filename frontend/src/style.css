@@ -1,28 +1,162 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/opsz.css";
+
+/* Dark mode follows the data-theme attribute that lib/theme.ts sets on <html> (from the saved choice or the OS). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Design tokens. docs/visual-identity.md explains each one and its contrast.
+ * Components use the semantic utilities (bg-surface, text-ink-2, text-gain...), never Tailwind's
+ * palette (slate, indigo, emerald...): a test fails on raw palette classes.
+ */
+:root {
+  color-scheme: light;
+  --obm-paper: #f5f7f9;
+  --obm-surface: #ffffff;
+  --obm-sunken: #eef1f4;
+  --obm-ink: #14233a;
+  --obm-ink-2: #4b5b70;
+  --obm-ink-3: #5a697e;
+  --obm-line: #d5dde6;
+  --obm-line-soft: #e7ecf2;
+  --obm-line-strong: #7d8ca0;
+  --obm-accent: #1c5fa8;
+  --obm-mark-up: #7fb6ec;
+  --obm-accent-strong: #164d8a;
+  --obm-accent-soft: #e3eefa;
+  --obm-on-accent: #ffffff;
+  --obm-gain: #0b6e52;
+  --obm-gain-mark: #1a8a6a;
+  --obm-gain-soft: #e1f3ec;
+  --obm-loss: #b23a22;
+  --obm-loss-mark: #d1492f;
+  --obm-loss-soft: #fbe7e2;
+  --obm-warn: #8a5a00;
+  --obm-warn-soft: #fdf3dc;
+  --obm-info: #1c5fa8;
+  --obm-info-soft: #e3eefa;
+  --obm-scrim: rgb(11 18 28 / 0.55);
+  --obm-tooltip: #14233a;
+  --obm-on-tooltip: #f2f5f8;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --obm-paper: #0b121c;
+  --obm-surface: #111a26;
+  --obm-sunken: #0e1621;
+  --obm-ink: #e6edf5;
+  --obm-ink-2: #a3b1c2;
+  --obm-ink-3: #8796a8;
+  --obm-line: #24324a;
+  --obm-line-soft: #1b2738;
+  --obm-line-strong: #5d6f88;
+  --obm-accent: #7fb6ec;
+  --obm-mark-up: #1c5fa8;
+  --obm-accent-strong: #a6cdf3;
+  --obm-accent-soft: #17304d;
+  --obm-on-accent: #0b121c;
+  --obm-gain: #4cc79f;
+  --obm-gain-mark: #22a884;
+  --obm-gain-soft: #12342b;
+  --obm-loss: #ff8a70;
+  --obm-loss-mark: #ef6447;
+  --obm-loss-soft: #3d1d17;
+  --obm-warn: #f3c969;
+  --obm-warn-soft: #3a2e12;
+  --obm-info: #7fb6ec;
+  --obm-info-soft: #17304d;
+  --obm-scrim: rgb(0 0 0 / 0.65);
+  --obm-tooltip: #e6edf5;
+  --obm-on-tooltip: #0b121c;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: var(--obm-paper);
+  --color-surface: var(--obm-surface);
+  --color-sunken: var(--obm-sunken);
+  --color-ink: var(--obm-ink);
+  --color-ink-2: var(--obm-ink-2);
+  --color-ink-3: var(--obm-ink-3);
+  --color-line: var(--obm-line);
+  --color-line-soft: var(--obm-line-soft);
+  --color-line-strong: var(--obm-line-strong);
+  --color-accent: var(--obm-accent);
+  --color-mark-up: var(--obm-mark-up);
+  --color-accent-strong: var(--obm-accent-strong);
+  --color-accent-soft: var(--obm-accent-soft);
+  --color-on-accent: var(--obm-on-accent);
+  --color-gain: var(--obm-gain);
+  --color-gain-mark: var(--obm-gain-mark);
+  --color-gain-soft: var(--obm-gain-soft);
+  --color-loss: var(--obm-loss);
+  --color-loss-mark: var(--obm-loss-mark);
+  --color-loss-soft: var(--obm-loss-soft);
+  --color-ok: var(--obm-gain);
+  --color-ok-soft: var(--obm-gain-soft);
+  --color-warn: var(--obm-warn);
+  --color-warn-soft: var(--obm-warn-soft);
+  --color-danger: var(--obm-loss);
+  --color-danger-soft: var(--obm-loss-soft);
+  --color-info: var(--obm-info);
+  --color-info-soft: var(--obm-info-soft);
+  --color-scrim: var(--obm-scrim);
+  --color-tooltip: var(--obm-tooltip);
+  --color-on-tooltip: var(--obm-on-tooltip);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  h1,
+  h2 {
+    letter-spacing: -0.015em;
+  }
+}
 
 @layer components {
   .btn {
-    @apply inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50;
+    @apply inline-flex items-center gap-1 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-sunken disabled:opacity-50;
   }
   .btn-primary {
-    @apply border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-500;
+    @apply border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong;
   }
   .btn-danger {
-    @apply border-red-200 text-red-700 hover:bg-red-50;
+    @apply border-loss-soft text-danger hover:bg-danger-soft;
   }
   .input {
-    @apply w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-indigo-500 focus:outline-none;
+    @apply w-full rounded-md border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent;
   }
   .card {
-    @apply rounded-lg border border-slate-200 bg-white p-4 shadow-sm;
+    @apply rounded-lg border border-line bg-surface p-4;
+  }
+  .link {
+    @apply text-accent underline-offset-2 hover:underline;
   }
   .table {
     @apply w-full text-left text-sm;
   }
   .table th {
-    @apply border-b border-slate-200 px-3 py-2 font-semibold text-slate-600;
+    @apply border-b border-line px-3 py-2 font-semibold text-ink-2;
   }
   .table td {
-    @apply border-b border-slate-100 px-3 py-2;
+    @apply border-b border-line-soft px-3 py-2;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .table td.num,
+  .table th.num {
+    text-align: right;
   }
 }

@@ -1,5 +1,6 @@
 import dataclasses
 import pathlib
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -178,6 +179,7 @@ def test_summary_sections_from_the_warehouse(seeded: TestClient) -> None:
     rendered = body["rendered"]
     assert rendered["subject"].startswith("OpenBYMA weekly summary, ")
     assert "AAA" in rendered["html"] and "Correlated pairs that diverge" in rendered["text"]
+    assert summary.PALETTE.ink in rendered["html"] and "OpenBYMA</td>" in rendered["html"]
     assert 0 < rendered["minutes"] < 10
 
 
@@ -280,3 +282,17 @@ def test_recipients_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None
     assert summary.recipients_from("me@example.com", Settings().summary_recipients) == [
         "me@example.com"
     ]
+
+
+def test_email_colors_come_from_the_identity_palette() -> None:
+    template = pathlib.Path(summary.__file__).parent / "templates" / "email.html.jinja"
+    assert re.findall(r"#[0-9a-fA-F]{6}", template.read_text()) == []
+    assert summary.tone(0.02) == summary.PALETTE.gain
+    assert summary.tone(-0.02) == summary.PALETTE.loss
+    assert summary.tone(None) == summary.tone(0) == summary.PALETTE.ink_2
+
+
+def test_email_changes_carry_an_arrow_besides_their_color() -> None:
+    assert summary.arrow(0.02) == "\u25b2 "
+    assert summary.arrow(-0.02) == "\u25bc "
+    assert summary.arrow(0) == summary.arrow(None) == ""

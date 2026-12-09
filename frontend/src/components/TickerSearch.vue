@@ -85,9 +85,9 @@ function describe(result: SearchResult): string {
       v-show="open"
       :id="listId"
       role="listbox"
-      class="absolute top-full right-0 left-0 z-30 mt-1 max-h-80 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg"
+      class="absolute top-full right-0 left-0 z-30 mt-1 max-h-80 overflow-y-auto rounded-md border border-line bg-surface py-1 text-sm shadow-lg"
     >
-      <li v-if="!results.length" class="px-3 py-2 text-slate-500">No ticker starts with that.</li>
+      <li v-if="!results.length" class="px-3 py-2 text-ink-2">No ticker starts with that.</li>
       <li
         v-for="(result, index) in results"
         :id="`${listId}-option-${index}`"
@@ -95,17 +95,17 @@ function describe(result: SearchResult): string {
         role="option"
         :aria-selected="index === active"
         class="flex cursor-pointer items-baseline justify-between gap-2 px-3 py-1.5"
-        :class="index === active ? 'bg-indigo-50' : ''"
+        :class="index === active ? 'bg-accent-soft' : ''"
         @mousedown.prevent="choose(result)"
         @mouseenter="active = index"
       >
         <span>
           <span class="font-semibold">{{ result.symbol }}</span>
-          <span class="ml-2 text-xs text-slate-500">{{ describe(result) }}</span>
+          <span class="ml-2 text-xs text-ink-2">{{ describe(result) }}</span>
         </span>
         <span
           class="text-xs"
-          :class="result.has_indicators ? 'text-slate-600' : 'text-slate-400'"
+          :class="result.has_indicators ? 'text-ink-2' : 'text-ink-3'"
           :title="result.has_indicators ? 'Indicators available' : 'No indicators yet (no candles)'"
           >{{ result.has_indicators ? "◆ indicators" : "◇ no data" }}</span
         >

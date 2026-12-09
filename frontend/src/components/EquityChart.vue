@@ -14,6 +14,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { EquityPoint, StrategyResult } from "@/lib/api/client";
 import { partialWindow, strategyStyle } from "@/lib/portfolio";
+import { activeTheme, chartChrome, chartPalette, themedColor } from "@/lib/theme";
 
 const props = defineProps<{ strategies: StrategyResult[]; benchmark: EquityPoint[] }>();
 
@@ -26,8 +27,6 @@ interface LegendEntry {
   partial?: ISeriesApi<SeriesType>;
 }
 
-const BENCHMARK_COLOR = "#64748b";
-const PARTIAL_SHADE = "rgba(148, 163, 184, 0.22)";
 const container = ref<HTMLDivElement | null>(null);
 const legend = ref<LegendEntry[]>([]);
 const hovered = ref<Record<string, number>>({});
@@ -57,8 +56,7 @@ function build() {
   if (!container.value) return;
   const api = createChart(container.value, {
     autoSize: true,
-    layout: { background: { color: "#ffffff" }, textColor: "#475569", fontSize: 11 },
-    grid: { vertLines: { color: "#f1f5f9" }, horzLines: { color: "#f1f5f9" } },
+    ...chartChrome(),
     crosshair: { mode: CrosshairMode.Normal },
   });
   chart = api;
@@ -66,7 +64,9 @@ function build() {
   const entries: LegendEntry[] = [];
   for (const result of props.strategies) {
     if (!result.equity.length) continue;
-    const { color, dashed } = strategyStyle(result.strategy);
+    const style = strategyStyle(result.strategy);
+    const color = themedColor(style.color);
+    const dashed = style.dashed;
     const series = api.addSeries(LineSeries, {
       color,
       lineWidth: 2,
@@ -89,7 +89,7 @@ function build() {
   }
   if (props.benchmark.length) {
     const series = api.addSeries(LineSeries, {
-      color: BENCHMARK_COLOR,
+      color: chartPalette().muted,
       lineWidth: 1,
       lineStyle: LineStyle.Dotted,
       priceLineVisible: false,
@@ -99,7 +99,7 @@ function build() {
     entries.push({
       key: "benchmark",
       label: "S&P Merval",
-      color: BENCHMARK_COLOR,
+      color: chartPalette().muted,
       dashed: true,
       series,
     });
@@ -113,8 +113,8 @@ function addPartialShade(api: IChartApi, start: string, end: string) {
   const shade = api.addSeries(AreaSeries, {
     priceScaleId: "partial",
     lineVisible: false,
-    topColor: PARTIAL_SHADE,
-    bottomColor: PARTIAL_SHADE,
+    topColor: chartPalette().partial,
+    bottomColor: chartPalette().partial,
     crosshairMarkerVisible: false,
     priceLineVisible: false,
     lastValueVisible: false,
@@ -140,7 +140,7 @@ function addPartialLine(api: IChartApi, color: string, equity: EquityPoint[]) {
 }
 
 onMounted(build);
-watch(() => [props.strategies, props.benchmark], build);
+watch(() => [props.strategies, props.benchmark, activeTheme.value], build);
 onBeforeUnmount(() => {
   chart?.remove();
   chart = null;
@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700" aria-label="Legend">
+    <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink" aria-label="Legend">
       <li v-for="entry in legend" :key="entry.key" class="flex items-center gap-1">
         <span
           class="inline-block w-4 border-t-2"
@@ -158,14 +158,14 @@ onBeforeUnmount(() => {
           aria-hidden="true"
         />
         {{ entry.label }}
-        <span v-if="hovered[entry.key] !== undefined" class="font-mono">{{
+        <span v-if="hovered[entry.key] !== undefined" class="num">{{
           hovered[entry.key]?.toFixed(3)
         }}</span>
       </li>
       <li v-if="partial" class="flex items-center gap-1">
         <span
           class="inline-block h-3 w-4 rounded-sm"
-          :style="{ backgroundColor: PARTIAL_SHADE }"
+          :style="{ backgroundColor: chartPalette(activeTheme).partial }"
           aria-hidden="true"
         />
         Partial window
@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
       role="img"
       :aria-label="`Growth of 1 for ${legend.length} portfolios, out of sample`"
     />
-    <p v-if="partial" class="mt-2 text-xs text-slate-500">
+    <p v-if="partial" class="mt-2 text-xs text-ink-2">
       Gray area: the last {{ partial.days }} trading days ({{ partial.start }} &rarr;
       {{ partial.end }}) are not enough data for a whole rebalance window. There the dotted curves
       hold the weights the next refit would choose. These days are left out of the metrics.

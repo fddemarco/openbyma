@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import InfoTip from "@/components/InfoTip.vue";
+import SignedChange from "@/components/SignedChange.vue";
 import { api, errorMessage, type IndicatorBar, type IndicatorInfo } from "@/lib/api/client";
 import { formatPct } from "@/lib/calendar";
 import {
@@ -86,10 +87,6 @@ function ariaSort(column: string): "ascending" | "descending" | "none" {
   return descending.value ? "descending" : "ascending";
 }
 
-function tone(row: IndicatorBar): string {
-  return (row.daily_return ?? 0) >= 0 ? "text-emerald-700" : "text-red-700";
-}
-
 onMounted(async () => {
   const [catalogResponse, rowsResponse] = await Promise.all([
     api.GET("/api/indicators/catalog"),
@@ -128,10 +125,7 @@ onMounted(async () => {
       </label>
     </div>
 
-    <nav
-      class="flex flex-wrap gap-1 border-b border-slate-200 text-sm"
-      aria-label="Indicator family"
-    >
+    <nav class="flex flex-wrap gap-1 border-b border-line text-sm" aria-label="Indicator family">
       <button
         v-for="[id, label] in tabs"
         :key="id"
@@ -139,8 +133,8 @@ onMounted(async () => {
         class="-mb-px border-b-2 px-3 py-1.5"
         :class="
           tab === id
-            ? 'border-indigo-600 font-semibold text-indigo-700'
-            : 'border-transparent text-slate-600 hover:text-slate-900'
+            ? 'border-accent font-semibold text-accent'
+            : 'border-transparent text-ink-2 hover:text-ink'
         "
         :aria-current="tab === id ? 'page' : undefined"
         @click="go({ tab: id === 'overview' ? undefined : id })"
@@ -149,9 +143,9 @@ onMounted(async () => {
       </button>
     </nav>
 
-    <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-    <p v-else-if="loading" class="text-sm text-slate-500">Loading…</p>
-    <p v-else-if="!visible.length" class="text-sm text-slate-500">No tickers match.</p>
+    <p v-if="error" class="text-sm text-danger">{{ error }}</p>
+    <p v-else-if="loading" class="text-sm text-ink-2">Loading&#x2026;</p>
+    <p v-else-if="!visible.length" class="text-sm text-ink-2">No tickers match.</p>
 
     <div v-else class="overflow-x-auto">
       <table class="table whitespace-nowrap">
@@ -176,8 +170,8 @@ onMounted(async () => {
                 <InfoTip :info="info" />
                 <button
                   type="button"
-                  class="text-slate-400 hover:text-slate-700"
-                  :class="{ 'text-slate-700': sortColumn === info.column }"
+                  class="text-ink-3 hover:text-ink"
+                  :class="{ 'text-ink': sortColumn === info.column }"
                   :aria-label="`Sort by ${info.label}`"
                   @click="sortBy(info.column)"
                 >
@@ -194,16 +188,16 @@ onMounted(async () => {
             <td>
               <RouterLink
                 :to="{ path: `/indicators/${row.symbol}`, query: { settlement: row.settlement } }"
-                class="font-semibold text-indigo-700 hover:underline"
+                class="font-semibold text-accent hover:underline"
                 >{{ row.symbol }}</RouterLink
               >
-              <span class="ml-1 text-xs text-slate-500">{{ row.currency ?? "" }}</span>
+              <span class="ml-1 text-xs text-ink-2">{{ row.currency ?? "" }}</span>
             </td>
-            <td class="text-right font-mono">{{ formatValue(row.close) }}</td>
-            <td class="text-right font-mono" :class="tone(row)">
-              {{ formatPct(row.daily_return) }}
+            <td class="text-right num">{{ formatValue(row.close) }}</td>
+            <td class="text-right">
+              <SignedChange :value="row.daily_return" :text="formatPct(row.daily_return)" />
             </td>
-            <td v-for="info in columns" :key="info.column" class="text-right font-mono">
+            <td v-for="info in columns" :key="info.column" class="text-right num">
               <template v-if="info.column === 'trend_regime' && row.trend_regime">
                 <span :class="TREND_BADGES[row.trend_regime].tone">
                   {{ TREND_BADGES[row.trend_regime].icon }}
@@ -220,7 +214,7 @@ onMounted(async () => {
         </tbody>
       </table>
     </div>
-    <p class="text-xs text-slate-500">
+    <p class="text-xs text-ink-2">
       Latest traded bar per ticker ({{ visible.length }} of {{ rows.length }}). Click &varr; to
       sort, and an underlined name for what the indicator means.
     </p>

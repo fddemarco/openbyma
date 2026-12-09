@@ -95,16 +95,16 @@ onMounted(load);
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <h1 class="text-xl font-semibold">CEDEAR mapping</h1>
-      <span class="text-sm text-slate-500">
+      <span class="text-sm text-ink-2">
         {{ rows.length }} CEDEARs &middot; {{ attentionCount }} need attention
       </span>
-      <RouterLink to="/spreads" class="ml-auto text-sm text-indigo-600 hover:underline">
+      <RouterLink to="/spreads" class="ml-auto text-sm text-accent hover:underline">
         Spreads &rarr;
       </RouterLink>
     </div>
 
     <section class="card space-y-2 text-sm">
-      <p class="text-slate-600">
+      <p class="text-ink-2">
         Sync adds every CEDEAR on BYMA with the US ticker from BYMA's security profile and estimates
         each ratio from prices. Rows you edit become manual and syncs leave them alone. Ratios are
         CEDEARs per US share.
@@ -118,7 +118,7 @@ onMounted(load);
           <input v-model="attentionOnly" type="checkbox" /> Needs attention only
         </label>
       </div>
-      <p v-if="report" class="text-slate-600" data-testid="sync-report">
+      <p v-if="report" class="text-ink-2" data-testid="sync-report">
         Added {{ report.added.length }}, updated {{ report.updated.length }}, kept
         {{ report.kept_manual.length }} manual.
         <template v-if="report.not_on_yahoo.length">
@@ -127,11 +127,11 @@ onMounted(load);
       </p>
     </section>
 
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
 
     <section class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead class="text-left text-xs text-slate-500 uppercase">
+        <thead class="text-left text-xs text-ink-2 uppercase">
           <tr>
             <th class="py-1">CEDEAR</th>
             <th>Name</th>
@@ -141,7 +141,7 @@ onMounted(load);
             <th />
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-100">
+        <tbody class="divide-y divide-line-soft">
           <tr>
             <td class="py-1">
               <input
@@ -151,7 +151,7 @@ onMounted(load);
                 aria-label="New CEDEAR"
               />
             </td>
-            <td class="text-xs text-slate-500">Add one by hand</td>
+            <td class="text-xs text-ink-2">Add one by hand</td>
             <td>
               <input
                 v-model="adding.us_symbol"
@@ -176,16 +176,16 @@ onMounted(load);
           <tr
             v-for="row in shown"
             :key="row.byma_symbol"
-            :class="needsAttention(row) ? 'bg-amber-50' : ''"
+            :class="needsAttention(row) ? 'bg-warn-soft' : ''"
           >
             <td class="py-1">
               <RouterLink
                 :to="`/indicators/${row.byma_symbol}`"
-                class="font-medium text-indigo-600 hover:underline"
+                class="font-medium text-accent hover:underline"
                 >{{ row.byma_symbol }}</RouterLink
               >
             </td>
-            <td class="text-xs text-slate-500">{{ row.name }}</td>
+            <td class="text-xs text-ink-2">{{ row.name }}</td>
             <template v-if="editing === row.byma_symbol">
               <td>
                 <input v-model="draft.us_symbol" class="input w-24" aria-label="US ticker" />
@@ -213,14 +213,14 @@ onMounted(load);
             </template>
             <template v-else>
               <td>{{ row.us_symbol }}</td>
-              <td class="text-right font-mono">
+              <td class="text-right num">
                 <template v-if="row.ratio === null">&mdash;</template>
                 <template v-else>
                   <span v-if="row.ratio_estimated" title="Estimated from prices">~</span
                   >{{ row.ratio }}
                 </template>
               </td>
-              <td class="pl-4 text-xs text-slate-500">{{ row.origin }}</td>
+              <td class="pl-4 text-xs text-ink-2">{{ row.origin }}</td>
               <td class="space-x-1 text-right whitespace-nowrap">
                 <button class="btn" @click="edit(row)">Edit</button>
                 <button class="btn btn-danger" @click="remove(row)">Delete</button>

@@ -3,11 +3,11 @@ import type { CoverageDay, DayStatus, SourceKey } from "@/lib/api/client";
 
 /** Icon, label and colors per day status. Status is never shown by color alone. */
 export const STATUS: Record<DayStatus, { icon: string; label: string; cls: string }> = {
-  complete: { icon: "✓", label: "complete", cls: "bg-emerald-50 text-emerald-800" },
-  partial: { icon: "◐", label: "partial", cls: "bg-amber-100 text-amber-900" },
-  missing: { icon: "✕", label: "missing", cls: "bg-red-100 text-red-800" },
-  closed: { icon: "–", label: "market closed", cls: "text-slate-400" },
-  pending: { icon: "·", label: "not yet", cls: "text-slate-400" },
+  complete: { icon: "\u2713", label: "complete", cls: "bg-ok-soft text-ok" },
+  partial: { icon: "\u25d0", label: "partial", cls: "bg-warn-soft text-warn" },
+  missing: { icon: "\u2715", label: "missing", cls: "bg-danger-soft text-danger" },
+  closed: { icon: "\u2013", label: "market closed", cls: "text-ink-3" },
+  pending: { icon: "\u00b7", label: "not yet", cls: "text-ink-3" },
 };
 
 export const SOURCE_SHORT: Record<SourceKey, string> = { byma: "BYMA", yahoo: "NYSE" };
