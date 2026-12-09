@@ -274,6 +274,7 @@ def weekly_summary(
         mapping = list(session.exec(select(CedearMapping)).all())
         book = holdings.load_book(session)
         playbook = strategies.StrategyStore(session).all()
+        incubations = strategies.IncubationStore(session).started()
     filled = summary.SummaryBuilder(
         warehouse.get_warehouse(),
         mapping,
@@ -281,6 +282,7 @@ def weekly_summary(
         book,
         playbook,
         settings.app_url,
+        incubations,
     )
     rendered = summary.render(filled.build(spec))
     if out:

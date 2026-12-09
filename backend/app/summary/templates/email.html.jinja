@@ -173,14 +173,20 @@
 {% endif %}
 {% if section.backtests %}
 <table style="{{ table }}">
-<tr><th style="{{ thl }}">Strategy</th><th style="{{ th }}">Return</th><th style="{{ th }}">Max. drawdown</th><th style="{{ th }}">Volatility</th><th style="{{ th }}">Trades</th></tr>
+<tr><th style="{{ thl }}">Strategy</th><th style="{{ th }}">Max. drawdown</th><th style="{{ th }}">Volatility</th><th style="{{ th }}">Return</th><th style="{{ th }}">vs benchmark / yr</th><th style="{{ th }}">Trades</th></tr>
 {% for result in section.backtests %}
 <tr><td style="{{ tdl }}">{% if summary.app_url %}<a href="{{ summary.app_url }}/strategies/{{ result.key }}" style="color:#0f172a">{{ result.name }}</a>{% else %}{{ result.name }}{% endif %}</td>
-{% if result.metrics %}<td style="{{ td }};color:{{ result.metrics.total_return | tone }}">{{ result.metrics.total_return | percent }}</td><td style="{{ td }}">{{ result.metrics.max_drawdown | percent }}</td><td style="{{ td }}">{{ result.metrics.volatility | ratio }}</td><td style="{{ td }}">{{ result.metrics.rebalances }}</td>
-{% else %}<td colspan="4" style="{{ tdl }};{{ muted }}">No result: {{ result.reason }}</td>{% endif %}</tr>
+{% if result.metrics %}<td style="{{ td }}">{{ result.metrics.max_drawdown | percent }}</td><td style="{{ td }}">{{ result.metrics.volatility | ratio }}</td><td style="{{ td }};color:{{ result.metrics.total_return | tone }}">{{ result.metrics.total_return | percent }}</td><td style="{{ td }}">{% if result.relative %}{{ result.relative.excess_annual_return | percent }}{% else %}-{% endif %}</td><td style="{{ td }}">{{ result.metrics.rebalances }}</td>
+{% else %}<td colspan="5" style="{{ tdl }};{{ muted }}">No result: {{ result.reason }}</td>{% endif %}</tr>
 {% endfor %}
 </table>
-<p style="{{ muted }};margin:0">Your holdings (CEDEARs as their US share) replayed on past dollar prices with each strategy's rules, costs included. What would have happened, not a forecast.</p>
+<p style="{{ muted }};margin:0">Your holdings (CEDEARs as their US share) replayed on past dollar prices with each strategy's rules, costs included. Risk first: drawdown and volatility carry over to the future far better than past returns do. What would have happened, not a forecast.</p>
+{% endif %}
+{% if section.incubations %}
+<p style="margin:8px 0 2px;font-size:13px"><b>Live tracks</b> (since each strategy was saved)</p>
+{% for track in section.incubations %}
+<p style="margin:2px 0;font-size:13px">{{ track.name }}: {% if track.status == "failed" %}<span style="color:#b91c1c">failure rule broken</span>: {{ track.breaches | join(" ") }}{% elif track.status == "on_track" %}on track since {{ track.started_on }}, {{ track.live_return | percent }}{% if track.excess_return is not none %} ({{ track.excess_return | percent }} vs {{ track.benchmark }}){% endif %}, max. drawdown {{ track.live_max_drawdown | percent }}{% else %}{{ track.reason }}{% endif %}</p>
+{% endfor %}
 {% endif %}
 {% if summary.app_url and section.kind in ("allocation", "positions", "discipline") %}<p style="{{ muted }};margin:2px 0"><a href="{{ summary.app_url }}/rules#{{ section.kind }}" style="color:#64748b">How these rules work</a></p>{% endif %}
 {% endfor %}

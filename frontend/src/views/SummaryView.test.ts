@@ -40,6 +40,7 @@ function template(): SummaryTemplate {
         consensus_haircut: 0.15,
       },
       strategy_years: 1,
+      trend_from_high: 0.25,
     },
     profiles: [
       {

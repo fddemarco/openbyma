@@ -329,6 +329,21 @@ onMounted(load);
               <span class="text-xs text-slate-500">{{ field.help }}</span>
             </label>
             <label class="flex flex-col gap-1">
+              <span class="text-slate-600">Strong trends: max. distance from the high (%)</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                class="input"
+                aria-label="Trend distance from high"
+                :value="Math.round(spec.criteria.trend_from_high * 100)"
+                @change="
+                  spec.criteria.trend_from_high =
+                    Number(($event.target as HTMLInputElement).value) / 100
+                "
+              />
+            </label>
+            <label class="flex flex-col gap-1">
               <span class="text-slate-600">Strategies replayed over (years)</span>
               <input
                 v-model.number="spec.criteria.strategy_years"

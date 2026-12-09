@@ -727,7 +727,10 @@ export interface paths {
     /** List Strategies */
     get: operations["list_strategies_api_strategies_get"];
     put?: never;
-    /** Create Strategy */
+    /**
+     * Create Strategy
+     * @description Save a new strategy; its live incubation track starts today.
+     */
     post: operations["create_strategy_api_strategies_post"];
     delete?: never;
     options?: never;
@@ -766,9 +769,31 @@ export interface paths {
     put?: never;
     /**
      * Preview
-     * @description Backtest a strategy without saving it (the editor's preview).
+     * @description Backtest a strategy without saving it (the editor's preview); counts as a variant
+     *     tried.
      */
     post: operations["preview_api_strategies_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/sweep": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sweep
+     * @description Replay the strategy with one rule set to each value of a grid; every value counts
+     *     as a variant tried.
+     */
+    post: operations["sweep_api_strategies_sweep_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -784,7 +809,10 @@ export interface paths {
     };
     /** Get Strategy */
     get: operations["get_strategy_api_strategies__key__get"];
-    /** Update Strategy */
+    /**
+     * Update Strategy
+     * @description Replace a custom strategy; changing any rule restarts its incubation today.
+     */
     put: operations["update_strategy_api_strategies__key__put"];
     post?: never;
     /** Delete Strategy */
@@ -801,8 +829,31 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Backtest */
+    /**
+     * Backtest
+     * @description Replay with the detail page's extras: bootstrap ranges, drawdown curve, months.
+     */
     get: operations["backtest_api_strategies__key__backtest_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/{key}/incubation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Incubation
+     * @description The live track since the strategy's rules were saved, against its failure rule.
+     */
+    get: operations["incubation_api_strategies__key__incubation_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -990,6 +1041,16 @@ export interface components {
        */
       from_low: number | null;
       /**
+       * Above Long Average
+       * @description Close above the 200-day average
+       */
+      above_long_average: boolean | null;
+      /**
+       * Long Average Rising
+       * @description 200-day average higher than 20 trading days earlier
+       */
+      long_average_rising: boolean | null;
+      /**
        * Currency
        * @default USD
        */
@@ -1022,10 +1083,35 @@ export interface components {
        */
       max_drawdown: number;
       /**
+       * Worst 12 Months
+       * @description Worst return over any 252 trading days; null under a year of history
+       */
+      worst_12_months: number | null;
+      /**
+       * Worst Year
+       * @description Worst return of a complete calendar year; null without one
+       */
+      worst_year: number | null;
+      /**
+       * Longest Drawdown Days
+       * @description Most trading days spent below a previous high
+       */
+      longest_drawdown_days: number;
+      /**
        * Sharpe
        * @description Annual return / volatility, cash at 0%
        */
       sharpe: number | null;
+      /**
+       * Sortino
+       * @description Annual return / downside deviation (only falling days count)
+       */
+      sortino: number | null;
+      /**
+       * Calmar
+       * @description Annual return / |max drawdown|
+       */
+      calmar: number | null;
       /** Rebalances */
       rebalances: number;
       /**
@@ -1038,6 +1124,21 @@ export interface components {
        * @description Trading costs paid, as a fraction of the start
        */
       costs: number;
+    };
+    /** Band */
+    Band: {
+      /**
+       * Low
+       * @description 5th percentile
+       */
+      low: number;
+      /** Median */
+      median: number;
+      /**
+       * High
+       * @description 95th percentile
+       */
+      high: number;
     };
     /** Calendar */
     Calendar: {
@@ -1182,6 +1283,43 @@ export interface components {
       /** Series */
       series: components["schemas"]["CompareSeries"][];
     };
+    /** ComponentWeight */
+    ComponentWeight: {
+      /**
+       * Key
+       * @description Key of another strategy
+       */
+      key: string;
+      /** Weight */
+      weight: number;
+    };
+    /**
+     * Confidence
+     * @description How likely the Sharpe ratio is to be real rather than luck, before and after
+     *     counting the variants tried (Bailey and Lopez de Prado 2014).
+     */
+    Confidence: {
+      /**
+       * Trials
+       * @description Distinct strategy variants backtested so far
+       */
+      trials: number;
+      /**
+       * Probabilistic Sharpe
+       * @description Probability that the true Sharpe ratio is above 0, for this one test
+       */
+      probabilistic_sharpe: number;
+      /**
+       * Deflated Sharpe
+       * @description The same probability after counting every variant tried
+       */
+      deflated_sharpe: number;
+      /**
+       * Luck Sharpe
+       * @description Annual Sharpe the best of this many variants with no edge would show
+       */
+      luck_sharpe: number;
+    };
     /** CoverageDay */
     CoverageDay: {
       /**
@@ -1283,6 +1421,12 @@ export interface components {
        * @default 1
        */
       strategy_years?: number;
+      /**
+       * Trend From High
+       * @description Strong trends: at most this far below the 250-day high
+       * @default 0.25
+       */
+      trend_from_high?: number;
     };
     /**
      * Criteria
@@ -1373,6 +1517,12 @@ export interface components {
        * @default 1
        */
       strategy_years: number;
+      /**
+       * Trend From High
+       * @description Strong trends: at most this far below the 250-day high
+       * @default 0.25
+       */
+      trend_from_high: number;
     };
     /**
      * Currency
@@ -1474,6 +1624,16 @@ export interface components {
       laggard_return: number;
       /** Z Score */
       z_score: number;
+    };
+    /** DrawdownOdds */
+    DrawdownOdds: {
+      /**
+       * Threshold
+       * @description A fall of at least this much (0.3 = 30%)
+       */
+      threshold: number;
+      /** Probability */
+      probability: number;
     };
     /** EarningsLine */
     EarningsLine: {
@@ -1686,6 +1846,57 @@ export interface components {
        * Format: date-time
        */
       updated_at: string;
+    };
+    /** Incubation */
+    Incubation: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "not_tracked" | "waiting" | "on_track" | "failed";
+      /** Reason */
+      reason: string | null;
+      /** Started On */
+      started_on: string | null;
+      /**
+       * Days
+       * @description Trading days with prices since the start
+       * @default 0
+       */
+      days: number;
+      /** Live Return */
+      live_return: number | null;
+      /** Live Max Drawdown */
+      live_max_drawdown: number | null;
+      /** Benchmark */
+      benchmark: string | null;
+      /** Benchmark Return */
+      benchmark_return: number | null;
+      /**
+       * Excess Return
+       * @description Live return - benchmark's
+       */
+      excess_return: number | null;
+      /**
+       * Drawdown Limit
+       * @description Failure past this fall from a high (a positive fraction)
+       */
+      drawdown_limit: number | null;
+      /** Drawdown Limit Source */
+      drawdown_limit_source: ("yours" | "simulated") | null;
+      /**
+       * Lag Limit
+       * @description Failure this far behind the benchmark
+       */
+      lag_limit: number | null;
+      /** Breaches */
+      breaches: string[];
+      /** Equity */
+      equity: components["schemas"]["CurvePoint"][];
     };
     /**
      * IndicatorBar
@@ -1986,11 +2197,49 @@ export interface components {
       /** Assets */
       assets?: components["schemas"]["AssetWeight"][];
       /**
-       * Equal Weight
-       * @description Ignore the weights: 1/N across the assets other than cash
-       * @default false
+       * Components
+       * @description The strategies a blend holds, with their weights
        */
-      equal_weight?: boolean;
+      components?: components["schemas"]["ComponentWeight"][];
+      /**
+       * @description How the assets other than cash share the portfolio
+       * @default given
+       */
+      weighting?: components["schemas"]["Weighting"];
+      /**
+       * Risk Window
+       * @description Trading days of returns behind risk-based weights
+       * @default 252
+       */
+      risk_window?: number;
+      /**
+       * Momentum Top
+       * @description Hold only this many assets with the best past return
+       */
+      momentum_top?: number | null;
+      /**
+       * Momentum Window
+       * @description Trading days the past return is measured over
+       * @default 252
+       */
+      momentum_window?: number;
+      /**
+       * Momentum Skip
+       * @description Most recent trading days left out of the past return
+       * @default 0
+       */
+      momentum_skip?: number;
+      /**
+       * Target Volatility
+       * @description Scale the assets down to this annual volatility
+       */
+      target_volatility?: number | null;
+      /**
+       * Volatility Window
+       * @description Trading days behind the volatility estimate
+       * @default 63
+       */
+      volatility_window?: number;
       /**
        * Position Cap
        * @description Largest weight of one asset; the excess goes to the others
@@ -2016,6 +2265,16 @@ export interface components {
        * @default 0.006
        */
       cost_rate?: number;
+      /**
+       * Failure Drawdown
+       * @description Incubation fails past this live drawdown; empty: the 95th percentile of the simulated drawdowns
+       */
+      failure_drawdown?: number | null;
+      /**
+       * Failure Lag
+       * @description Incubation fails this far behind the benchmark
+       */
+      failure_lag?: number | null;
       /**
        * Strength
        * @default moderate
@@ -2056,11 +2315,49 @@ export interface components {
       /** Assets */
       assets: components["schemas"]["AssetWeight"][];
       /**
-       * Equal Weight
-       * @description Ignore the weights: 1/N across the assets other than cash
-       * @default false
+       * Components
+       * @description The strategies a blend holds, with their weights
        */
-      equal_weight: boolean;
+      components: components["schemas"]["ComponentWeight"][];
+      /**
+       * @description How the assets other than cash share the portfolio
+       * @default given
+       */
+      weighting: components["schemas"]["Weighting"];
+      /**
+       * Risk Window
+       * @description Trading days of returns behind risk-based weights
+       * @default 252
+       */
+      risk_window: number;
+      /**
+       * Momentum Top
+       * @description Hold only this many assets with the best past return
+       */
+      momentum_top: number | null;
+      /**
+       * Momentum Window
+       * @description Trading days the past return is measured over
+       * @default 252
+       */
+      momentum_window: number;
+      /**
+       * Momentum Skip
+       * @description Most recent trading days left out of the past return
+       * @default 0
+       */
+      momentum_skip: number;
+      /**
+       * Target Volatility
+       * @description Scale the assets down to this annual volatility
+       */
+      target_volatility: number | null;
+      /**
+       * Volatility Window
+       * @description Trading days behind the volatility estimate
+       * @default 63
+       */
+      volatility_window: number;
       /**
        * Position Cap
        * @description Largest weight of one asset; the excess goes to the others
@@ -2086,6 +2383,16 @@ export interface components {
        * @default 0.006
        */
       cost_rate: number;
+      /**
+       * Failure Drawdown
+       * @description Incubation fails past this live drawdown; empty: the 95th percentile of the simulated drawdowns
+       */
+      failure_drawdown: number | null;
+      /**
+       * Failure Lag
+       * @description Incubation fails this far behind the benchmark
+       */
+      failure_lag: number | null;
       /**
        * Strength
        * @default moderate
@@ -2150,6 +2457,15 @@ export interface components {
      * @enum {string}
      */
     Pane: "price" | "separate" | "none";
+    /** PeriodReturn */
+    PeriodReturn: {
+      /** Year */
+      year: number;
+      /** Month */
+      month: number;
+      /** Value */
+      value: number;
+    };
     /** PipelineCreate */
     PipelineCreate: {
       /** Name */
@@ -2561,6 +2877,43 @@ export interface components {
      * @enum {string}
      */
     Rebalance: "never" | "calendar" | "band";
+    /**
+     * Relative
+     * @description The strategy against the benchmark, on the days both have prices.
+     */
+    Relative: {
+      /** Benchmark */
+      benchmark: string;
+      /** Benchmark Annual Return */
+      benchmark_annual_return: number;
+      /**
+       * Excess Annual Return
+       * @description Strategy - benchmark, per year
+       */
+      excess_annual_return: number;
+      /**
+       * Beta
+       * @description Sensitivity of daily returns to the benchmark
+       */
+      beta: number | null;
+      /** Correlation */
+      correlation: number | null;
+      /**
+       * Tracking Error
+       * @description Annualized volatility of the difference
+       */
+      tracking_error: number;
+      /**
+       * Up Capture
+       * @description Average return on the benchmark's up days / the benchmark's
+       */
+      up_capture: number | null;
+      /**
+       * Down Capture
+       * @description Average return on the benchmark's down days / the benchmark's
+       */
+      down_capture: number | null;
+    };
     /** Rendered */
     Rendered: {
       /** Subject */
@@ -2785,7 +3138,8 @@ export interface components {
       | "allocation"
       | "positions"
       | "discipline"
-      | "strategies";
+      | "strategies"
+      | "trends";
     /**
      * SectionReport
      * @description One section as filled in; only the field of its kind is set.
@@ -2820,6 +3174,11 @@ export interface components {
       discipline: components["schemas"]["Discipline"] | null;
       /** Backtests */
       backtests: components["schemas"]["StrategyBacktest"][];
+      /**
+       * Incubations
+       * @description Live tracks of the saved strategies
+       */
+      incubations: components["schemas"]["Incubation"][];
     };
     /** SendResult */
     SendResult: {
@@ -3000,8 +3359,24 @@ export interface components {
        */
       excluded: string[];
       metrics: components["schemas"]["BacktestMetrics"] | null;
+      /** @description Against the benchmark, when it has prices */
+      relative: components["schemas"]["Relative"] | null;
+      /** @description Sharpe ratio adjusted for luck and the variants tried */
+      confidence: components["schemas"]["Confidence"] | null;
+      /** @description Bootstrap ranges (detail pages only) */
+      uncertainty: components["schemas"]["Uncertainty"] | null;
       /** Equity */
       equity: components["schemas"]["CurvePoint"][];
+      /**
+       * Drawdown
+       * @description Fall from the previous high (detail pages only)
+       */
+      drawdown: components["schemas"]["CurvePoint"][];
+      /**
+       * Monthly
+       * @description Return of each month (detail pages only)
+       */
+      monthly: components["schemas"]["PeriodReturn"][];
     };
     /** StrategyComparison */
     StrategyComparison: {
@@ -3080,6 +3455,72 @@ export interface components {
       mail_configured: boolean;
       /** Recipients */
       recipients: string[];
+    };
+    /** SweepPoint */
+    SweepPoint: {
+      /** Value */
+      value: number;
+      /** Chosen */
+      chosen: boolean;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "no_result";
+      /** Reason */
+      reason: string | null;
+      /** Annual Return */
+      annual_return: number | null;
+      /** Volatility */
+      volatility: number | null;
+      /** Max Drawdown */
+      max_drawdown: number | null;
+      /** Sharpe */
+      sharpe: number | null;
+    };
+    /** SweepRequest */
+    SweepRequest: {
+      strategy: components["schemas"]["InvestmentStrategy-Input"];
+      /**
+       * Parameter
+       * @enum {string}
+       */
+      parameter:
+        | "trend_window"
+        | "band"
+        | "position_cap"
+        | "momentum_top"
+        | "momentum_window"
+        | "target_volatility"
+        | "volatility_window"
+        | "risk_window";
+    };
+    /** SweepResult */
+    SweepResult: {
+      /**
+       * Parameter
+       * @enum {string}
+       */
+      parameter:
+        | "trend_window"
+        | "band"
+        | "position_cap"
+        | "momentum_top"
+        | "momentum_window"
+        | "target_volatility"
+        | "volatility_window"
+        | "risk_window";
+      /** Years */
+      years: number;
+      /** Points */
+      points: components["schemas"]["SweepPoint"][];
+      /**
+       * Fragile
+       * @description A neighbouring value's Sharpe ratio is lower by more than half its standard error; null when it can't be judged
+       */
+      fragile: boolean | null;
+      /** Verdict */
+      verdict: string;
     };
     /** SyncReport */
     SyncReport: {
@@ -3412,10 +3853,33 @@ export interface components {
      */
     TrendRegime: "uptrend" | "downtrend" | "range";
     /**
+     * Uncertainty
+     * @description Block bootstrap of the strategy's own daily returns: how different the same rules
+     *     could have looked by luck of the draw.
+     */
+    Uncertainty: {
+      /** Paths */
+      paths: number;
+      /** Block Days */
+      block_days: number;
+      /** Horizon Years */
+      horizon_years: number;
+      annual_return: components["schemas"]["Band"];
+      sharpe: components["schemas"]["Band"];
+      max_drawdown: components["schemas"]["Band"];
+      /**
+       * Drawdown Odds
+       * @description Chance of each fall within 10 years
+       */
+      drawdown_odds: components["schemas"]["DrawdownOdds"][];
+      /** Note */
+      note: string | null;
+    };
+    /**
      * Universe
      * @enum {string}
      */
-    Universe: "holdings" | "custom";
+    Universe: "holdings" | "custom" | "blend";
     /**
      * UniverseFilter
      * @description Which tickers the optimizer may hold. Liquidity is measured over ``lookback_bars``.
@@ -3508,6 +3972,11 @@ export interface components {
       /** Weight */
       weight: number;
     };
+    /**
+     * Weighting
+     * @enum {string}
+     */
+    Weighting: "given" | "equal" | "inverse_volatility" | "hrp";
     /** WorkflowRequest */
     WorkflowRequest: {
       /**
@@ -5010,6 +5479,40 @@ export interface operations {
       };
     };
   };
+  sweep_api_strategies_sweep_post: {
+    parameters: {
+      query?: {
+        /** @description Replay the last this many years */
+        years?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SweepRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SweepResult"];
+        };
+      };
+      /** @description The strategy doesn't use the rule */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   get_strategy_api_strategies__key__get: {
     parameters: {
       query?: never;
@@ -5133,6 +5636,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["StrategyBacktest"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  incubation_api_strategies__key__incubation_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Incubation"];
         };
       };
       /** @description Validation Error */

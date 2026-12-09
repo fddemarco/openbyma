@@ -79,7 +79,11 @@ Realized this year: {{ disc.realized_winners }} gains US$ {{ disc.realized_gains
 {% endfor %}
 {% endif %}
 {% for result in section.backtests %}
-{{ result.name }}: {% if result.metrics %}{{ result.metrics.total_return | percent }}, max. drawdown {{ result.metrics.max_drawdown | percent }}, {{ result.metrics.rebalances }} trades{% else %}no result ({{ result.reason }}){% endif %}{% if summary.app_url %} - {{ summary.app_url }}/strategies/{{ result.key }}{% endif %}
+{{ result.name }}: {% if result.metrics %}max. drawdown {{ result.metrics.max_drawdown | percent }}, return {{ result.metrics.total_return | percent }}{% if result.relative %} ({{ result.relative.excess_annual_return | percent }}/yr vs {{ result.relative.benchmark }}){% endif %}, {{ result.metrics.rebalances }} trades{% else %}no result ({{ result.reason }}){% endif %}{% if summary.app_url %} - {{ summary.app_url }}/strategies/{{ result.key }}{% endif %}
+
+{% endfor %}
+{% for track in section.incubations %}
+Live track, {{ track.name }}: {% if track.status == "failed" %}FAILURE RULE BROKEN: {{ track.breaches | join(" ") }}{% elif track.status == "on_track" %}on track since {{ track.started_on }}, {{ track.live_return | percent }}, max. drawdown {{ track.live_max_drawdown | percent }}{% else %}{{ track.reason }}{% endif %}
 
 {% endfor %}
 {% if section.spreads and section.spreads.median_ccl %}

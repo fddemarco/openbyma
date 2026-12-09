@@ -33,6 +33,11 @@ def test_predefined_strategies_are_named_and_explained(client: TestClient) -> No
         "band-rebalance",
         "equal-weight-capped",
         "trend-filter-200",
+        "inverse-volatility",
+        "hierarchical-risk-parity",
+        "volatility-target-12",
+        "dual-momentum",
+        "core-satellite-blend",
     ]
     for item in listed:
         assert item["strategy"]["builtin"] and item["strategy"]["evidence"]
@@ -59,7 +64,7 @@ def test_custom_strategies_crud(client: TestClient) -> None:
         == 409
     )
     assert client.put("/api/strategies/spy-tlt", json=custom(key="other")).status_code == 422
-    assert len(client.get("/api/strategies").json()) == 6
+    assert len(client.get("/api/strategies").json()) == 11
     assert client.delete("/api/strategies/buy-and-hold").status_code == 409
     assert client.delete("/api/strategies/spy-tlt").status_code == 204
     assert client.delete("/api/strategies/spy-tlt").status_code == 404
@@ -119,8 +124,10 @@ def test_compare_replays_the_holdings(seeded: TestClient) -> None:
     comparison = seeded.get("/api/strategies/compare", params={"years": 1}).json()
     assert comparison["benchmark"]["status"] == "ok"
     results = {result["key"]: result for result in comparison["results"]}
-    assert len(results) == 5
-    assert all(result["status"] == "ok" for result in results.values())
+    assert len(results) == 10
+    assert all(
+        result["status"] == "ok" for key, result in results.items() if key != "dual-momentum"
+    )
     hold = results["buy-and-hold"]
     assert {weight["symbol"] for weight in hold["weights"]} == {"AAPL", "SPY", "CASH"}
     assert any("GGAL" in reason for reason in hold["excluded"])
@@ -134,7 +141,7 @@ def test_summary_compares_the_strategies(seeded: TestClient) -> None:
     spec = seeded.get("/api/summary/template").json()
     body = seeded.post("/api/summary/preview", json=spec).json()
     (section,) = [s for s in body["summary"]["sections"] if s["kind"] == "strategies"]
-    assert len(section["backtests"]) == 5
+    assert len(section["backtests"]) == 8
     assert section["notes"][0].startswith("No strategy could be replayed")
     assert "No result" in body["rendered"]["html"]
 

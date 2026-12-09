@@ -1,5 +1,15 @@
 /** Pure helpers for the Strategies pages (no Vue, unit-tested). */
-import type { AssetWeight, InvestmentStrategy } from "@/lib/api/client";
+import type {
+  AssetWeight,
+  BacktestConfidence,
+  BacktestMetrics,
+  ComponentWeight,
+  InvestmentStrategy,
+  PeriodReturn,
+  StrategyBacktest,
+  SweepParameter,
+  Weighting,
+} from "@/lib/api/client";
 import { SERIES_COLORS } from "@/lib/indicators";
 
 export const STRENGTH: Record<InvestmentStrategy["strength"], { label: string; tone: string }> = {
@@ -8,19 +18,29 @@ export const STRENGTH: Record<InvestmentStrategy["strength"], { label: string; t
   speculative: { label: "Speculative", tone: "bg-amber-50 text-amber-800" },
 };
 
+interface MetricInfo {
+  key: keyof BacktestMetrics;
+  label: string;
+  definition: string;
+  percent: boolean;
+  signed: boolean;
+}
+
+/** Risk first: backtest volatility and drawdown carried over to live results far better than
+ * backtest returns did (888 Quantopian algorithms, Wiecki et al. 2016). */
 export const METRICS = [
   {
-    key: "total_return",
-    signed: true,
-    label: "Return",
-    definition: "Growth of the portfolio over the whole replay, after trading costs.",
+    key: "max_drawdown",
+    signed: false,
+    label: "Max. drawdown",
+    definition: "The largest fall from a previous high: the worst loss you would have sat through.",
     percent: true,
   },
   {
-    key: "annual_return",
+    key: "worst_12_months",
     signed: true,
-    label: "Per year",
-    definition: "The return as a yearly rate (compounded).",
+    label: "Worst 12 months",
+    definition: "The worst return over any 252 trading days of the replay.",
     percent: true,
   },
   {
@@ -31,17 +51,18 @@ export const METRICS = [
     percent: true,
   },
   {
-    key: "max_drawdown",
-    signed: false,
-    label: "Max. drawdown",
-    definition: "The largest fall from a previous high: the worst loss you would have sat through.",
+    key: "annual_return",
+    signed: true,
+    label: "Per year",
+    definition: "The return as a yearly rate (compounded), after trading costs.",
     percent: true,
   },
   {
     key: "sharpe",
     signed: false,
     label: "Return / risk",
-    definition: "Yearly return divided by volatility (cash at 0%). Higher is better.",
+    definition:
+      "Yearly return divided by volatility (Sharpe ratio, cash at 0%). Past values predict future ones poorly: see the luck-adjusted figure.",
     percent: false,
   },
   {
@@ -58,9 +79,55 @@ export const METRICS = [
     definition: "Trading costs paid, as a share of the starting value.",
     percent: true,
   },
-] as const;
+] as const satisfies readonly MetricInfo[];
 
-export type MetricKey = (typeof METRICS)[number]["key"];
+/** The rest of the tearsheet, on the detail page. */
+export const MORE_METRICS = [
+  {
+    key: "total_return",
+    signed: true,
+    label: "Total return",
+    definition: "Growth of the portfolio over the whole replay, after trading costs.",
+    percent: true,
+  },
+  {
+    key: "worst_year",
+    signed: true,
+    label: "Worst calendar year",
+    definition: "The worst return of a complete calendar year in the replay.",
+    percent: true,
+  },
+  {
+    key: "longest_drawdown_days",
+    signed: false,
+    label: "Longest under water",
+    definition: "Most trading days spent below a previous high before recovering.",
+    percent: false,
+  },
+  {
+    key: "sortino",
+    signed: false,
+    label: "Sortino",
+    definition: "Yearly return divided by the volatility of falling days only.",
+    percent: false,
+  },
+  {
+    key: "calmar",
+    signed: false,
+    label: "Calmar",
+    definition: "Yearly return divided by the max. drawdown.",
+    percent: false,
+  },
+  {
+    key: "turnover",
+    signed: false,
+    label: "Turnover / year",
+    definition: "Amount traded per year as a share of the portfolio.",
+    percent: true,
+  },
+] as const satisfies readonly MetricInfo[];
+
+export type MetricKey = keyof BacktestMetrics;
 
 export function formatPercent(value: number | null | undefined, signed = true): string {
   if (value === null || value === undefined) return "-";
@@ -117,13 +184,22 @@ export function blankStrategy(): InvestmentStrategy {
     summary: "",
     universe: "holdings",
     assets: [],
-    equal_weight: false,
+    components: [],
+    weighting: "given",
+    risk_window: 252,
+    momentum_top: null,
+    momentum_window: 252,
+    momentum_skip: 0,
+    target_volatility: null,
+    volatility_window: 63,
     position_cap: null,
     rebalance: "calendar",
     rebalance_months: [6, 12],
     band: 0.05,
     trend_window: null,
     cost_rate: 0.006,
+    failure_drawdown: null,
+    failure_lag: null,
     strength: "moderate",
     evidence: "",
     references: [],
@@ -135,4 +211,129 @@ export function blankStrategy(): InvestmentStrategy {
 export function duplicate(strategy: InvestmentStrategy): InvestmentStrategy {
   const name = `${strategy.name} (my version)`;
   return { ...structuredClone(strategy), name, key: slugify(name), builtin: false };
+}
+
+export const WEIGHTING: Record<Weighting, string> = {
+  given: "As listed (or by value)",
+  equal: "Equal (1/N)",
+  inverse_volatility: "Inverse volatility",
+  hrp: "Hierarchical risk parity",
+};
+
+export const PARAMETERS: Record<SweepParameter, { label: string; percent: boolean }> = {
+  trend_window: { label: "Trend filter (days)", percent: false },
+  band: { label: "Band", percent: true },
+  position_cap: { label: "Cap per asset", percent: true },
+  momentum_top: { label: "Assets held by momentum", percent: false },
+  momentum_window: { label: "Momentum window (days)", percent: false },
+  target_volatility: { label: "Volatility target", percent: true },
+  volatility_window: { label: "Volatility window (days)", percent: false },
+  risk_window: { label: "Risk window (days)", percent: false },
+};
+
+/** The rules a strategy uses, which a robustness sweep can vary (as the API's parameters()). */
+export function sweepable(strategy: InvestmentStrategy): SweepParameter[] {
+  const found: SweepParameter[] = [];
+  if (strategy.trend_window) found.push("trend_window");
+  if (strategy.rebalance === "band") found.push("band");
+  if (strategy.position_cap) found.push("position_cap");
+  if (strategy.momentum_top) found.push("momentum_top", "momentum_window");
+  if (strategy.target_volatility) found.push("target_volatility", "volatility_window");
+  if (strategy.weighting === "inverse_volatility" || strategy.weighting === "hrp")
+    found.push("risk_window");
+  return found;
+}
+
+export function formatParameter(parameter: SweepParameter, value: number): string {
+  return PARAMETERS[parameter].percent ? `${+(value * 100).toFixed(1)}%` : String(value);
+}
+
+/** "calendar-rebalance 50, trend-filter-200 50" -> components with weights in percent. */
+export function parseComponents(text: string): ComponentWeight[] {
+  return parseAssets(text).map((asset) => ({
+    key: asset.symbol.toLowerCase(),
+    weight: asset.weight,
+  }));
+}
+
+export function formatComponents(components: ComponentWeight[]): string {
+  return components.map((part) => `${part.key} ${+(part.weight * 100).toFixed(2)}`).join(", ");
+}
+
+export interface MonthRow {
+  year: number;
+  months: (number | null)[];
+  total: number;
+}
+
+/** Monthly returns as a year x month grid, with each year's compounded total. */
+export function monthlyTable(monthly: PeriodReturn[]): MonthRow[] {
+  const rows = new Map<number, MonthRow>();
+  for (const entry of monthly) {
+    const row = rows.get(entry.year) ?? {
+      year: entry.year,
+      months: Array<number | null>(12).fill(null),
+      total: 0,
+    };
+    row.months[entry.month - 1] = entry.value;
+    row.total = (1 + row.total) * (1 + entry.value) - 1;
+    rows.set(entry.year, row);
+  }
+  return [...rows.values()].sort((a, b) => b.year - a.year);
+}
+
+/** Background for a return cell: green up, red down, stronger with size (capped at 10%). */
+export function returnTone(value: number | null): string {
+  if (value === null) return "transparent";
+  const alpha = Math.min(Math.abs(value) / 0.1, 1) * 0.55 + 0.05;
+  return value >= 0 ? `rgba(27, 175, 122, ${alpha})` : `rgba(227, 73, 72, ${alpha})`;
+}
+
+/** "82% likely real after 14 variants tried" in words, with a tone. */
+export function confidenceText(confidence: BacktestConfidence | null | undefined): {
+  text: string;
+  tone: string;
+} {
+  if (!confidence) return { text: "-", tone: "text-slate-500" };
+  const percent = Math.round(confidence.deflated_sharpe * 100);
+  const tone =
+    confidence.deflated_sharpe >= 0.95
+      ? "text-emerald-700"
+      : confidence.deflated_sharpe >= 0.5
+        ? "text-slate-700"
+        : "text-amber-700";
+  return { text: `${percent}%`, tone };
+}
+
+export type RankBy = "max_drawdown" | "volatility" | "annual_return" | "deflated_sharpe";
+
+export const RANKINGS: Record<RankBy, string> = {
+  max_drawdown: "Smallest drawdown",
+  volatility: "Lowest volatility",
+  deflated_sharpe: "Most likely real (deflated Sharpe)",
+  annual_return: "Highest return (least reliable)",
+};
+
+/** Results with metrics first, best first by the chosen measure; no-result rows last. */
+export function rank(results: StrategyBacktest[], by: RankBy): StrategyBacktest[] {
+  const score = (result: StrategyBacktest): number | null => {
+    if (!result.metrics) return null;
+    switch (by) {
+      case "max_drawdown":
+        return result.metrics.max_drawdown;
+      case "volatility":
+        return -result.metrics.volatility;
+      case "annual_return":
+        return result.metrics.annual_return;
+      case "deflated_sharpe":
+        return result.confidence?.deflated_sharpe ?? null;
+    }
+  };
+  return [...results].sort((a, b) => {
+    const left = score(a);
+    const right = score(b);
+    if (left === null) return right === null ? 0 : 1;
+    if (right === null) return -1;
+    return right - left;
+  });
 }

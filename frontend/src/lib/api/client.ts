@@ -67,6 +67,18 @@ export type StrategyBacktest = Schemas["StrategyBacktest"];
 export type StrategyComparison = Schemas["StrategyComparison"];
 export type CurvePoint = Schemas["CurvePoint"];
 export type AssetWeight = Schemas["AssetWeight"];
+export type ComponentWeight = Schemas["ComponentWeight"];
+export type Weighting = Schemas["Weighting"];
+export type BacktestMetrics = Schemas["BacktestMetrics"];
+export type BacktestRelative = Schemas["Relative"];
+export type BacktestConfidence = Schemas["Confidence"];
+export type BacktestUncertainty = Schemas["Uncertainty"];
+export type Band = Schemas["Band"];
+export type PeriodReturn = Schemas["PeriodReturn"];
+export type Incubation = Schemas["Incubation"];
+export type SweepResult = Schemas["SweepResult"];
+export type SweepPoint = Schemas["SweepPoint"];
+export type SweepParameter = Schemas["SweepRequest"]["parameter"];
 
 /** Pull a readable message out of a FastAPI error body. */
 export function errorMessage(error: unknown): string {

@@ -19,7 +19,9 @@ export const SECTION_HELP: Record<SummarySection["kind"], string> = {
   discipline:
     "Trades and costs this month against the budget, realized gains and losses, losers held long, and the cheapest route for planned buys.",
   strategies:
-    "Every strategy replayed on your holdings over the last years: return, drawdown and trades, linked to its detail page.",
+    "Every strategy replayed on your holdings over the last years, risk first (drawdown, volatility, then return and the gap to the benchmark), plus the live track of each strategy you saved and whether it broke its failure rule.",
+  trends:
+    "Liquid stocks above a rising 200-day average and near their 250-day high, nearest first. Context for a watchlist: the 52-week-high effect is real but small and noisy, so this is not a buy list.",
 };
 
 type ThresholdKey = keyof SummaryCriteria["portfolio"];

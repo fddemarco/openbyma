@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { StrategyBacktest } from "@/lib/api/client";
+import { backtest } from "@/test/portfolioData";
 import {
   blankStrategy,
+  confidenceText,
+  formatComponents,
+  formatParameter,
+  monthlyTable,
+  parseComponents,
+  rank,
+  returnTone,
+  sweepable,
   duplicate,
   formatAssets,
   formatMetric,
@@ -47,5 +57,67 @@ describe("strategies helpers", () => {
     expect(copy.builtin).toBe(false);
     expect(copy.key).toBe("buy-and-hold-my-version");
     expect(slugify("  Sixty / Forty!  ")).toBe("sixty-forty");
+  });
+
+  it("lists the rules a sweep can vary", () => {
+    expect(sweepable(blankStrategy())).toEqual([]);
+    expect(
+      sweepable({
+        ...blankStrategy(),
+        trend_window: 200,
+        rebalance: "band",
+        momentum_top: 1,
+        weighting: "hrp",
+      }),
+    ).toEqual(["trend_window", "band", "momentum_top", "momentum_window", "risk_window"]);
+    expect(formatParameter("band", 0.05)).toBe("5%");
+    expect(formatParameter("trend_window", 200)).toBe("200");
+  });
+
+  it("parses blend components", () => {
+    const parts = parseComponents("Calendar-Rebalance 50, trend-filter-200 50");
+    expect(parts).toEqual([
+      { key: "calendar-rebalance", weight: 0.5 },
+      { key: "trend-filter-200", weight: 0.5 },
+    ]);
+    expect(formatComponents(parts)).toBe("calendar-rebalance 50, trend-filter-200 50");
+  });
+
+  it("builds the monthly table, newest year first, with compounded totals", () => {
+    const rows = monthlyTable([
+      { year: 2025, month: 12, value: 0.1 },
+      { year: 2026, month: 1, value: 0.1 },
+      { year: 2026, month: 2, value: -0.1 },
+    ]);
+    expect(rows.map((row) => row.year)).toEqual([2026, 2025]);
+    expect(rows[0]!.total).toBeCloseTo(1.1 * 0.9 - 1);
+    expect(rows[1]!.months[11]).toBe(0.1);
+    expect(rows[1]!.months[0]).toBeNull();
+    expect(returnTone(null)).toBe("transparent");
+    expect(returnTone(0.2)).toContain("27, 175, 122");
+    expect(returnTone(-0.01)).toContain("227, 73, 72");
+  });
+
+  it("words the deflated Sharpe ratio", () => {
+    expect(confidenceText(null).text).toBe("-");
+    const strong = confidenceText({
+      trials: 3,
+      probabilistic_sharpe: 0.99,
+      deflated_sharpe: 0.97,
+      luck_sharpe: 0.5,
+    });
+    expect(strong).toEqual({ text: "97%", tone: "text-emerald-700" });
+  });
+
+  it("ranks results with no-result rows last", () => {
+    const none = backtest("none", "None", false);
+    const low = backtest("low", "Low");
+    const high: StrategyBacktest = backtest("high", "High");
+    high.metrics!.max_drawdown = -0.3;
+    expect(rank([none, high, low], "max_drawdown").map((row) => row.key)).toEqual([
+      "low",
+      "high",
+      "none",
+    ]);
   });
 });

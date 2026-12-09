@@ -37,35 +37,56 @@ def detail(strategy: strategies.InvestmentStrategy) -> StrategyDetail:
 
 
 class Runner:
-    """Backtests with the user's holdings resolved once."""
+    """Replays with the user's holdings resolved once, the policy's benchmark and the
+    number of variants tried so far."""
 
     def __init__(
         self, session: sqlmodel.Session, store: warehouse.Warehouse, today: pendulum.Date
     ) -> None:
         self.session = session
+        self.today = today
         self.mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
         self.book = holdings.load_book(session)
-        self.backtester = strategies.Backtester(store, today)
         thresholds = summary.TemplateStore(session).load().criteria.portfolio
         self.review = holdings.PortfolioReviewer(store, self.mapping, today).review(
             self.book, thresholds
         )
+        self.replayer = strategies.Replayer(
+            strategies.Backtester(store, today),
+            strategies.StrategyStore(session).all(),
+            self.targets_of,
+            benchmark=self.book.policy.benchmark,
+            trials=strategies.TrialStore(session).count(),
+        )
+
+    def targets_of(self, strategy: strategies.InvestmentStrategy) -> strategies.Targets:
+        return strategies.resolve(strategy, self.review, self.mapping)
 
     def run(
-        self, strategy: strategies.InvestmentStrategy, years: int
+        self, strategy: strategies.InvestmentStrategy, years: int, detail: bool = False
     ) -> strategies.StrategyBacktest:
-        targets = strategies.resolve(strategy, self.review, self.mapping)
-        return self.backtester.run(strategy, targets, years)
+        return self.replayer.run(strategy, years, detail)
 
     def benchmark(self, years: int) -> strategies.StrategyBacktest:
-        symbol = self.book.policy.benchmark
-        strategy = strategies.InvestmentStrategy(
-            key="benchmark",
-            name=f"{symbol} (benchmark)",
-            universe=strategies.Universe.custom,
-            assets=[strategies.AssetWeight(symbol=symbol, weight=1)],
+        found = self.replayer.benchmark_result(years)
+        if found is None:
+            raise fastapi.HTTPException(500, "No benchmark in the investment policy")
+        return found
+
+    def incubation(self, strategy: strategies.InvestmentStrategy) -> strategies.Incubation:
+        started = strategies.IncubationStore(self.session).started().get(strategy.key)
+        return strategies.Incubator(self.replayer).evaluate(
+            strategy, None if strategy.builtin else started
         )
-        return self.run(strategy, years)
+
+
+def save(
+    session: sqlmodel.Session, strategy: strategies.InvestmentStrategy, today: pendulum.Date
+) -> StrategyDetail:
+    saved = strategies.StrategyStore(session).save(strategy)
+    strategies.TrialStore(session).record(saved)
+    strategies.IncubationStore(session).sync(saved, today)
+    return detail(saved)
 
 
 def find(session: sqlmodel.Session, key: str) -> strategies.InvestmentStrategy:
@@ -108,18 +129,42 @@ def preview(
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
 ) -> strategies.StrategyBacktest:
-    """Backtest a strategy without saving it (the editor's preview)."""
-    return Runner(session, store, today).run(strategy, years)
+    """Backtest a strategy without saving it (the editor's preview); counts as a variant
+    tried."""
+    strategies.TrialStore(session).record(strategy)
+    return Runner(session, store, today).run(strategy, years, detail=True)
+
+
+@router.post("/sweep", responses={422: {"description": "The strategy doesn't use the rule"}})
+def sweep(
+    request: strategies.SweepRequest,
+    years: int = Years,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    today: pendulum.Date = fastapi.Depends(get_today),
+) -> strategies.SweepResult:
+    """Replay the strategy with one rule set to each value of a grid; every value counts
+    as a variant tried."""
+    strategy = request.strategy
+    if request.parameter not in strategies.parameters(strategy):
+        raise fastapi.HTTPException(422, f"The strategy doesn't use {request.parameter}")
+    runner = Runner(session, store, today)
+    found = strategies.replay_grid(runner.replayer, strategy, request.parameter, years)
+    variants = strategies.grid_variants(strategy, request.parameter)
+    strategies.TrialStore(session).record(*(variant for _, variant in variants))
+    return found
 
 
 @router.post("", status_code=201, responses={409: {"description": "The key is taken"}})
 def create_strategy(
     strategy: strategies.InvestmentStrategy,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    today: pendulum.Date = fastapi.Depends(get_today),
 ) -> StrategyDetail:
+    """Save a new strategy; its live incubation track starts today."""
     if strategies.StrategyStore(session).get(strategy.key) is not None:
         raise fastapi.HTTPException(409, f"A strategy called {strategy.key!r} exists")
-    return detail(strategies.StrategyStore(session).save(strategy))
+    return save(session, strategy, today)
 
 
 @router.get("/{key}")
@@ -134,14 +179,16 @@ def update_strategy(
     key: str,
     strategy: strategies.InvestmentStrategy,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    today: pendulum.Date = fastapi.Depends(get_today),
 ) -> StrategyDetail:
+    """Replace a custom strategy; changing any rule restarts its incubation today."""
     if key in strategies.BUILTIN_KEYS:
         raise fastapi.HTTPException(409, "Predefined strategies can't change: duplicate it")
     if strategies.StrategyStore(session).row(key) is None:
         raise fastapi.HTTPException(404, f"No strategy {key!r}")
     if strategy.key != key:
         raise fastapi.HTTPException(422, "The key can't change")
-    return detail(strategies.StrategyStore(session).save(strategy))
+    return save(session, strategy, today)
 
 
 @router.delete("/{key}", status_code=204)
@@ -150,6 +197,7 @@ def delete_strategy(key: str, session: sqlmodel.Session = fastapi.Depends(db.get
         raise fastapi.HTTPException(409, "Predefined strategies can't be deleted")
     if not strategies.StrategyStore(session).delete(key):
         raise fastapi.HTTPException(404, f"No strategy {key!r}")
+    strategies.IncubationStore(session).delete(key)
 
 
 @router.get("/{key}/backtest")
@@ -160,4 +208,16 @@ def backtest(
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
 ) -> strategies.StrategyBacktest:
-    return Runner(session, store, today).run(find(session, key), years)
+    """Replay with the detail page's extras: bootstrap ranges, drawdown curve, months."""
+    return Runner(session, store, today).run(find(session, key), years, detail=True)
+
+
+@router.get("/{key}/incubation")
+def incubation(
+    key: str,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    today: pendulum.Date = fastapi.Depends(get_today),
+) -> strategies.Incubation:
+    """The live track since the strategy's rules were saved, against its failure rule."""
+    return Runner(session, store, today).incubation(find(session, key))

@@ -1,6 +1,8 @@
 /** Fixtures for the Holdings and Strategies view tests. */
 import type {
+  Incubation,
   PortfolioReview,
+  SweepResult,
   StrategyBacktest,
   StrategyComparison,
   StrategyDetail,
@@ -38,15 +40,39 @@ export function backtest(key: string, name: string, ok = true): StrategyBacktest
           annual_return: 0.12,
           volatility: 0.15,
           max_drawdown: -0.1,
+          worst_12_months: -0.05,
+          worst_year: null,
+          longest_drawdown_days: 40,
           sharpe: 0.8,
+          sortino: 1.1,
+          calmar: 1.2,
           rebalances: 2,
           turnover: 0.3,
           costs: 0.001,
         },
+        relative: {
+          benchmark: "SPY",
+          benchmark_annual_return: 0.1,
+          excess_annual_return: 0.02,
+          beta: 0.9,
+          correlation: 0.95,
+          tracking_error: 0.04,
+          up_capture: 0.95,
+          down_capture: 0.8,
+        },
+        confidence: {
+          trials: 12,
+          probabilistic_sharpe: 0.85,
+          deflated_sharpe: 0.42,
+          luck_sharpe: 1.6,
+        },
+        uncertainty: null,
         equity: [
           { trade_date: "2025-12-08", value: 1 },
           { trade_date: "2026-12-07", value: 1.12 },
         ],
+        drawdown: [],
+        monthly: [],
       }
     : {
         key,
@@ -58,7 +84,12 @@ export function backtest(key: string, name: string, ok = true): StrategyBacktest
         weights: [],
         excluded: [],
         metrics: null,
+        relative: null,
+        confidence: null,
+        uncertainty: null,
         equity: [],
+        drawdown: [],
+        monthly: [],
       };
 }
 
@@ -124,5 +155,45 @@ export function review(): PortfolioReview {
       losers_held_long: [],
       routes: [],
     },
+  };
+}
+
+export function incubation(key: string, status: Incubation["status"] = "failed"): Incubation {
+  return {
+    key,
+    name: key,
+    status,
+    reason: null,
+    started_on: "2026-09-01",
+    days: 60,
+    live_return: -0.08,
+    live_max_drawdown: -0.15,
+    benchmark: "SPY",
+    benchmark_return: 0.02,
+    excess_return: -0.1,
+    drawdown_limit: 0.12,
+    drawdown_limit_source: "simulated",
+    lag_limit: null,
+    breaches: status === "failed" ? ["Fell 15.0% from a high, past the limit (12.0%)."] : [],
+    equity: [],
+  };
+}
+
+export function sweepResult(): SweepResult {
+  return {
+    parameter: "trend_window",
+    years: 5,
+    fragile: true,
+    verdict: "Fragile: a neighbouring value's Sharpe ratio is 0.60 lower.",
+    points: [175, 200, 225].map((value) => ({
+      value,
+      chosen: value === 200,
+      status: "ok",
+      reason: null,
+      annual_return: value === 200 ? 0.12 : 0.03,
+      volatility: 0.15,
+      max_drawdown: -0.2,
+      sharpe: value === 200 ? 0.8 : 0.2,
+    })),
   };
 }

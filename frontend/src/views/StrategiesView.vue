@@ -3,17 +3,32 @@ import { computed, onMounted, ref, watch } from "vue";
 import HelpTip from "@/components/HelpTip.vue";
 import StrategyChart from "@/components/StrategyChart.vue";
 import { api, errorMessage, type StrategyComparison, type StrategyDetail } from "@/lib/api/client";
-import { METRICS, STRENGTH, formatMetric } from "@/lib/strategies";
+import {
+  METRICS,
+  RANKINGS,
+  STRENGTH,
+  confidenceText,
+  formatMetric,
+  formatPercent,
+  rank,
+  type RankBy,
+} from "@/lib/strategies";
 
 const YEARS = [1, 3, 5, 10];
 
 const list = ref<StrategyDetail[]>([]);
 const comparison = ref<StrategyComparison | null>(null);
 const years = ref(5);
+const rankBy = ref<RankBy>("max_drawdown");
 const loading = ref(false);
 const error = ref<string | null>(null);
 
 const keys = computed(() => list.value.map((item) => item.strategy.key));
+const rows = computed(() =>
+  comparison.value
+    ? [...rank(comparison.value.results, rankBy.value), comparison.value.benchmark]
+    : [],
+);
 const details = computed(
   () => new Map(list.value.map((item) => [item.strategy.key, item.strategy])),
 );
@@ -66,10 +81,19 @@ onMounted(async () => {
           </select>
           years
         </label>
+        <label class="flex items-center gap-1 text-slate-600">
+          Rank by
+          <select v-model="rankBy" class="input w-64" aria-label="Rank by">
+            <option v-for="(label, value) in RANKINGS" :key="value" :value="value">
+              {{ label }}
+            </option>
+          </select>
+        </label>
         <span v-if="loading" class="text-slate-400">replaying&hellip;</span>
         <span class="text-xs text-slate-500">
           Your holdings at today's values (CEDEARs as their US share), Yahoo prices in dollars
-          adjusted for dividends, costs included.
+          adjusted for dividends, costs included. Risk comes first: past drawdowns and volatility
+          carry over far better than past returns.
         </span>
       </div>
 
@@ -80,10 +104,22 @@ onMounted(async () => {
             <th v-for="metric in METRICS" :key="metric.key" class="text-right">
               <HelpTip :label="metric.label" :definition="metric.definition" />
             </th>
+            <th class="text-right">
+              <HelpTip
+                label="vs benchmark / yr"
+                definition="Yearly return minus the benchmark's over the same days (benchmark from the investment policy)."
+              />
+            </th>
+            <th class="text-right">
+              <HelpTip
+                label="Real, not luck"
+                definition="Deflated Sharpe ratio: the chance that the strategy's true return / risk is above zero, after counting every variant backtested here. Above 95% is convincing; under 50% it is as likely luck."
+              />
+            </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="result in [...comparison.results, comparison.benchmark]" :key="result.key">
+          <tr v-for="result in rows" :key="result.key">
             <td>
               <RouterLink
                 v-if="details.has(result.key)"
@@ -115,8 +151,14 @@ onMounted(async () => {
               <td v-for="metric in METRICS" :key="metric.key" class="text-right font-mono">
                 {{ formatMetric(result.metrics[metric.key], metric.percent, metric.signed) }}
               </td>
+              <td class="text-right font-mono">
+                {{ result.relative ? formatPercent(result.relative.excess_annual_return) : "-" }}
+              </td>
+              <td class="text-right font-mono" :class="confidenceText(result.confidence).tone">
+                {{ confidenceText(result.confidence).text }}
+              </td>
             </template>
-            <td v-else :colspan="METRICS.length" class="text-sm text-slate-500">
+            <td v-else :colspan="METRICS.length + 2" class="text-sm text-slate-500">
               No result: {{ result.reason }}
             </td>
           </tr>
