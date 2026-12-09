@@ -141,6 +141,8 @@ Sections (returns over 10, 50, 100 and 200 trading days by default; trend "up" m
 - **Fundamentals:** each mover checked against its company profile (banks, growth, tech, pharma, consumer, energy, value), and liquid stocks that pass every check and trend up. Profiles, the sectors they match and their thresholds are editable on the page; the defaults are rules of thumb.
 - **CEDEAR spreads:** median implied CCL and the cheapest and priciest liquid CEDEARs.
 
+`docs/research/portfolio-practices.md` summarises the research on portfolio construction, trading and price targets, with candidate portfolio rules for this email.
+
 Sending: set `GMAIL_USER` and `GMAIL_APP_PASSWORD` (a Gmail app password, not the account password) and optionally `SUMMARY_RECIPIENTS` in `.env` for **Send now**, and as GitHub secrets `GMAIL_USER`, `GMAIL_APP_PASSWORD` (variable `SUMMARY_RECIPIENTS`) for the weekly workflow, which sends it after publishing the snapshot (not on recovery runs). From the CLI: `cd backend && uv run python -m scripts.load_byma summary [--send] [--out summary.html]`.
 
 ### Calendar and recovery runs
