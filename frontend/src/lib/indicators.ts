@@ -7,6 +7,7 @@ import type {
   VolatilityRegime,
 } from "@/lib/api/client";
 import { formatCompact } from "@/lib/calendar";
+import { CHART_PALETTES, SERIES_LIGHT } from "@/lib/theme";
 
 export const FAMILY_LABELS: Record<Family, string> = {
   trend: "Trend",
@@ -46,19 +47,13 @@ const GROUP_LABELS: Record<string, string> = {
 export const ICHIMOKU_SHIFT = 26;
 const SHIFTED = new Set(["senkou_a", "senkou_b"]);
 
-/** Categorical series colors in fixed order (validated dataviz reference palette, light). */
-export const SERIES_COLORS = [
-  "#2a78d6",
-  "#eb6834",
-  "#1baf7a",
-  "#eda100",
-  "#e87ba4",
-  "#008300",
-  "#6250d6",
-  "#e34948",
-];
-export const UP_COLOR = "#1baf7a";
-export const DOWN_COLOR = "#e34948";
+/**
+ * Categorical series colors in fixed order, as light-mode hex. Charts pass them through
+ * `themedColor` from `@/lib/theme`, which swaps in the dark step of the same slot.
+ */
+export const SERIES_COLORS: readonly string[] = SERIES_LIGHT;
+export const UP_COLOR = CHART_PALETTES.light.up;
+export const DOWN_COLOR = CHART_PALETTES.light.down;
 
 /** One chart choice: a single column, or the columns of a catalog group drawn together. */
 export interface Study {
@@ -168,9 +163,9 @@ export function patternMarkers(bars: IndicatorBar[]): PatternMarker[] {
 }
 
 export const TREND_BADGES: Record<TrendRegime, { icon: string; text: string; tone: string }> = {
-  uptrend: { icon: "▲", text: "Uptrend", tone: "text-emerald-700" },
-  downtrend: { icon: "▼", text: "Downtrend", tone: "text-red-700" },
-  range: { icon: "↔", text: "Range", tone: "text-slate-600" },
+  uptrend: { icon: "\u25b2", text: "Uptrend", tone: "text-gain" },
+  downtrend: { icon: "\u25bc", text: "Downtrend", tone: "text-loss" },
+  range: { icon: "\u2194", text: "Range", tone: "text-ink-2" },
 };
 
 export const VOLATILITY_BADGES: Record<VolatilityRegime, { icon: string; text: string }> = {

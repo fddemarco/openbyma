@@ -39,7 +39,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
     <button
       ref="trigger"
       type="button"
-      class="cursor-pointer text-left font-semibold text-indigo-700 underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-indigo-500"
+      class="cursor-pointer text-left font-semibold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-accent"
       aria-haspopup="dialog"
       :aria-expanded="open"
       @click.stop.prevent="open = true"
@@ -48,38 +48,38 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
     </button>
     <span
       aria-hidden="true"
-      class="pointer-events-none absolute top-full left-1/2 z-20 mt-1 hidden -translate-x-1/2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-normal tracking-normal whitespace-nowrap text-white normal-case group-hover:block"
+      class="pointer-events-none absolute top-full left-1/2 z-20 mt-1 hidden -translate-x-1/2 rounded bg-tooltip px-1.5 py-0.5 text-[10px] font-normal tracking-normal whitespace-nowrap text-on-tooltip normal-case group-hover:block"
     >
       Click for details
     </span>
     <Teleport to="body">
       <div
         v-if="open"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
         @click.self="open = false"
       >
         <div
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
-          class="max-h-full w-full max-w-lg overflow-y-auto rounded-lg bg-white p-6 text-left text-sm whitespace-normal text-slate-700 shadow-xl"
+          class="max-h-full w-full max-w-lg overflow-y-auto rounded-lg bg-surface p-6 text-left text-sm whitespace-normal text-ink shadow-xl"
         >
           <div class="flex items-start justify-between gap-4">
-            <h3 :id="titleId" class="text-base font-semibold text-slate-900">
+            <h3 :id="titleId" class="text-base font-semibold text-ink">
               {{ label }}
-              <span v-if="params" class="font-normal text-slate-500">({{ params }})</span>
+              <span v-if="params" class="font-normal text-ink-2">({{ params }})</span>
             </h3>
             <button
               ref="closeButton"
               type="button"
-              class="rounded px-1 text-lg leading-none text-slate-400 hover:text-slate-700"
+              class="rounded px-1 text-lg leading-none text-ink-3 hover:text-ink"
               aria-label="Close"
               @click="open = false"
             >
               &times;
             </button>
           </div>
-          <p v-if="meta" class="mt-0.5 text-xs tracking-wide text-slate-500 uppercase">
+          <p v-if="meta" class="mt-0.5 text-xs tracking-wide text-ink-2 uppercase">
             {{ meta }}
           </p>
           <p class="mt-3">{{ definition }}</p>

@@ -29,27 +29,27 @@ onMounted(loadTables);
         <h2 class="text-lg font-semibold">Tables</h2>
         <button class="btn" @click="loadTables">↻</button>
       </div>
-      <p v-if="!tables.length" class="text-sm text-slate-500">Run a pipeline to load data.</p>
+      <p v-if="!tables.length" class="text-sm text-ink-2">Run a pipeline to load data.</p>
       <ul class="space-y-1 text-sm">
         <li v-for="t in tables" :key="`${t.schema_name}.${t.table_name}`">
           <button
-            class="w-full rounded px-2 py-1 text-left hover:bg-slate-100"
-            :class="{ 'bg-indigo-50 font-semibold': selected === t }"
+            class="w-full rounded px-2 py-1 text-left hover:bg-sunken"
+            :class="{ 'bg-accent-soft font-semibold': selected === t }"
             @click="select(t)"
           >
-            <span class="text-slate-500">{{ t.schema_name }}.</span>{{ t.table_name }}
-            <span class="float-right text-xs text-slate-400">{{ t.row_count }}</span>
+            <span class="text-ink-2">{{ t.schema_name }}.</span>{{ t.table_name }}
+            <span class="float-right text-xs text-ink-3">{{ t.row_count }}</span>
           </button>
         </li>
       </ul>
     </section>
     <section class="card overflow-auto lg:col-span-3">
-      <p v-if="!preview" class="text-sm text-slate-500">Select a table to preview.</p>
-      <table v-else class="table font-mono text-xs">
+      <p v-if="!preview" class="text-sm text-ink-2">Select a table to preview.</p>
+      <table v-else class="table num text-xs">
         <thead>
           <tr>
             <th v-for="c in preview.columns" :key="c.name">
-              {{ c.name }} <span class="font-normal text-slate-400">{{ c.data_type }}</span>
+              {{ c.name }} <span class="font-normal text-ink-3">{{ c.data_type }}</span>
             </th>
           </tr>
         </thead>

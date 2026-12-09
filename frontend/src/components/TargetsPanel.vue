@@ -27,7 +27,7 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
     <div class="flex flex-wrap items-end gap-3">
       <h2 id="targets-title" class="mr-auto font-semibold">Buy and sell targets</h2>
       <label class="flex flex-col gap-0.5">
-        <span class="text-xs text-slate-500">Method</span>
+        <span class="text-xs text-ink-2">Method</span>
         <select
           class="input w-40"
           :value="method"
@@ -41,7 +41,7 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
         </select>
       </label>
       <label class="flex flex-col gap-0.5">
-        <span class="text-xs text-slate-500">Confidence</span>
+        <span class="text-xs text-ink-2">Confidence</span>
         <select
           class="input w-24"
           :value="confidence"
@@ -55,7 +55,7 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
         </select>
       </label>
       <label class="flex flex-col gap-0.5">
-        <span class="text-xs text-slate-500">Analysis date</span>
+        <span class="text-xs text-ink-2">Analysis date</span>
         <input
           type="date"
           class="input w-40"
@@ -66,11 +66,11 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
         />
       </label>
     </div>
-    <p class="text-xs text-slate-500">{{ METHODS[method].description }}</p>
+    <p class="text-xs text-ink-2">{{ METHODS[method].description }}</p>
 
-    <p v-if="error" class="text-red-600">{{ error }}</p>
+    <p v-if="error" class="text-danger">{{ error }}</p>
     <template v-else-if="targets">
-      <p class="text-xs text-slate-600">
+      <p class="text-xs text-ink-2">
         From the close of {{ targets.as_of }} ({{ formatValue(targets.close) }})
         <template v-if="targets.daily_volatility !== null">
           · daily σ {{ formatValue(targets.daily_volatility, { percent: true }) }} from
@@ -78,7 +78,7 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
         </template>
         · {{ Math.round(targets.confidence * 100) }}% of outcomes are expected inside the interval.
       </p>
-      <p v-if="!targets.targets.length" class="text-slate-500">
+      <p v-if="!targets.targets.length" class="text-ink-2">
         Not enough history for this method on {{ targets.as_of }}.
       </p>
       <div v-else class="overflow-x-auto">
@@ -97,16 +97,16 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
             <tr v-for="target in targets.targets" :key="target.horizon">
               <td>{{ target.horizon }} bars</td>
               <td>{{ target.target_date }}</td>
-              <td class="text-right font-mono">
+              <td class="text-right num">
                 {{ formatValue(target.buy) }}
-                <span class="text-xs text-slate-500">{{ formatPct(target.buy_pct) }}</span>
+                <span class="text-xs text-ink-2">{{ formatPct(target.buy_pct) }}</span>
               </td>
-              <td class="text-right font-mono">{{ formatValue(target.expected) }}</td>
-              <td class="text-right font-mono">
+              <td class="text-right num">{{ formatValue(target.expected) }}</td>
+              <td class="text-right num">
                 {{ formatValue(target.sell) }}
-                <span class="text-xs text-slate-500">{{ formatPct(target.sell_pct) }}</span>
+                <span class="text-xs text-ink-2">{{ formatPct(target.sell_pct) }}</span>
               </td>
-              <td v-if="hits?.known" class="text-right font-mono">
+              <td v-if="hits?.known" class="text-right num">
                 <template v-if="target.realized_close !== null">
                   {{ formatValue(target.realized_close) }}
                   <span
@@ -121,10 +121,10 @@ const methodEntries = Object.entries(METHODS) as [TargetMethod, (typeof METHODS)
           </tbody>
         </table>
       </div>
-      <p v-if="hits?.known" class="text-xs text-slate-600">
+      <p v-if="hits?.known" class="text-xs text-ink-2">
         {{ hits.hits }} of {{ hits.known }} realized closes stayed inside the interval.
       </p>
-      <p class="text-xs text-slate-500">
+      <p class="text-xs text-ink-2">
         Statistical ranges from past behaviour, not advice. Horizons count traded bars; dates assume
         one per weekday.
       </p>

@@ -22,6 +22,7 @@ import {
   targetsTotal,
 } from "@/lib/holdings";
 import { formatPercent } from "@/lib/strategies";
+import SignedChange from "@/components/SignedChange.vue";
 import { parseHorizons, parseSymbols } from "@/lib/summary";
 
 type Tab = "holdings" | "trades" | "policy";
@@ -140,16 +141,15 @@ onMounted(load);
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <h1 class="text-xl font-semibold">Holdings</h1>
-      <span class="text-sm text-slate-500">
+      <span class="text-sm text-ink-2">
         Your positions, trades and investment policy. The weekly email checks them against the
-        <RouterLink to="/rules" class="text-indigo-700 hover:underline">portfolio rules</RouterLink
-        >.
+        <RouterLink to="/rules" class="text-accent hover:underline">portfolio rules</RouterLink>.
       </span>
     </div>
-    <p v-if="error" class="card text-sm text-red-600" role="alert">{{ error }}</p>
+    <p v-if="error" class="card text-sm text-danger" role="alert">{{ error }}</p>
 
     <section v-if="review" class="card space-y-3 text-sm" aria-label="Review">
-      <ul v-if="review.notes.length" class="list-disc pl-5 text-amber-700">
+      <ul v-if="review.notes.length" class="list-disc pl-5 text-warn">
         <li v-for="note in review.notes" :key="note">{{ note }}</li>
       </ul>
       <template v-if="review.allocation">
@@ -160,7 +160,11 @@ onMounted(load);
           >.
           <template v-if="review.allocation.usd_return !== null">
             Since purchase, in dollars:
-            <b>{{ formatPercent(review.allocation.usd_return) }}</b>
+            <b
+              ><SignedChange
+                :value="review.allocation.usd_return"
+                :text="formatPercent(review.allocation.usd_return)"
+            /></b>
             <template v-if="review.allocation.benchmark_return !== null">
               vs {{ review.allocation.benchmark }}
               {{ formatPercent(review.allocation.benchmark_return) }}</template
@@ -190,23 +194,23 @@ onMounted(load);
           <tbody>
             <tr v-for="sleeve in review.allocation.sleeves" :key="sleeve.key">
               <td>{{ sleeve.label }}</td>
-              <td class="text-right font-mono">{{ formatUsd(sleeve.value_usd) }}</td>
-              <td class="text-right font-mono">{{ formatShare(sleeve.weight) }}</td>
-              <td class="text-right font-mono">{{ formatShare(sleeve.target) }}</td>
+              <td class="text-right num">{{ formatUsd(sleeve.value_usd) }}</td>
+              <td class="text-right num">{{ formatShare(sleeve.weight) }}</td>
+              <td class="text-right num">{{ formatShare(sleeve.target) }}</td>
               <td
-                class="text-right font-mono"
-                :class="sleeve.outside_band ? 'font-semibold text-red-700' : ''"
+                class="text-right num"
+                :class="sleeve.outside_band ? 'font-semibold text-danger' : ''"
               >
                 {{ formatPoints(sleeve.drift) }}
                 <span v-if="sleeve.outside_band" class="sr-only">outside the band</span>
               </td>
-              <td class="text-right font-mono">
+              <td class="text-right num">
                 {{ sleeve.trade_usd === null ? "-" : formatUsd(sleeve.trade_usd) }}
               </td>
             </tr>
           </tbody>
         </table>
-        <p class="text-slate-600">
+        <p class="text-ink-2">
           <template v-if="review.allocation.review_due">
             <b>Review week:</b> rebalance the sleeves outside the band, new cash first.
           </template>
@@ -221,7 +225,7 @@ onMounted(load);
         <p
           v-for="breach in review.allocation.breaches"
           :key="breach.scope + breach.name"
-          class="text-red-700"
+          class="text-danger"
         >
           {{ breach.scope === "position" ? "Position" : "Sector" }} <b>{{ breach.name }}</b> is
           {{ formatShare(breach.weight) }}, above the {{ formatShare(breach.cap) }} cap.
@@ -276,33 +280,39 @@ onMounted(load);
           <tr v-for="holding in holdings" :key="holding.id">
             <td>
               <b>{{ holding.symbol }}</b>
-              <span class="text-xs text-slate-500"> &middot; {{ KINDS[holding.kind] }}</span>
-              <p
-                v-if="lines.get(holding.symbol)?.target_hit"
-                class="text-xs font-medium text-amber-700"
-              >
+              <span class="text-xs text-ink-2"> &middot; {{ KINDS[holding.kind] }}</span>
+              <p v-if="lines.get(holding.symbol)?.target_hit" class="text-xs font-medium text-warn">
                 Target reached: review the thesis
               </p>
             </td>
             <td>{{ sleeveLabels.get(holding.sleeve) ?? holding.sleeve }}</td>
-            <td class="text-right font-mono">{{ holding.quantity }}</td>
-            <td class="text-right font-mono">
+            <td class="text-right num">{{ holding.quantity }}</td>
+            <td class="text-right num">
               {{ formatUsd(lines.get(holding.symbol)?.value_usd) }}
             </td>
-            <td class="text-right font-mono">
+            <td class="text-right num">
               {{ formatShare(lines.get(holding.symbol)?.weight) }}
             </td>
-            <td class="text-right font-mono">
-              {{ formatPercent(lines.get(holding.symbol)?.peso_return) }}
+            <td class="text-right">
+              <SignedChange
+                :value="lines.get(holding.symbol)?.peso_return"
+                :text="formatPercent(lines.get(holding.symbol)?.peso_return)"
+              />
             </td>
-            <td class="text-right font-mono">
-              {{ formatPercent(lines.get(holding.symbol)?.usd_return) }}
+            <td class="text-right">
+              <SignedChange
+                :value="lines.get(holding.symbol)?.usd_return"
+                :text="formatPercent(lines.get(holding.symbol)?.usd_return)"
+              />
             </td>
-            <td class="text-right font-mono">
+            <td class="text-right num">
               {{ formatPercent(lines.get(holding.symbol)?.ccl_effect) }}
             </td>
-            <td class="text-right font-mono">
-              {{ formatPercent(lines.get(holding.symbol)?.excess_return) }}
+            <td class="text-right">
+              <SignedChange
+                :value="lines.get(holding.symbol)?.excess_return"
+                :text="formatPercent(lines.get(holding.symbol)?.excess_return)"
+              />
             </td>
             <td class="whitespace-nowrap text-right">
               <button
@@ -322,30 +332,30 @@ onMounted(load);
             </td>
           </tr>
           <tr v-if="!holdings.length">
-            <td colspan="10" class="text-slate-500">No holdings yet: add the first one below.</td>
+            <td colspan="10" class="text-ink-2">No holdings yet: add the first one below.</td>
           </tr>
         </tbody>
       </table>
 
       <form
-        class="grid grid-cols-6 gap-2 rounded border border-slate-200 p-3"
+        class="grid grid-cols-6 gap-2 rounded border border-line p-3"
         @submit.prevent="saveHolding"
       >
         <h2 class="col-span-6 font-semibold">
           {{ editingId === null ? "Add a holding" : `Edit ${form.symbol}` }}
         </h2>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Ticker</span>
+          <span class="text-ink-2">Ticker</span>
           <input v-model="form.symbol" class="input" required aria-label="Ticker" />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Kind</span>
+          <span class="text-ink-2">Kind</span>
           <select v-model="form.kind" class="input" aria-label="Kind">
             <option v-for="(label, value) in KINDS" :key="value" :value="value">{{ label }}</option>
           </select>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Sleeve</span>
+          <span class="text-ink-2">Sleeve</span>
           <select v-model="form.sleeve" class="input" aria-label="Sleeve">
             <option v-for="sleeve in policy?.sleeves ?? []" :key="sleeve.key" :value="sleeve.key">
               {{ sleeve.label }}
@@ -353,7 +363,7 @@ onMounted(load);
           </select>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Quantity</span>
+          <span class="text-ink-2">Quantity</span>
           <input
             v-model.number="form.quantity"
             type="number"
@@ -364,14 +374,14 @@ onMounted(load);
           />
         </label>
         <label v-if="form.kind === 'cash' || form.kind === 'other'" class="flex flex-col gap-1">
-          <span class="text-slate-600">Currency</span>
+          <span class="text-ink-2">Currency</span>
           <select v-model="form.currency" class="input" aria-label="Currency">
             <option value="ARS">ARS</option>
             <option value="USD">USD</option>
           </select>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Price paid</span>
+          <span class="text-ink-2">Price paid</span>
           <input
             type="number"
             step="any"
@@ -382,7 +392,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Bought on</span>
+          <span class="text-ink-2">Bought on</span>
           <input
             type="date"
             class="input"
@@ -392,7 +402,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Manual price</span>
+          <span class="text-ink-2">Manual price</span>
           <input
             type="number"
             step="any"
@@ -403,7 +413,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Your target price</span>
+          <span class="text-ink-2">Your target price</span>
           <input
             type="number"
             step="any"
@@ -414,7 +424,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Sector (optional)</span>
+          <span class="text-ink-2">Sector (optional)</span>
           <input
             class="input"
             aria-label="Sector"
@@ -423,7 +433,7 @@ onMounted(load);
           />
         </label>
         <label class="col-span-2 flex flex-col gap-1">
-          <span class="text-slate-600">Thesis: why you hold it</span>
+          <span class="text-ink-2">Thesis: why you hold it</span>
           <input v-model="form.thesis" class="input" aria-label="Thesis" />
         </label>
         <div class="col-span-6 flex gap-2">
@@ -446,7 +456,7 @@ onMounted(load);
     </section>
 
     <section v-else-if="tab === 'trades'" class="card space-y-3 text-sm">
-      <p class="text-xs text-slate-500">
+      <p class="text-xs text-ink-2">
         Trades feed the turnover meter and the realized gains and losses; holdings are not changed
         by them.
       </p>
@@ -468,10 +478,10 @@ onMounted(load);
             <td>{{ item.trade_date }}</td>
             <td>{{ item.symbol }}</td>
             <td>{{ item.side }}</td>
-            <td class="text-right font-mono">{{ item.quantity }}</td>
-            <td class="text-right font-mono">{{ item.price }} {{ item.currency }}</td>
-            <td class="text-right font-mono">{{ item.fees }}</td>
-            <td class="text-right font-mono">{{ item.cost_price ?? "-" }}</td>
+            <td class="text-right num">{{ item.quantity }}</td>
+            <td class="text-right num">{{ item.price }} {{ item.currency }}</td>
+            <td class="text-right num">{{ item.fees }}</td>
+            <td class="text-right num">{{ item.cost_price ?? "-" }}</td>
             <td class="text-right">
               <button
                 class="btn btn-danger px-2"
@@ -590,7 +600,7 @@ onMounted(load);
         </tbody>
       </table>
       <p
-        :class="Math.abs(total - 1) > 0.001 ? 'text-red-700' : 'text-slate-500'"
+        :class="Math.abs(total - 1) > 0.001 ? 'text-danger' : 'text-ink-2'"
         data-testid="targets-total"
       >
         Targets add up to {{ formatShare(total)
@@ -601,7 +611,7 @@ onMounted(load);
       <h2 class="pt-2 font-semibold">Policy</h2>
       <div class="grid grid-cols-3 gap-3">
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Rebalancing band (points)</span>
+          <span class="text-ink-2">Rebalancing band (points)</span>
           <input
             type="number"
             class="input"
@@ -611,7 +621,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Review months (1-12)</span>
+          <span class="text-ink-2">Review months (1-12)</span>
           <input
             class="input"
             aria-label="Review months"
@@ -624,7 +634,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Dollar assets target (%)</span>
+          <span class="text-ink-2">Dollar assets target (%)</span>
           <input
             type="number"
             class="input"
@@ -636,7 +646,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Cap per stock (%)</span>
+          <span class="text-ink-2">Cap per stock (%)</span>
           <input
             type="number"
             class="input"
@@ -646,7 +656,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Cap per sector (%)</span>
+          <span class="text-ink-2">Cap per sector (%)</span>
           <input
             type="number"
             class="input"
@@ -656,11 +666,11 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Benchmark (Yahoo ticker)</span>
+          <span class="text-ink-2">Benchmark (Yahoo ticker)</span>
           <input v-model="policy.benchmark" class="input" aria-label="Benchmark" />
         </label>
         <label class="col-span-2 flex flex-col gap-1">
-          <span class="text-slate-600">Core index funds (exempt from the caps)</span>
+          <span class="text-ink-2">Core index funds (exempt from the caps)</span>
           <input
             class="input"
             aria-label="Core funds"
@@ -669,7 +679,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Fallback CCL</span>
+          <span class="text-ink-2">Fallback CCL</span>
           <input
             type="number"
             class="input"
@@ -681,7 +691,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Trades per month (budget)</span>
+          <span class="text-ink-2">Trades per month (budget)</span>
           <input
             v-model.number="policy.max_trades_per_month"
             type="number"
@@ -691,7 +701,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Cost per trade (%)</span>
+          <span class="text-ink-2">Cost per trade (%)</span>
           <input
             type="number"
             step="0.1"
@@ -704,7 +714,7 @@ onMounted(load);
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-slate-600">Monthly cost budget (% of portfolio)</span>
+          <span class="text-ink-2">Monthly cost budget (% of portfolio)</span>
           <input
             type="number"
             step="0.05"
@@ -717,7 +727,7 @@ onMounted(load);
           />
         </label>
         <label class="col-span-3 flex flex-col gap-1">
-          <span class="text-slate-600">Planned CEDEAR buys (checked for the cheapest route)</span>
+          <span class="text-ink-2">Planned CEDEAR buys (checked for the cheapest route)</span>
           <input
             class="input"
             aria-label="Planned buys"
@@ -728,7 +738,7 @@ onMounted(load);
       </div>
       <div class="flex items-center gap-3">
         <button class="btn btn-primary" @click="savePolicy">Save policy</button>
-        <span v-if="notice" class="text-emerald-700" role="status">{{ notice }}</span>
+        <span v-if="notice" class="text-ok" role="status">{{ notice }}</span>
       </div>
     </section>
   </div>

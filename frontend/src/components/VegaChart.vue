@@ -3,6 +3,7 @@ import type { Result } from "vega-embed";
 import type { TopLevelSpec } from "vega-lite";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { themed } from "@/lib/vega";
+import { activeTheme } from "@/lib/theme";
 
 const props = withDefaults(
   defineProps<{
@@ -40,7 +41,7 @@ async function render() {
 }
 
 onMounted(render);
-watch(() => [props.spec, props.height], render);
+watch(() => [props.spec, props.height, activeTheme.value], render);
 onBeforeUnmount(() => view?.finalize());
 </script>
 
@@ -48,6 +49,6 @@ onBeforeUnmount(() => view?.finalize());
   <!-- vega-embed rewrites the container's attributes, so the label sits on the wrapper. -->
   <figure :aria-label="label">
     <div ref="container" class="w-full" />
-    <p v-if="error" class="text-sm text-red-600">Chart failed: {{ error }}</p>
+    <p v-if="error" class="text-sm text-danger">Chart failed: {{ error }}</p>
   </figure>
 </template>

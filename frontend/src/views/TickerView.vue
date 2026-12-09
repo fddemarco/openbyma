@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import InfoTip from "@/components/InfoTip.vue";
 import PriceChart from "@/components/PriceChart.vue";
 import SourceCompare from "@/components/SourceCompare.vue";
+import SignedChange from "@/components/SignedChange.vue";
 import TargetsPanel from "@/components/TargetsPanel.vue";
 import {
   api,
@@ -129,22 +130,22 @@ watch([targetMethod, confidence, asOf], loadTargets);
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
-      <RouterLink to="/indicators" class="text-sm text-indigo-600 hover:underline"
+      <RouterLink to="/indicators" class="text-sm text-accent hover:underline"
         >← Indicators</RouterLink
       >
       <h1 class="text-xl font-semibold">{{ symbol }}</h1>
-      <span class="text-sm text-slate-500">
+      <span class="text-sm text-ink-2">
         {{ settlement }}
         <template v-if="ticker?.currency"> · {{ ticker.currency }}</template>
         <template v-if="ticker?.panel"> · {{ ticker.panel }}</template>
       </span>
       <template v-if="latest">
-        <span class="font-mono text-lg">{{ formatValue(latest.close) }}</span>
-        <span
+        <span class="num text-lg">{{ formatValue(latest.close) }}</span>
+        <SignedChange
           class="text-sm"
-          :class="(latest.daily_return ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700'"
-          >{{ formatPct(latest.daily_return) }}</span
-        >
+          :value="latest.daily_return"
+          :text="formatPct(latest.daily_return)"
+        />
         <span
           v-if="latest.trend_regime"
           class="text-sm"
@@ -153,25 +154,23 @@ watch([targetMethod, confidence, asOf], loadTargets);
           {{ TREND_BADGES[latest.trend_regime].icon }}
           {{ TREND_BADGES[latest.trend_regime].text }}
         </span>
-        <span v-if="latest.vol_regime" class="text-sm text-slate-600">
+        <span v-if="latest.vol_regime" class="text-sm text-ink-2">
           {{ VOLATILITY_BADGES[latest.vol_regime].icon }}
           {{ VOLATILITY_BADGES[latest.vol_regime].text }}
         </span>
       </template>
     </div>
 
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
-    <p v-else-if="loading && !ticker" class="text-sm text-slate-500">Loading…</p>
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
+    <p v-else-if="loading && !ticker" class="text-sm text-ink-2">Loading&#x2026;</p>
 
     <div v-if="ticker" class="grid gap-4 lg:grid-cols-[1fr_20rem]">
       <section class="card min-w-0 space-y-3">
         <details class="text-sm" open>
-          <summary class="cursor-pointer font-semibold text-slate-700">
-            Indicators on the chart
-          </summary>
+          <summary class="cursor-pointer font-semibold text-ink">Indicators on the chart</summary>
           <div class="mt-2 space-y-2">
             <fieldset>
-              <legend class="text-xs font-semibold text-slate-500 uppercase">On the price</legend>
+              <legend class="text-xs font-semibold text-ink-2 uppercase">On the price</legend>
               <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                 <label
                   v-for="study in overlayChoices"
@@ -195,7 +194,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
               </div>
             </fieldset>
             <fieldset>
-              <legend class="text-xs font-semibold text-slate-500 uppercase">Panes below</legend>
+              <legend class="text-xs font-semibold text-ink-2 uppercase">Panes below</legend>
               <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                 <label
                   v-for="study in paneChoices"
@@ -224,7 +223,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
           :color-slots="colorSlots"
           :targets="targets"
         />
-        <p class="text-xs text-slate-500">
+        <p class="text-xs text-ink-2">
           {{ ticker.bars.length }} traded bars, {{ firstDate }} → {{ latest?.trade_date }}. Scroll
           to zoom, drag to pan. Days without trades are left out. Dashed lines ahead of the analysis
           date are the buy, expected and sell targets.
@@ -244,19 +243,19 @@ watch([targetMethod, confidence, asOf], loadTargets);
       <aside class="card space-y-4 text-sm lg:max-h-[80rem] lg:overflow-y-auto">
         <h2 class="font-semibold">Latest readings</h2>
         <section v-for="[family, infos] in families" :key="family">
-          <h3 class="mb-1 text-xs font-semibold text-slate-500 uppercase">
+          <h3 class="mb-1 text-xs font-semibold text-ink-2 uppercase">
             {{ FAMILY_LABELS[family] }}
           </h3>
-          <dl class="divide-y divide-slate-100">
+          <dl class="divide-y divide-line-soft">
             <div
               v-for="info in infos"
               :key="info.column"
               class="flex items-start justify-between gap-2 py-1"
             >
-              <dt class="flex items-center gap-1 text-slate-600">
+              <dt class="flex items-center gap-1 text-ink-2">
                 <InfoTip :info="info" />
               </dt>
-              <dd class="text-right font-mono break-words text-slate-900">
+              <dd class="text-right num break-words text-ink">
                 {{ latest ? formatValue(valueOf(latest, info.column), info) : "—" }}
               </dd>
             </div>

@@ -97,4 +97,4 @@ Use these project skills (in `.claude/skills/`) for common tasks:
 - `start-session`: begin a session by gathering context (`TODO.md`, git, environment, data, market hours) and offering next-step options
 - `finish-session`: end a session by updating `TODO.md` (remove what was done, add new bugs and missing features)
 
-See also `backend/CLAUDE.md` and `frontend/CLAUDE.md`.
+See also `backend/CLAUDE.md`, `frontend/CLAUDE.md` and `docs/visual-identity.md` (tokens, type, charts, voice).
