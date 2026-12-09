@@ -4,7 +4,7 @@ import datetime
 
 import pydantic
 
-from app import cedears, models
+from app import cedears, holdings, models, strategies
 from app.summary import template
 
 Trend = str  # "up", "down" or "mixed"
@@ -121,6 +121,10 @@ class SectionReport(pydantic.BaseModel):
     fundamentals: list[FundamentalLine] = pydantic.Field(default_factory=list)
     screen: list[FundamentalLine] = pydantic.Field(default_factory=list)
     spreads: SpreadsBlock | None = None
+    allocation: holdings.Allocation | None = None
+    positions: list[holdings.PositionLine] = pydantic.Field(default_factory=list)
+    discipline: holdings.Discipline | None = None
+    backtests: list[strategies.StrategyBacktest] = pydantic.Field(default_factory=list)
 
 
 class Summary(pydantic.BaseModel):
@@ -131,3 +135,4 @@ class Summary(pydantic.BaseModel):
     intro: str
     horizons: list[int]
     sections: list[SectionReport]
+    app_url: str | None = pydantic.Field(None, description="Links to rules and strategies")

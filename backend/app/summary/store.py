@@ -24,7 +24,7 @@ class TemplateStore:
         if row is None:
             return template.default_template()
         try:
-            return template.Template.model_validate(row.template)
+            return template.with_new_sections(template.Template.model_validate(row.template))
         except pydantic.ValidationError as error:
             log.warning("The saved summary template is invalid, using the defaults: %s", error)
             return template.default_template()

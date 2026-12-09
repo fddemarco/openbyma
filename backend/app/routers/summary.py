@@ -7,7 +7,7 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import db, market, models, summary, warehouse
+from app import db, holdings, market, models, strategies, summary, warehouse
 from app.config import get_settings
 
 router = fastapi.APIRouter(prefix="/summary", tags=["summary"])
@@ -66,7 +66,10 @@ def build(
     today: pendulum.Date,
 ) -> Preview:
     mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
-    filled = summary.SummaryBuilder(store, mapping, today).build(spec)
+    book = holdings.load_book(session)
+    playbook = strategies.StrategyStore(session).all()
+    builder = summary.SummaryBuilder(store, mapping, today, book, playbook, get_settings().app_url)
+    filled = builder.build(spec)
     return Preview(summary=filled, rendered=summary.render(filled))
 
 

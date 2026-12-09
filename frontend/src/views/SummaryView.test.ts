@@ -32,6 +32,14 @@ function template(): SummaryTemplate {
       earnings_lookback_days: 7,
       earnings_ahead_days: 14,
       spread_min_turnover: 1e7,
+      portfolio: {
+        route_max_gap: 0.03,
+        dividend_min_yield: 2,
+        dividend_withholding: 0.3,
+        dividend_local_tax: 0,
+        consensus_haircut: 0.15,
+      },
+      strategy_years: 1,
     },
     profiles: [
       {

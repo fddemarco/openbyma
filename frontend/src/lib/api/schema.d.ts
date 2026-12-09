@@ -588,6 +588,229 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/holdings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Holdings */
+    get: operations["list_holdings_api_holdings_get"];
+    put?: never;
+    /** Create Holding */
+    post: operations["create_holding_api_holdings_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/holdings/trades": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Trades */
+    get: operations["list_trades_api_holdings_trades_get"];
+    put?: never;
+    /** Create Trade */
+    post: operations["create_trade_api_holdings_trades_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/holdings/trades/{trade_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Trade */
+    delete: operations["delete_trade_api_holdings_trades__trade_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/holdings/policy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Policy */
+    get: operations["get_policy_api_holdings_policy_get"];
+    /** Save Policy */
+    put: operations["save_policy_api_holdings_policy_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/holdings/review": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Review
+     * @description The policy applied to the holdings, with the summary template's portfolio criteria.
+     */
+    get: operations["review_api_holdings_review_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/holdings/rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Rules
+     * @description The portfolio rules of the weekly summary, with their logic and evidence.
+     */
+    get: operations["rules_api_holdings_rules_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/holdings/{holding_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update Holding */
+    put: operations["update_holding_api_holdings__holding_id__put"];
+    post?: never;
+    /** Delete Holding */
+    delete: operations["delete_holding_api_holdings__holding_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Strategies */
+    get: operations["list_strategies_api_strategies_get"];
+    put?: never;
+    /** Create Strategy */
+    post: operations["create_strategy_api_strategies_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/compare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare
+     * @description Backtest every strategy over the same years, with the benchmark.
+     */
+    get: operations["compare_api_strategies_compare_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview
+     * @description Backtest a strategy without saving it (the editor's preview).
+     */
+    post: operations["preview_api_strategies_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Strategy */
+    get: operations["get_strategy_api_strategies__key__get"];
+    /** Update Strategy */
+    put: operations["update_strategy_api_strategies__key__put"];
+    post?: never;
+    /** Delete Strategy */
+    delete: operations["delete_strategy_api_strategies__key__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/{key}/backtest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Backtest */
+    get: operations["backtest_api_strategies__key__backtest_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sync": {
     parameters: {
       query?: never;
@@ -670,6 +893,51 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /**
+     * Allocation
+     * @description Drift from the target mix, concentration and the review calendar.
+     */
+    Allocation: {
+      /** Total Usd */
+      total_usd: number;
+      /**
+       * Ccl
+       * @description Pesos per dollar used to value peso assets
+       */
+      ccl: number | null;
+      /** Sleeves */
+      sleeves: components["schemas"]["SleeveLine"][];
+      /**
+       * Unassigned Usd
+       * @description Holdings in no sleeve of the policy
+       * @default 0
+       */
+      unassigned_usd: number;
+      /** Usd Share */
+      usd_share: number | null;
+      /** Usd Target */
+      usd_target: number | null;
+      /** Breaches */
+      breaches: components["schemas"]["CapBreach"][];
+      /** Review Due */
+      review_due: boolean;
+      /** Next Review */
+      next_review: string | null;
+      /**
+       * Underweight
+       * @description Sleeve furthest below target: where new cash and dividends go
+       */
+      underweight: string | null;
+      /**
+       * Usd Return
+       * @description Since purchase, of the holdings with a purchase date or cost
+       */
+      usd_return: number | null;
+      /** Benchmark Return */
+      benchmark_return: number | null;
+      /** Benchmark */
+      benchmark: string;
+    };
+    /**
      * AssetGroup
      * @description A notable asset and the notable assets that move with it.
      */
@@ -727,6 +995,50 @@ export interface components {
        */
       currency: string;
     };
+    /** AssetWeight */
+    AssetWeight: {
+      /**
+       * Symbol
+       * @description Yahoo ticker, or CASH
+       */
+      symbol: string;
+      /** Weight */
+      weight: number;
+    };
+    /** BacktestMetrics */
+    BacktestMetrics: {
+      /** Total Return */
+      total_return: number;
+      /** Annual Return */
+      annual_return: number;
+      /**
+       * Volatility
+       * @description Annualized, of daily returns
+       */
+      volatility: number;
+      /**
+       * Max Drawdown
+       * @description Largest fall from a previous high (<= 0)
+       */
+      max_drawdown: number;
+      /**
+       * Sharpe
+       * @description Annual return / volatility, cash at 0%
+       */
+      sharpe: number | null;
+      /** Rebalances */
+      rebalances: number;
+      /**
+       * Turnover
+       * @description Traded amount per year / portfolio value
+       */
+      turnover: number;
+      /**
+       * Costs
+       * @description Trading costs paid, as a fraction of the start
+       */
+      costs: number;
+    };
     /** Calendar */
     Calendar: {
       /**
@@ -745,6 +1057,20 @@ export interface components {
       days: components["schemas"]["CoverageDay"][];
       /** Runs */
       runs: components["schemas"]["RunEntry"][];
+    };
+    /** CapBreach */
+    CapBreach: {
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "position" | "sector";
+      /** Name */
+      name: string;
+      /** Weight */
+      weight: number;
+      /** Cap */
+      cap: number;
     };
     /** CedearMappingRead */
     CedearMappingRead: {
@@ -950,6 +1276,13 @@ export interface components {
        * @default 10000000
        */
       spread_min_turnover?: number;
+      portfolio?: components["schemas"]["Thresholds-Input"];
+      /**
+       * Strategy Years
+       * @description Years the strategies section replays
+       * @default 1
+       */
+      strategy_years?: number;
     };
     /**
      * Criteria
@@ -1033,6 +1366,31 @@ export interface components {
        * @default 10000000
        */
       spread_min_turnover: number;
+      portfolio: components["schemas"]["Thresholds-Output"];
+      /**
+       * Strategy Years
+       * @description Years the strategies section replays
+       * @default 1
+       */
+      strategy_years: number;
+    };
+    /**
+     * Currency
+     * @enum {string}
+     */
+    Currency: "ARS" | "USD";
+    /** CurvePoint */
+    CurvePoint: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /**
+       * Value
+       * @description Growth of 1 dollar invested at the start
+       */
+      value: number;
     };
     /**
      * DateRange
@@ -1067,6 +1425,34 @@ export interface components {
      * @enum {string}
      */
     DayStatus: "complete" | "partial" | "missing" | "closed" | "pending";
+    /** Discipline */
+    Discipline: {
+      /** Month Trades */
+      month_trades: number;
+      /** Max Trades */
+      max_trades: number;
+      /** Month Cost Usd */
+      month_cost_usd: number;
+      /** Cost Budget Usd */
+      cost_budget_usd: number;
+      /** Realized Gains Usd */
+      realized_gains_usd: number;
+      /** Realized Losses Usd */
+      realized_losses_usd: number;
+      /** Realized Winners */
+      realized_winners: number;
+      /** Realized Losers */
+      realized_losers: number;
+      /** Winner Median Days */
+      winner_median_days: number | null;
+      /**
+       * Losers Held Long
+       * @description Losing holdings held longer than the median winner
+       */
+      losers_held_long: string[];
+      /** Routes */
+      routes: components["schemas"]["RouteCheck"][];
+    };
     /**
      * Divergence
      * @description Two assets correlated before the horizon whose returns parted during it.
@@ -1188,6 +1574,118 @@ export interface components {
     Health: {
       /** Status */
       status: string;
+    };
+    /** HoldingCreate */
+    HoldingCreate: {
+      /**
+       * Symbol
+       * @description BYMA ticker (GGAL, AAPL), Yahoo ticker, or a label
+       */
+      symbol: string;
+      /** @default byma */
+      kind?: components["schemas"]["HoldingKind"];
+      /**
+       * Sleeve
+       * @description Key of a sleeve of the target mix
+       */
+      sleeve: string;
+      /** Quantity */
+      quantity: number;
+      /**
+       * @description Of prices and cash; BYMA holdings are in pesos, US ones in dollars
+       * @default ARS
+       */
+      currency?: components["schemas"]["Currency"];
+      /**
+       * Cost Price
+       * @description Price paid per unit
+       */
+      cost_price?: number | null;
+      /** Bought On */
+      bought_on?: string | null;
+      /**
+       * Manual Price
+       * @description Overrides the market price (bonds, funds)
+       */
+      manual_price?: number | null;
+      /**
+       * Sector
+       * @description Overrides Yahoo's sector
+       */
+      sector?: string | null;
+      /**
+       * Target Price
+       * @description Your own price target: reaching it prompts a review
+       */
+      target_price?: number | null;
+      /**
+       * Thesis
+       * @description Why you hold it, repeated in target reviews
+       * @default
+       */
+      thesis?: string;
+    };
+    /**
+     * HoldingKind
+     * @enum {string}
+     */
+    HoldingKind: "byma" | "us" | "cash" | "other";
+    /** HoldingRead */
+    HoldingRead: {
+      /**
+       * Symbol
+       * @description BYMA ticker (GGAL, AAPL), Yahoo ticker, or a label
+       */
+      symbol: string;
+      /** @default byma */
+      kind: components["schemas"]["HoldingKind"];
+      /**
+       * Sleeve
+       * @description Key of a sleeve of the target mix
+       */
+      sleeve: string;
+      /** Quantity */
+      quantity: number;
+      /**
+       * @description Of prices and cash; BYMA holdings are in pesos, US ones in dollars
+       * @default ARS
+       */
+      currency: components["schemas"]["Currency"];
+      /**
+       * Cost Price
+       * @description Price paid per unit
+       */
+      cost_price: number | null;
+      /** Bought On */
+      bought_on: string | null;
+      /**
+       * Manual Price
+       * @description Overrides the market price (bonds, funds)
+       */
+      manual_price: number | null;
+      /**
+       * Sector
+       * @description Overrides Yahoo's sector
+       */
+      sector: string | null;
+      /**
+       * Target Price
+       * @description Your own price target: reaching it prompts a review
+       */
+      target_price: number | null;
+      /**
+       * Thesis
+       * @description Why you hold it, repeated in target reviews
+       * @default
+       */
+      thesis: string;
+      /** Id */
+      id: number;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
     };
     /**
      * IndicatorBar
@@ -1468,6 +1966,146 @@ export interface components {
        */
       percent: boolean;
     };
+    /** InvestmentStrategy */
+    "InvestmentStrategy-Input": {
+      /**
+       * Key
+       * @description Lowercase letters, digits and dashes
+       */
+      key: string;
+      /** Name */
+      name: string;
+      /**
+       * Summary
+       * @description One sentence: what it does and why
+       * @default
+       */
+      summary?: string;
+      /** @default holdings */
+      universe?: components["schemas"]["Universe"];
+      /** Assets */
+      assets?: components["schemas"]["AssetWeight"][];
+      /**
+       * Equal Weight
+       * @description Ignore the weights: 1/N across the assets other than cash
+       * @default false
+       */
+      equal_weight?: boolean;
+      /**
+       * Position Cap
+       * @description Largest weight of one asset; the excess goes to the others
+       */
+      position_cap?: number | null;
+      /** @default never */
+      rebalance?: components["schemas"]["Rebalance"];
+      /** Rebalance Months */
+      rebalance_months?: number[];
+      /**
+       * Band
+       * @default 0.05
+       */
+      band?: number;
+      /**
+       * Trend Window
+       * @description Hold an asset only above its average of this many days; else cash
+       */
+      trend_window?: number | null;
+      /**
+       * Cost Rate
+       * @description Cost of each trade as a fraction of the amount traded
+       * @default 0.006
+       */
+      cost_rate?: number;
+      /**
+       * Strength
+       * @default moderate
+       * @enum {string}
+       */
+      strength?: "strong" | "moderate" | "speculative";
+      /**
+       * Evidence
+       * @description What the research says about the idea
+       * @default
+       */
+      evidence?: string;
+      /** References */
+      references?: string[];
+      /**
+       * Builtin
+       * @default false
+       */
+      builtin?: boolean;
+    };
+    /** InvestmentStrategy */
+    "InvestmentStrategy-Output": {
+      /**
+       * Key
+       * @description Lowercase letters, digits and dashes
+       */
+      key: string;
+      /** Name */
+      name: string;
+      /**
+       * Summary
+       * @description One sentence: what it does and why
+       * @default
+       */
+      summary: string;
+      /** @default holdings */
+      universe: components["schemas"]["Universe"];
+      /** Assets */
+      assets: components["schemas"]["AssetWeight"][];
+      /**
+       * Equal Weight
+       * @description Ignore the weights: 1/N across the assets other than cash
+       * @default false
+       */
+      equal_weight: boolean;
+      /**
+       * Position Cap
+       * @description Largest weight of one asset; the excess goes to the others
+       */
+      position_cap: number | null;
+      /** @default never */
+      rebalance: components["schemas"]["Rebalance"];
+      /** Rebalance Months */
+      rebalance_months: number[];
+      /**
+       * Band
+       * @default 0.05
+       */
+      band: number;
+      /**
+       * Trend Window
+       * @description Hold an asset only above its average of this many days; else cash
+       */
+      trend_window: number | null;
+      /**
+       * Cost Rate
+       * @description Cost of each trade as a fraction of the amount traded
+       * @default 0.006
+       */
+      cost_rate: number;
+      /**
+       * Strength
+       * @default moderate
+       * @enum {string}
+       */
+      strength: "strong" | "moderate" | "speculative";
+      /**
+       * Evidence
+       * @description What the research says about the idea
+       * @default
+       */
+      evidence: string;
+      /** References */
+      references: string[];
+      /**
+       * Builtin
+       * @default false
+       */
+      builtin: boolean;
+    };
     /**
      * Kind
      * @description How an indicator is read.
@@ -1584,6 +2222,148 @@ export interface components {
         [key: string]: unknown;
       } | null;
     };
+    /** Policy */
+    "Policy-Input": {
+      /** Sleeves */
+      sleeves?: components["schemas"]["Sleeve"][];
+      /**
+       * Band
+       * @description Rebalance a sleeve this far from its target
+       * @default 0.05
+       */
+      band?: number;
+      /**
+       * Usd Target
+       * @description Share of the portfolio in dollar assets
+       */
+      usd_target?: number | null;
+      /**
+       * Position Cap
+       * @description Largest share of one stock outside the core
+       * @default 0.05
+       */
+      position_cap?: number;
+      /**
+       * Sector Cap
+       * @description Largest share of a sector
+       * @default 0.25
+       */
+      sector_cap?: number;
+      /**
+       * Core
+       * @description Broad index funds, exempt from the position and sector caps
+       */
+      core?: string[];
+      /**
+       * Benchmark
+       * @description Yahoo ticker the picks are judged against
+       * @default SPY
+       */
+      benchmark?: string;
+      /**
+       * Review Months
+       * @description Rebalancing trades are suggested in the first week of these months
+       */
+      review_months?: number[];
+      /**
+       * Max Trades Per Month
+       * @default 4
+       */
+      max_trades_per_month?: number;
+      /**
+       * Trade Cost Rate
+       * @description All-in cost of a trade without recorded fees, as a fraction of its amount
+       * @default 0.006
+       */
+      trade_cost_rate?: number;
+      /**
+       * Max Monthly Cost
+       * @description Trading costs per month, as a fraction of the portfolio
+       * @default 0.002
+       */
+      max_monthly_cost?: number;
+      /**
+       * Planned Buys
+       * @description CEDEARs you plan to buy, checked for the cheapest route
+       */
+      planned_buys?: string[];
+      /**
+       * Fallback Ccl
+       * @description Pesos per dollar when no CEDEAR spreads are loaded
+       */
+      fallback_ccl?: number | null;
+    };
+    /** Policy */
+    "Policy-Output": {
+      /** Sleeves */
+      sleeves: components["schemas"]["Sleeve"][];
+      /**
+       * Band
+       * @description Rebalance a sleeve this far from its target
+       * @default 0.05
+       */
+      band: number;
+      /**
+       * Usd Target
+       * @description Share of the portfolio in dollar assets
+       */
+      usd_target: number | null;
+      /**
+       * Position Cap
+       * @description Largest share of one stock outside the core
+       * @default 0.05
+       */
+      position_cap: number;
+      /**
+       * Sector Cap
+       * @description Largest share of a sector
+       * @default 0.25
+       */
+      sector_cap: number;
+      /**
+       * Core
+       * @description Broad index funds, exempt from the position and sector caps
+       */
+      core: string[];
+      /**
+       * Benchmark
+       * @description Yahoo ticker the picks are judged against
+       * @default SPY
+       */
+      benchmark: string;
+      /**
+       * Review Months
+       * @description Rebalancing trades are suggested in the first week of these months
+       */
+      review_months: number[];
+      /**
+       * Max Trades Per Month
+       * @default 4
+       */
+      max_trades_per_month: number;
+      /**
+       * Trade Cost Rate
+       * @description All-in cost of a trade without recorded fees, as a fraction of its amount
+       * @default 0.006
+       */
+      trade_cost_rate: number;
+      /**
+       * Max Monthly Cost
+       * @description Trading costs per month, as a fraction of the portfolio
+       * @default 0.002
+       */
+      max_monthly_cost: number;
+      /**
+       * Planned Buys
+       * @description CEDEARs you plan to buy, checked for the cheapest route
+       */
+      planned_buys: string[];
+      /**
+       * Fallback Ccl
+       * @description Pesos per dollar when no CEDEAR spreads are loaded
+       */
+      fallback_ccl: number | null;
+    };
     /** PortfolioRequest */
     PortfolioRequest: {
       /**
@@ -1661,6 +2441,72 @@ export interface components {
       benchmark: components["schemas"]["EquityPoint"][];
       experiment: components["schemas"]["ExperimentRef"] | null;
     };
+    /** PositionLine */
+    PositionLine: {
+      /** Symbol */
+      symbol: string;
+      /** Name */
+      name: string | null;
+      kind: components["schemas"]["HoldingKind"];
+      /** Sleeve */
+      sleeve: string;
+      currency: components["schemas"]["Currency"];
+      /** Price */
+      price: number | null;
+      /** Value Usd */
+      value_usd: number | null;
+      /** Weight */
+      weight: number | null;
+      /** Held Days */
+      held_days: number | null;
+      /** Peso Return */
+      peso_return: number | null;
+      /** Usd Return */
+      usd_return: number | null;
+      /**
+       * Ccl Effect
+       * @description (1 + peso return) / (1 + USD return) - 1
+       */
+      ccl_effect: number | null;
+      /** Benchmark Return */
+      benchmark_return: number | null;
+      /**
+       * Excess Return
+       * @description USD return - benchmark's
+       */
+      excess_return: number | null;
+      /** Trend */
+      trend: string | null;
+      /** Target Price */
+      target_price: number | null;
+      /**
+       * Target Hit
+       * @default false
+       */
+      target_hit: boolean;
+      /**
+       * Thesis
+       * @default
+       */
+      thesis: string;
+      /** Consensus Upside */
+      consensus_upside: number | null;
+      /**
+       * Consensus Adjusted
+       * @description Analysts' implied upside minus the haircut
+       */
+      consensus_adjusted: number | null;
+      /**
+       * Dividend Yield
+       * @description In percent, from Yahoo
+       */
+      dividend_yield: number | null;
+      /**
+       * Dividend Tax Usd
+       * @description Withholding and Ganancias on a year of dividends
+       */
+      dividend_tax_usd: number | null;
+    };
     /** Preview */
     Preview: {
       summary: components["schemas"]["Summary"];
@@ -1710,6 +2556,11 @@ export interface components {
       /** Checks */
       checks: components["schemas"]["Threshold"][];
     };
+    /**
+     * Rebalance
+     * @enum {string}
+     */
+    Rebalance: "never" | "calendar" | "band";
     /** Rendered */
     Rendered: {
       /** Subject */
@@ -1725,6 +2576,64 @@ export interface components {
        * @description Reading time at 200 words per minute
        */
       minutes: number;
+    };
+    /** Review */
+    Review: {
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Notes */
+      notes: string[];
+      allocation: components["schemas"]["Allocation"] | null;
+      /** Positions */
+      positions: components["schemas"]["PositionLine"][];
+      discipline: components["schemas"]["Discipline"];
+    };
+    /** RouteCheck */
+    RouteCheck: {
+      /** Byma Symbol */
+      byma_symbol: string;
+      /** Us Symbol */
+      us_symbol: string | null;
+      /** Gap To Median */
+      gap_to_median: number | null;
+      /** Mep Gap */
+      mep_gap: number | null;
+      /** Expensive */
+      expensive: boolean;
+    };
+    /** Rule */
+    Rule: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /**
+       * Section
+       * @description Summary section that shows it
+       * @enum {string}
+       */
+      section: "allocation" | "positions" | "discipline" | "fundamentals";
+      /** Trigger */
+      trigger: string;
+      /**
+       * Logic
+       * @description Exactly what is computed
+       */
+      logic: string;
+      /** Evidence */
+      evidence: string;
+      /** Strength */
+      strength: string;
+      /** References */
+      references: string[];
+      /**
+       * Settings
+       * @description Where its numbers are set
+       */
+      settings: string[];
     };
     /** RunEntry */
     RunEntry: {
@@ -1866,7 +2775,17 @@ export interface components {
      * SectionKind
      * @enum {string}
      */
-    SectionKind: "overview" | "notable" | "divergence" | "earnings" | "fundamentals" | "spreads";
+    SectionKind:
+      | "overview"
+      | "notable"
+      | "divergence"
+      | "earnings"
+      | "fundamentals"
+      | "spreads"
+      | "allocation"
+      | "positions"
+      | "discipline"
+      | "strategies";
     /**
      * SectionReport
      * @description One section as filled in; only the field of its kind is set.
@@ -1895,6 +2814,12 @@ export interface components {
       /** Screen */
       screen: components["schemas"]["FundamentalLine"][];
       spreads: components["schemas"]["SpreadsBlock"] | null;
+      allocation: components["schemas"]["Allocation"] | null;
+      /** Positions */
+      positions: components["schemas"]["PositionLine"][];
+      discipline: components["schemas"]["Discipline"] | null;
+      /** Backtests */
+      backtests: components["schemas"]["StrategyBacktest"][];
     };
     /** SendResult */
     SendResult: {
@@ -1904,6 +2829,46 @@ export interface components {
       recipients: string[];
       /** Minutes */
       minutes: number;
+    };
+    /**
+     * Sleeve
+     * @description A bucket of the target mix; each holding names its sleeve by ``key``.
+     */
+    Sleeve: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /**
+       * Target
+       * @description Fraction of the portfolio
+       */
+      target: number;
+    };
+    /** SleeveLine */
+    SleeveLine: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Value Usd */
+      value_usd: number;
+      /** Weight */
+      weight: number;
+      /** Target */
+      target: number;
+      /**
+       * Drift
+       * @description Weight - target, in fractions
+       */
+      drift: number;
+      /** Outside Band */
+      outside_band: boolean;
+      /**
+       * Trade Usd
+       * @description Buy (+) or sell (-) to get back to target, in the review week
+       */
+      trade_usd: number | null;
     };
     /** SnapshotReport */
     SnapshotReport: {
@@ -2007,6 +2972,54 @@ export interface components {
       | "max_diversification"
       | "hrp"
       | "herc";
+    /** StrategyBacktest */
+    StrategyBacktest: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "no_result";
+      /** Reason */
+      reason: string | null;
+      /** Start */
+      start: string | null;
+      /** End */
+      end: string | null;
+      /**
+       * Weights
+       * @description Target weights at the start
+       */
+      weights: components["schemas"]["AssetWeight"][];
+      /**
+       * Excluded
+       * @description Assets left out, with the reason
+       */
+      excluded: string[];
+      metrics: components["schemas"]["BacktestMetrics"] | null;
+      /** Equity */
+      equity: components["schemas"]["CurvePoint"][];
+    };
+    /** StrategyComparison */
+    StrategyComparison: {
+      /** Years */
+      years: number;
+      benchmark: components["schemas"]["StrategyBacktest"];
+      /** Results */
+      results: components["schemas"]["StrategyBacktest"][];
+    };
+    /** StrategyDetail */
+    StrategyDetail: {
+      strategy: components["schemas"]["InvestmentStrategy-Output"];
+      /**
+       * Steps
+       * @description The rules in plain words
+       */
+      steps: string[];
+    };
     /** StrategyInfo */
     StrategyInfo: {
       strategy: components["schemas"]["Strategy"];
@@ -2048,6 +3061,11 @@ export interface components {
       horizons: number[];
       /** Sections */
       sections: components["schemas"]["SectionReport"][];
+      /**
+       * App Url
+       * @description Links to rules and strategies
+       */
+      app_url: string | null;
     };
     /** SummaryOptions */
     SummaryOptions: {
@@ -2204,6 +3222,78 @@ export interface components {
       /** Value */
       value: number;
     };
+    /**
+     * Thresholds
+     * @description Criteria of the portfolio sections of the weekly summary.
+     */
+    "Thresholds-Input": {
+      /**
+       * Route Max Gap
+       * @description Flag a planned buy whose implied CCL is this far above
+       * @default 0.03
+       */
+      route_max_gap?: number;
+      /**
+       * Dividend Min Yield
+       * @description Flag holdings yielding at least this, in percent
+       * @default 2
+       */
+      dividend_min_yield?: number;
+      /**
+       * Dividend Withholding
+       * @description US withholding on dividends (no tax treaty)
+       * @default 0.3
+       */
+      dividend_withholding?: number;
+      /**
+       * Dividend Local Tax
+       * @description Ganancias on dividends; confirm the rate with a contador
+       * @default 0
+       */
+      dividend_local_tax?: number;
+      /**
+       * Consensus Haircut
+       * @description Taken off the analysts' implied upside (Bradshaw et al.)
+       * @default 0.15
+       */
+      consensus_haircut?: number;
+    };
+    /**
+     * Thresholds
+     * @description Criteria of the portfolio sections of the weekly summary.
+     */
+    "Thresholds-Output": {
+      /**
+       * Route Max Gap
+       * @description Flag a planned buy whose implied CCL is this far above
+       * @default 0.03
+       */
+      route_max_gap: number;
+      /**
+       * Dividend Min Yield
+       * @description Flag holdings yielding at least this, in percent
+       * @default 2
+       */
+      dividend_min_yield: number;
+      /**
+       * Dividend Withholding
+       * @description US withholding on dividends (no tax treaty)
+       * @default 0.3
+       */
+      dividend_withholding: number;
+      /**
+       * Dividend Local Tax
+       * @description Ganancias on dividends; confirm the rate with a contador
+       * @default 0
+       */
+      dividend_local_tax: number;
+      /**
+       * Consensus Haircut
+       * @description Taken off the analysts' implied upside (Bradshaw et al.)
+       * @default 0.15
+       */
+      consensus_haircut: number;
+    };
     /** TickerDay */
     TickerDay: {
       /** Symbol */
@@ -2232,6 +3322,79 @@ export interface components {
       /** Bars */
       bars: components["schemas"]["IndicatorBar"][];
     };
+    /** TradeCreate */
+    TradeCreate: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Symbol */
+      symbol: string;
+      side: components["schemas"]["TradeSide"];
+      /** Quantity */
+      quantity: number;
+      /** Price */
+      price: number;
+      /** @default ARS */
+      currency?: components["schemas"]["Currency"];
+      /**
+       * Fees
+       * @description Commission, market fees and VAT paid
+       * @default 0
+       */
+      fees?: number;
+      /**
+       * Cost Price
+       * @description Sells: average price paid, for the realized result
+       */
+      cost_price?: number | null;
+      /**
+       * Bought On
+       * @description Sells: when the lot was bought
+       */
+      bought_on?: string | null;
+    };
+    /** TradeRead */
+    TradeRead: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Symbol */
+      symbol: string;
+      side: components["schemas"]["TradeSide"];
+      /** Quantity */
+      quantity: number;
+      /** Price */
+      price: number;
+      /** @default ARS */
+      currency: components["schemas"]["Currency"];
+      /**
+       * Fees
+       * @description Commission, market fees and VAT paid
+       * @default 0
+       */
+      fees: number;
+      /**
+       * Cost Price
+       * @description Sells: average price paid, for the realized result
+       */
+      cost_price: number | null;
+      /**
+       * Bought On
+       * @description Sells: when the lot was bought
+       */
+      bought_on: string | null;
+      /** Id */
+      id: number;
+    };
+    /**
+     * TradeSide
+     * @enum {string}
+     */
+    TradeSide: "buy" | "sell";
     /** TransformResult */
     TransformResult: {
       /** Success */
@@ -2248,6 +3411,11 @@ export interface components {
      * @enum {string}
      */
     TrendRegime: "uptrend" | "downtrend" | "range";
+    /**
+     * Universe
+     * @enum {string}
+     */
+    Universe: "holdings" | "custom";
     /**
      * UniverseFilter
      * @description Which tickers the optimizer may hold. Liquidity is measured over ``lookback_bars``.
@@ -3418,6 +4586,562 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+    };
+  };
+  list_holdings_api_holdings_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HoldingRead"][];
+        };
+      };
+    };
+  };
+  create_holding_api_holdings_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HoldingCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HoldingRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_trades_api_holdings_trades_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TradeRead"][];
+        };
+      };
+    };
+  };
+  create_trade_api_holdings_trades_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TradeCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TradeRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_trade_api_holdings_trades__trade_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        trade_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_policy_api_holdings_policy_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Policy-Output"];
+        };
+      };
+    };
+  };
+  save_policy_api_holdings_policy_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Policy-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Policy-Output"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  review_api_holdings_review_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Review"];
+        };
+      };
+    };
+  };
+  rules_api_holdings_rules_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Rule"][];
+        };
+      };
+    };
+  };
+  update_holding_api_holdings__holding_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        holding_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HoldingCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HoldingRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_holding_api_holdings__holding_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        holding_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_strategies_api_strategies_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyDetail"][];
+        };
+      };
+    };
+  };
+  create_strategy_api_strategies_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvestmentStrategy-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyDetail"];
+        };
+      };
+      /** @description The key is taken */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_api_strategies_compare_get: {
+    parameters: {
+      query?: {
+        /** @description Replay the last this many years */
+        years?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyComparison"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_api_strategies_preview_post: {
+    parameters: {
+      query?: {
+        /** @description Replay the last this many years */
+        years?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvestmentStrategy-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyBacktest"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_strategy_api_strategies__key__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_strategy_api_strategies__key__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvestmentStrategy-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyDetail"];
+        };
+      };
+      /** @description Predefined strategies can't change */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_strategy_api_strategies__key__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  backtest_api_strategies__key__backtest_get: {
+    parameters: {
+      query?: {
+        /** @description Replay the last this many years */
+        years?: number;
+      };
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StrategyBacktest"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

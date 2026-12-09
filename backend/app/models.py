@@ -163,3 +163,103 @@ class SummaryTemplateRow(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     template: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Currency(StrEnum):
+    ARS = "ARS"
+    USD = "USD"
+
+
+class HoldingKind(StrEnum):
+    byma = "byma"  # priced in pesos on BYMA: an Argentine stock or a CEDEAR
+    us = "us"  # a US ticker priced by Yahoo, in dollars
+    cash = "cash"  # quantity is the amount, in ``currency``
+    other = "other"  # bonds, funds...: priced by hand (``manual_price``)
+
+
+class HoldingBase(SQLModel):
+    symbol: str = Field(description="BYMA ticker (GGAL, AAPL), Yahoo ticker, or a label")
+    kind: HoldingKind = HoldingKind.byma
+    sleeve: str = Field(description="Key of a sleeve of the target mix")
+    quantity: float = Field(gt=0)
+    currency: Currency = Field(
+        default=Currency.ARS,
+        description="Of prices and cash; BYMA holdings are in pesos, US ones in dollars",
+    )
+    cost_price: float | None = Field(default=None, ge=0, description="Price paid per unit")
+    bought_on: date | None = None
+    manual_price: float | None = Field(
+        default=None, ge=0, description="Overrides the market price (bonds, funds)"
+    )
+    sector: str | None = Field(default=None, description="Overrides Yahoo's sector")
+    target_price: float | None = Field(
+        default=None, ge=0, description="Your own price target: reaching it prompts a review"
+    )
+    thesis: str = Field(default="", description="Why you hold it, repeated in target reviews")
+
+
+class Holding(HoldingBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class HoldingCreate(HoldingBase):
+    pass
+
+
+class HoldingRead(HoldingBase):
+    model_config = SQLMODEL_READ_CONFIG
+
+    id: int
+    updated_at: datetime
+
+
+class TradeSide(StrEnum):
+    buy = "buy"
+    sell = "sell"
+
+
+class TradeBase(SQLModel):
+    trade_date: date
+    symbol: str
+    side: TradeSide
+    quantity: float = Field(gt=0)
+    price: float = Field(ge=0)
+    currency: Currency = Currency.ARS
+    fees: float = Field(default=0, ge=0, description="Commission, market fees and VAT paid")
+    cost_price: float | None = Field(
+        default=None, ge=0, description="Sells: average price paid, for the realized result"
+    )
+    bought_on: date | None = Field(default=None, description="Sells: when the lot was bought")
+
+
+class Trade(TradeBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+
+class TradeCreate(TradeBase):
+    pass
+
+
+class TradeRead(TradeBase):
+    model_config = SQLMODEL_READ_CONFIG
+
+    id: int
+
+
+class PortfolioPolicyRow(SQLModel, table=True):
+    """The investment policy (target mix, bands, caps; one row, JSON of
+    ``app.holdings.Policy``), shared by the local app and the weekly job."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    policy: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class StrategyRow(SQLModel, table=True):
+    """A strategy the user defined (JSON of ``app.strategies.InvestmentStrategy``)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    strategy: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    updated_at: datetime = Field(default_factory=utcnow)

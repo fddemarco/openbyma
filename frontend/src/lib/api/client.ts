@@ -54,6 +54,19 @@ export type EquityPoint = Schemas["EquityPoint"];
 export type ExperimentInfo = Schemas["ExperimentInfo"];
 export type TrendRegime = Schemas["TrendRegime"];
 export type VolatilityRegime = Schemas["VolatilityRegime"];
+export type Holding = Schemas["HoldingRead"];
+export type HoldingCreate = Schemas["HoldingCreate"];
+export type Trade = Schemas["TradeRead"];
+export type TradeCreate = Schemas["TradeCreate"];
+export type Policy = Schemas["Policy-Output"];
+export type PortfolioReview = Schemas["Review"];
+export type PortfolioRule = Schemas["Rule"];
+export type InvestmentStrategy = Schemas["InvestmentStrategy-Output"];
+export type StrategyDetail = Schemas["StrategyDetail"];
+export type StrategyBacktest = Schemas["StrategyBacktest"];
+export type StrategyComparison = Schemas["StrategyComparison"];
+export type CurvePoint = Schemas["CurvePoint"];
+export type AssetWeight = Schemas["AssetWeight"];
 
 /** Pull a readable message out of a FastAPI error body. */
 export function errorMessage(error: unknown): string {
