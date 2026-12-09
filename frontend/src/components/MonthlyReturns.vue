@@ -11,9 +11,9 @@ const rows = computed(() => monthlyTable(props.monthly));
 </script>
 
 <template>
-  <table class="w-full text-right font-mono text-xs" data-testid="monthly">
+  <table class="w-full text-right num text-xs" data-testid="monthly">
     <thead>
-      <tr class="text-slate-500">
+      <tr class="text-ink-2">
         <th class="text-left font-normal">Year</th>
         <th v-for="month in MONTHS" :key="month" class="font-normal">{{ month }}</th>
         <th class="font-normal">Year</th>
@@ -21,7 +21,7 @@ const rows = computed(() => monthlyTable(props.monthly));
     </thead>
     <tbody>
       <tr v-for="row in rows" :key="row.year">
-        <td class="text-left text-slate-600">{{ row.year }}</td>
+        <td class="text-left text-ink-2">{{ row.year }}</td>
         <td
           v-for="(value, index) in row.months"
           :key="index"

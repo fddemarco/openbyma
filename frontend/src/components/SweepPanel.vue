@@ -56,7 +56,7 @@ async function run() {
         definition="Replays the strategy with one rule set to each value of a grid. A rule that only works at the exact chosen number is probably fitted to the past. Every value counts as a variant tried, which lowers the luck-adjusted Sharpe."
       />
     </h2>
-    <p v-if="!choices.length" class="text-slate-600">
+    <p v-if="!choices.length" class="text-ink-2">
       This strategy has no numeric rule to vary (trend filter, band, cap, momentum, volatility
       target or risk window).
     </p>
@@ -70,9 +70,9 @@ async function run() {
         <template v-if="busy">Replaying&hellip;</template><template v-else>Run sweep</template>
       </button>
     </div>
-    <p v-if="error" class="text-red-600">{{ error }}</p>
+    <p v-if="error" class="text-danger">{{ error }}</p>
     <template v-if="result">
-      <p :class="result.fragile ? 'text-amber-700' : 'text-slate-700'">{{ result.verdict }}</p>
+      <p :class="result.fragile ? 'text-warn' : 'text-ink'">{{ result.verdict }}</p>
       <table class="table">
         <thead>
           <tr>
@@ -90,27 +90,25 @@ async function run() {
           >
             <td>
               {{ formatParameter(result.parameter, point.value) }}
-              <span v-if="point.chosen" class="text-xs text-slate-500">(chosen)</span>
+              <span v-if="point.chosen" class="text-xs text-ink-2">(chosen)</span>
             </td>
             <template v-if="point.status === 'ok'">
-              <td class="text-right font-mono">{{ formatMetric(point.max_drawdown, true) }}</td>
-              <td class="text-right font-mono">
+              <td class="text-right num">{{ formatMetric(point.max_drawdown, true) }}</td>
+              <td class="text-right num">
                 {{ formatMetric(point.annual_return, true, true) }}
               </td>
               <td>
                 <div class="flex items-center gap-2">
-                  <span class="w-10 text-right font-mono">{{
-                    formatMetric(point.sharpe, false)
-                  }}</span>
+                  <span class="w-10 text-right num">{{ formatMetric(point.sharpe, false) }}</span>
                   <span
                     class="inline-block h-2 rounded"
-                    :class="(point.sharpe ?? 0) >= 0 ? 'bg-sky-500' : 'bg-red-400'"
+                    :class="(point.sharpe ?? 0) >= 0 ? 'bg-accent' : 'bg-loss-mark'"
                     :style="{ width: `${(Math.abs(point.sharpe ?? 0) / best) * 8}rem` }"
                   />
                 </div>
               </td>
             </template>
-            <td v-else colspan="3" class="text-slate-500">No result: {{ point.reason }}</td>
+            <td v-else colspan="3" class="text-ink-2">No result: {{ point.reason }}</td>
           </tr>
         </tbody>
       </table>

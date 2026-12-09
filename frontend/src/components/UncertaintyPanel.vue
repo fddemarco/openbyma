@@ -31,11 +31,11 @@ function text(band: Band, percent: boolean): string {
     </h3>
     <dl class="grid grid-cols-3 gap-3">
       <div v-for="row in ROWS" :key="row.key">
-        <dt class="text-xs text-slate-500">{{ row.label }}</dt>
-        <dd class="font-mono">{{ text(uncertainty[row.key], row.percent) }}</dd>
+        <dt class="text-xs text-ink-2">{{ row.label }}</dt>
+        <dd class="num">{{ text(uncertainty[row.key], row.percent) }}</dd>
       </div>
     </dl>
-    <p class="text-xs text-slate-600">
+    <p class="text-xs text-ink-2">
       Chance of a fall from a high within {{ uncertainty.horizon_years }} years:
       <span v-for="(odds, index) in uncertainty.drawdown_odds" :key="odds.threshold">
         {{ Math.round(odds.threshold * 100) }}% or more:
@@ -43,6 +43,6 @@ function text(band: Band, percent: boolean): string {
         >{{ index < uncertainty.drawdown_odds.length - 1 ? "; " : "." }}
       </span>
     </p>
-    <p v-if="uncertainty.note" class="text-xs text-amber-700">{{ uncertainty.note }}</p>
+    <p v-if="uncertainty.note" class="text-xs text-warn">{{ uncertainty.note }}</p>
   </div>
 </template>

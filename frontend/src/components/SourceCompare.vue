@@ -31,13 +31,13 @@ watch(() => props.symbol, load);
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">
         {{ comparison.byma_symbol }} on BYMA and {{ comparison.us_symbol }} in the US
-        <span class="text-sm font-normal text-slate-500">
+        <span class="text-sm font-normal text-ink-2">
           <template v-if="comparison.ratio">
             &middot; {{ comparison.ratio }} CEDEARs per share
           </template>
           <template v-else>
             &middot; no ratio yet:
-            <RouterLink to="/cedears" class="text-indigo-600 hover:underline">set it</RouterLink>
+            <RouterLink to="/cedears" class="text-accent hover:underline">set it</RouterLink>
           </template>
         </span>
       </h3>
@@ -53,7 +53,7 @@ watch(() => props.symbol, load);
         </button>
       </div>
     </div>
-    <p class="text-xs text-slate-500">
+    <p class="text-xs text-ink-2">
       <template v-if="mode === 'both'">
         The CEDEAR's dollar line (D) times the ratio is the price of one US share bought through
         BYMA.
@@ -67,7 +67,7 @@ watch(() => props.symbol, load);
         per day where both markets traded.
       </template>
     </p>
-    <p v-if="missing" class="text-sm text-slate-500">
+    <p v-if="missing" class="text-sm text-ink-2">
       No data for this view yet. Load the {{ mode === "nyse" ? "Yahoo" : "BYMA" }} pipeline, and set
       the ratio for the dollar and CCL views.
     </p>

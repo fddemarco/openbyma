@@ -154,10 +154,10 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 <template>
   <div class="space-y-4">
-    <RouterLink to="/strategies" class="text-sm text-indigo-700 hover:underline">
+    <RouterLink to="/strategies" class="text-sm text-accent hover:underline">
       &larr; All strategies
     </RouterLink>
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
 
     <template v-if="strategy">
       <div class="flex flex-wrap items-center gap-3">
@@ -165,7 +165,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         <span class="rounded px-1.5 py-0.5 text-xs" :class="STRENGTH[strategy.strength].tone">
           {{ STRENGTH[strategy.strength].label }}
         </span>
-        <span v-if="strategy.builtin" class="text-xs text-slate-500">Predefined</span>
+        <span v-if="strategy.builtin" class="text-xs text-ink-2">Predefined</span>
         <div class="ml-auto flex gap-2">
           <template v-if="!editing">
             <RouterLink
@@ -197,7 +197,7 @@ onBeforeUnmount(() => clearTimeout(timer));
           </template>
         </div>
       </div>
-      <p v-if="strategy.summary" class="text-slate-700">{{ strategy.summary }}</p>
+      <p v-if="strategy.summary" class="text-ink">{{ strategy.summary }}</p>
 
       <div class="grid gap-4 lg:grid-cols-[1fr_24rem]">
         <div class="space-y-4">
@@ -211,7 +211,7 @@ onBeforeUnmount(() => clearTimeout(timer));
           <section class="card space-y-3 text-sm">
             <div class="flex items-center gap-3">
               <h2 class="font-semibold">What would have happened</h2>
-              <label class="flex items-center gap-1 text-slate-600">
+              <label class="flex items-center gap-1 text-ink-2">
                 Last
                 <select v-model.number="years" class="input w-20" aria-label="Years">
                   <option v-for="option in [1, 3, 5, 10]" :key="option" :value="option">
@@ -222,24 +222,24 @@ onBeforeUnmount(() => clearTimeout(timer));
               </label>
             </div>
             <template v-if="result">
-              <p v-if="result.status === 'no_result'" class="text-slate-600" role="status">
+              <p v-if="result.status === 'no_result'" class="text-ink-2" role="status">
                 No result: {{ result.reason }}
               </p>
               <template v-else-if="result.metrics">
-                <p class="text-xs text-slate-500">{{ result.start }} to {{ result.end }}</p>
+                <p class="text-xs text-ink-2">{{ result.start }} to {{ result.end }}</p>
                 <dl class="grid grid-cols-4 gap-3" data-testid="metrics">
                   <div v-for="metric in [...METRICS, ...MORE_METRICS]" :key="metric.key">
-                    <dt class="text-xs text-slate-500">
+                    <dt class="text-xs text-ink-2">
                       <HelpTip :label="metric.label" :definition="metric.definition" />
                     </dt>
-                    <dd class="font-mono">
+                    <dd class="num">
                       {{ formatMetric(result.metrics[metric.key], metric.percent, metric.signed) }}
                     </dd>
                   </div>
                 </dl>
                 <div
                   v-if="result.confidence"
-                  class="rounded bg-slate-50 p-2 text-xs"
+                  class="rounded bg-sunken p-2 text-xs"
                   data-testid="confidence"
                 >
                   <HelpTip
@@ -254,44 +254,44 @@ onBeforeUnmount(() => clearTimeout(timer));
                 </div>
                 <dl v-if="result.relative" class="grid grid-cols-4 gap-3" data-testid="relative">
                   <div>
-                    <dt class="text-xs text-slate-500">
+                    <dt class="text-xs text-ink-2">
                       <HelpTip
                         :label="`vs ${result.relative.benchmark} / year`"
                         definition="Yearly return minus the benchmark's over the same days (the benchmark is set in the investment policy on the Holdings page)."
                       />
                     </dt>
-                    <dd class="font-mono">
+                    <dd class="num">
                       {{ formatPercent(result.relative.excess_annual_return) }}
                     </dd>
                   </div>
                   <div>
-                    <dt class="text-xs text-slate-500">
+                    <dt class="text-xs text-ink-2">
                       <HelpTip
                         label="Beta"
                         definition="How much the strategy moved per 1% move of the benchmark."
                       />
                     </dt>
-                    <dd class="font-mono">{{ formatMetric(result.relative.beta, false) }}</dd>
+                    <dd class="num">{{ formatMetric(result.relative.beta, false) }}</dd>
                   </div>
                   <div>
-                    <dt class="text-xs text-slate-500">
+                    <dt class="text-xs text-ink-2">
                       <HelpTip
                         label="Tracking error"
                         definition="Annualized volatility of the daily difference with the benchmark: how far it strays."
                       />
                     </dt>
-                    <dd class="font-mono">
+                    <dd class="num">
                       {{ formatMetric(result.relative.tracking_error, true) }}
                     </dd>
                   </div>
                   <div>
-                    <dt class="text-xs text-slate-500">
+                    <dt class="text-xs text-ink-2">
                       <HelpTip
                         label="Up / down capture"
                         definition="Average return on the benchmark's up days and down days, as a share of the benchmark's. Below 100% down capture means it fell less."
                       />
                     </dt>
-                    <dd class="font-mono">
+                    <dd class="num">
                       {{ formatMetric(result.relative.up_capture, true) }} /
                       {{ formatMetric(result.relative.down_capture, true) }}
                     </dd>
@@ -301,7 +301,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                 <DrawdownChart v-if="result.drawdown.length" :points="result.drawdown" />
                 <UncertaintyPanel v-if="result.uncertainty" :uncertainty="result.uncertainty" />
                 <MonthlyReturns v-if="result.monthly.length" :monthly="result.monthly" />
-                <p class="text-xs text-slate-600">
+                <p class="text-xs text-ink-2">
                   Starting weights:
                   {{
                     result.weights
@@ -310,7 +310,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                   }}
                 </p>
               </template>
-              <ul v-if="result.excluded.length" class="list-disc pl-5 text-xs text-amber-700">
+              <ul v-if="result.excluded.length" class="list-disc pl-5 text-xs text-warn">
                 <li v-for="reason in result.excluded" :key="reason">{{ reason }}</li>
               </ul>
             </template>
@@ -322,7 +322,7 @@ onBeforeUnmount(() => clearTimeout(timer));
           <section v-if="!editing" class="card space-y-2 text-sm">
             <h2 class="font-semibold">Evidence</h2>
             <p>{{ strategy.evidence || "No evidence noted for this strategy." }}</p>
-            <ul v-if="strategy.references.length" class="list-disc pl-5 text-slate-600">
+            <ul v-if="strategy.references.length" class="list-disc pl-5 text-ink-2">
               <li v-for="reference in strategy.references" :key="reference">{{ reference }}</li>
             </ul>
           </section>
@@ -330,7 +330,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 
         <section v-if="editing && draft" class="card space-y-3 text-sm" aria-label="Editor">
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Name</span>
+            <span class="text-ink-2">Name</span>
             <input
               v-model="draft.name"
               class="input"
@@ -339,15 +339,15 @@ onBeforeUnmount(() => clearTimeout(timer));
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Key (in links)</span>
+            <span class="text-ink-2">Key (in links)</span>
             <input v-model="draft.key" class="input" aria-label="Key" :disabled="!creating" />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Summary</span>
+            <span class="text-ink-2">Summary</span>
             <input v-model="draft.summary" class="input" aria-label="Summary" />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Assets</span>
+            <span class="text-ink-2">Assets</span>
             <select v-model="draft.universe" class="input" aria-label="Universe">
               <option value="holdings">My holdings at today's values</option>
               <option value="custom">A list of tickers</option>
@@ -355,7 +355,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             </select>
           </label>
           <label v-if="draft.universe === 'custom'" class="flex flex-col gap-1">
-            <span class="text-slate-600">Tickers and weights in % (Yahoo tickers, CASH)</span>
+            <span class="text-ink-2">Tickers and weights in % (Yahoo tickers, CASH)</span>
             <input
               :value="formatAssets(draft.assets)"
               class="input"
@@ -365,7 +365,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             />
           </label>
           <label v-if="draft.universe === 'blend'" class="flex flex-col gap-1">
-            <span class="text-slate-600">Strategies (keys) and weights in %</span>
+            <span class="text-ink-2">Strategies (keys) and weights in %</span>
             <input
               :value="formatComponents(draft.components)"
               class="input"
@@ -378,7 +378,7 @@ onBeforeUnmount(() => clearTimeout(timer));
           </label>
           <div class="grid grid-cols-2 gap-3">
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Weights</span>
+              <span class="text-ink-2">Weights</span>
               <select v-model="draft.weighting" class="input" aria-label="Weighting">
                 <option v-for="(label, value) in WEIGHTING" :key="value" :value="value">
                   {{ label }}
@@ -389,7 +389,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               v-if="draft.weighting === 'inverse_volatility' || draft.weighting === 'hrp'"
               class="flex flex-col gap-1"
             >
-              <span class="text-slate-600">Risk window (days)</span>
+              <span class="text-ink-2">Risk window (days)</span>
               <input
                 type="number"
                 min="20"
@@ -401,7 +401,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Hold the best N by momentum (empty: all)</span>
+              <span class="text-ink-2">Hold the best N by momentum (empty: all)</span>
               <input
                 type="number"
                 min="1"
@@ -413,7 +413,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label v-if="draft.momentum_top" class="flex flex-col gap-1">
-              <span class="text-slate-600">Momentum window / skip (days)</span>
+              <span class="text-ink-2">Momentum window / skip (days)</span>
               <span class="flex gap-1">
                 <input
                   type="number"
@@ -436,7 +436,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               </span>
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Volatility target (%, empty: none)</span>
+              <span class="text-ink-2">Volatility target (%, empty: none)</span>
               <input
                 type="number"
                 min="2"
@@ -448,7 +448,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label v-if="draft.target_volatility" class="flex flex-col gap-1">
-              <span class="text-slate-600">Volatility window (days)</span>
+              <span class="text-ink-2">Volatility window (days)</span>
               <input
                 type="number"
                 min="20"
@@ -460,7 +460,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Cap per asset (%)</span>
+              <span class="text-ink-2">Cap per asset (%)</span>
               <input
                 type="number"
                 min="1"
@@ -472,7 +472,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Rebalance</span>
+              <span class="text-ink-2">Rebalance</span>
               <select v-model="draft.rebalance" class="input" aria-label="Rebalance">
                 <option value="never">Never</option>
                 <option value="calendar">On a calendar</option>
@@ -480,7 +480,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               </select>
             </label>
             <label v-if="draft.rebalance === 'calendar'" class="col-span-2 flex flex-col gap-1">
-              <span class="text-slate-600">Months (1-12)</span>
+              <span class="text-ink-2">Months (1-12)</span>
               <input
                 :value="draft.rebalance_months.join(', ')"
                 class="input"
@@ -493,7 +493,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label v-if="draft.rebalance === 'band'" class="flex flex-col gap-1">
-              <span class="text-slate-600">Band (points)</span>
+              <span class="text-ink-2">Band (points)</span>
               <input
                 type="number"
                 min="1"
@@ -504,7 +504,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Trend filter (days, empty for none)</span>
+              <span class="text-ink-2">Trend filter (days, empty for none)</span>
               <input
                 type="number"
                 min="20"
@@ -521,7 +521,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Cost per trade (%)</span>
+              <span class="text-ink-2">Cost per trade (%)</span>
               <input
                 type="number"
                 step="0.1"
@@ -533,7 +533,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Evidence</span>
+              <span class="text-ink-2">Evidence</span>
               <select v-model="draft.strength" class="input" aria-label="Strength">
                 <option v-for="(info, value) in STRENGTH" :key="value" :value="value">
                   {{ info.label }}
@@ -541,10 +541,10 @@ onBeforeUnmount(() => clearTimeout(timer));
               </select>
             </label>
           </div>
-          <fieldset class="grid grid-cols-2 gap-3 rounded border border-slate-200 p-2">
-            <legend class="px-1 text-slate-600">Failure rule for the live track</legend>
+          <fieldset class="grid grid-cols-2 gap-3 rounded border border-line p-2">
+            <legend class="px-1 text-ink-2">Failure rule for the live track</legend>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Max. drawdown (%, empty: simulated)</span>
+              <span class="text-ink-2">Max. drawdown (%, empty: simulated)</span>
               <input
                 type="number"
                 min="1"
@@ -556,7 +556,7 @@ onBeforeUnmount(() => clearTimeout(timer));
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Behind the benchmark (%, empty: none)</span>
+              <span class="text-ink-2">Behind the benchmark (%, empty: none)</span>
               <input
                 type="number"
                 min="1"
@@ -569,11 +569,11 @@ onBeforeUnmount(() => clearTimeout(timer));
             </label>
           </fieldset>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Why this strategy (evidence)</span>
+            <span class="text-ink-2">Why this strategy (evidence)</span>
             <textarea v-model="draft.evidence" rows="3" class="input" aria-label="Evidence" />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">References (one per line)</span>
+            <span class="text-ink-2">References (one per line)</span>
             <textarea
               :value="draft.references.join('\n')"
               rows="2"
@@ -592,7 +592,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         <section v-else class="card space-y-2 text-sm">
           <h2 class="font-semibold">Parameters</h2>
           <dl class="grid grid-cols-2 gap-x-3 gap-y-1">
-            <dt class="text-slate-500">Assets</dt>
+            <dt class="text-ink-2">Assets</dt>
             <dd>
               {{
                 strategy.universe === "holdings"
@@ -602,7 +602,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                     : formatAssets(strategy.assets)
               }}
             </dd>
-            <dt class="text-slate-500">Weights</dt>
+            <dt class="text-ink-2">Weights</dt>
             <dd>
               {{ WEIGHTING[strategy.weighting] }}
               <template
@@ -611,7 +611,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                 ({{ strategy.risk_window }} days)
               </template>
             </dd>
-            <dt class="text-slate-500">Momentum</dt>
+            <dt class="text-ink-2">Momentum</dt>
             <dd>
               {{
                 strategy.momentum_top
@@ -619,7 +619,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                   : "None"
               }}
             </dd>
-            <dt class="text-slate-500">Volatility target</dt>
+            <dt class="text-ink-2">Volatility target</dt>
             <dd>
               {{
                 strategy.target_volatility
@@ -627,9 +627,9 @@ onBeforeUnmount(() => clearTimeout(timer));
                   : "None"
               }}
             </dd>
-            <dt class="text-slate-500">Cap per asset</dt>
+            <dt class="text-ink-2">Cap per asset</dt>
             <dd>{{ strategy.position_cap ? `${strategy.position_cap * 100}%` : "None" }}</dd>
-            <dt class="text-slate-500">Rebalance</dt>
+            <dt class="text-ink-2">Rebalance</dt>
             <dd>
               {{ strategy.rebalance }}
               <template v-if="strategy.rebalance === 'calendar'">
@@ -639,11 +639,11 @@ onBeforeUnmount(() => clearTimeout(timer));
                 ({{ strategy.band * 100 }} points)
               </template>
             </dd>
-            <dt class="text-slate-500">Trend filter</dt>
+            <dt class="text-ink-2">Trend filter</dt>
             <dd>{{ strategy.trend_window ? `${strategy.trend_window} days` : "None" }}</dd>
-            <dt class="text-slate-500">Cost per trade</dt>
+            <dt class="text-ink-2">Cost per trade</dt>
             <dd>{{ +(strategy.cost_rate * 100).toFixed(3) }}%</dd>
-            <dt class="text-slate-500">Fails live past</dt>
+            <dt class="text-ink-2">Fails live past</dt>
             <dd>
               {{
                 strategy.failure_drawdown

@@ -8,10 +8,10 @@ import { formatPercent } from "@/lib/strategies";
 const props = defineProps<{ strategyKey: string }>();
 
 const STATUS: Record<Incubation["status"], { label: string; tone: string }> = {
-  not_tracked: { label: "Not tracked", tone: "bg-slate-100 text-slate-700" },
-  waiting: { label: "Waiting for prices", tone: "bg-slate-100 text-slate-700" },
-  on_track: { label: "On track", tone: "bg-emerald-100 text-emerald-800" },
-  failed: { label: "Failure rule broken", tone: "bg-red-100 text-red-800" },
+  not_tracked: { label: "Not tracked", tone: "bg-sunken text-ink-2" },
+  waiting: { label: "Waiting for prices", tone: "bg-sunken text-ink-2" },
+  on_track: { label: "On track", tone: "bg-ok-soft text-ok" },
+  failed: { label: "Failure rule broken", tone: "bg-danger-soft text-danger" },
 };
 
 const found = ref<Incubation | null>(null);
@@ -46,24 +46,24 @@ watch(() => props.strategyKey, load);
         {{ STATUS[found.status].label }}
       </span>
     </div>
-    <p v-if="error" class="text-red-600">{{ error }}</p>
+    <p v-if="error" class="text-danger">{{ error }}</p>
     <template v-if="found">
-      <p v-if="found.reason" class="text-slate-600">{{ found.reason }}</p>
+      <p v-if="found.reason" class="text-ink-2">{{ found.reason }}</p>
       <dl v-if="found.live_return !== null" class="grid grid-cols-3 gap-3">
         <div>
-          <dt class="text-xs text-slate-500">Since {{ found.started_on }}</dt>
-          <dd class="font-mono">{{ formatPercent(found.live_return) }}</dd>
+          <dt class="text-xs text-ink-2">Since {{ found.started_on }}</dt>
+          <dd class="num">{{ formatPercent(found.live_return) }}</dd>
         </div>
         <div>
-          <dt class="text-xs text-slate-500">Max. drawdown</dt>
-          <dd class="font-mono">{{ formatPercent(found.live_max_drawdown, false) }}</dd>
+          <dt class="text-xs text-ink-2">Max. drawdown</dt>
+          <dd class="num">{{ formatPercent(found.live_max_drawdown, false) }}</dd>
         </div>
         <div>
-          <dt class="text-xs text-slate-500">vs {{ found.benchmark }}</dt>
-          <dd class="font-mono">{{ formatPercent(found.excess_return) }}</dd>
+          <dt class="text-xs text-ink-2">vs {{ found.benchmark }}</dt>
+          <dd class="num">{{ formatPercent(found.excess_return) }}</dd>
         </div>
       </dl>
-      <p v-if="found.started_on" class="text-xs text-slate-600">
+      <p v-if="found.started_on" class="text-xs text-ink-2">
         <template v-if="found.drawdown_limit !== null">
           Fails past a {{ formatPercent(found.drawdown_limit, false) }} fall from a high ({{
             found.drawdown_limit_source === "yours"
@@ -78,7 +78,7 @@ watch(() => props.strategyKey, load);
           or {{ formatPercent(found.lag_limit, false) }} behind {{ found.benchmark }}</template
         >. {{ found.days }} trading days so far.
       </p>
-      <ul v-if="found.breaches.length" class="list-disc pl-5 text-red-700">
+      <ul v-if="found.breaches.length" class="list-disc pl-5 text-danger">
         <li v-for="breach in found.breaches" :key="breach">{{ breach }}</li>
       </ul>
     </template>

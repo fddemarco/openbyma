@@ -20,3 +20,18 @@ export function formatCell(value: unknown): string {
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
+
+export type Direction = "gain" | "loss" | "flat";
+
+/** Which way a return or change points; missing and zero values are flat. */
+export function changeDirection(value: number | null | undefined): Direction {
+  if (value === null || value === undefined || Number.isNaN(value) || value === 0) return "flat";
+  return value > 0 ? "gain" : "loss";
+}
+
+/** Text class and arrow for a signed change, so the sign never depends on color alone. */
+export const DIRECTION_STYLES: Record<Direction, { tone: string; arrow: string }> = {
+  gain: { tone: "text-gain", arrow: "\u25b2" },
+  loss: { tone: "text-loss", arrow: "\u25bc" },
+  flat: { tone: "text-ink-2", arrow: "" },
+};

@@ -94,8 +94,8 @@ describe("strategies helpers", () => {
     expect(rows[1]!.months[11]).toBe(0.1);
     expect(rows[1]!.months[0]).toBeNull();
     expect(returnTone(null)).toBe("transparent");
-    expect(returnTone(0.2)).toContain("27, 175, 122");
-    expect(returnTone(-0.01)).toContain("227, 73, 72");
+    expect(returnTone(0.2)).toBe("color-mix(in srgb, var(--obm-gain-mark) 50%, transparent)");
+    expect(returnTone(-0.01)).toContain("--obm-loss-mark");
   });
 
   it("words the deflated Sharpe ratio", () => {
@@ -106,7 +106,7 @@ describe("strategies helpers", () => {
       deflated_sharpe: 0.97,
       luck_sharpe: 0.5,
     });
-    expect(strong).toEqual({ text: "97%", tone: "text-emerald-700" });
+    expect(strong).toEqual({ text: "97%", tone: "text-ok" });
   });
 
   it("ranks results with no-result rows last", () => {

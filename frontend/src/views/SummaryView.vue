@@ -143,7 +143,7 @@ onMounted(load);
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <h1 class="text-xl font-semibold">Weekly summary</h1>
-      <span class="text-sm text-slate-500">
+      <span class="text-sm text-ink-2">
         Pick the sections and criteria; the weekly job fills the saved template and emails it.
       </span>
     </div>
@@ -167,14 +167,14 @@ onMounted(load);
       >
         Send now
       </button>
-      <span v-if="options" class="text-slate-500">
+      <span v-if="options" class="text-ink-2">
         <template v-if="options.mail_configured">To {{ options.recipients.join(", ") }}</template>
         <template v-else>Email is off: set GMAIL_USER and GMAIL_APP_PASSWORD in .env</template>
       </span>
-      <span v-if="notice" class="ml-auto text-emerald-700" role="status">{{ notice }}</span>
+      <span v-if="notice" class="ml-auto text-ok" role="status">{{ notice }}</span>
     </div>
 
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
 
     <div v-if="spec" class="grid gap-4 lg:grid-cols-[30rem_1fr]">
       <section class="card space-y-3 text-sm">
@@ -197,18 +197,18 @@ onMounted(load);
 
         <div v-if="tab === 'sections'" class="space-y-3">
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Subject ({date} is the data's date)</span>
+            <span class="text-ink-2">Subject ({date} is the data's date)</span>
             <input v-model="spec.subject" class="input" aria-label="Subject" />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Intro (optional)</span>
+            <span class="text-ink-2">Intro (optional)</span>
             <textarea v-model="spec.intro" rows="2" class="input" aria-label="Intro" />
           </label>
           <ol class="space-y-2">
             <li
               v-for="(section, index) in spec.sections"
               :key="section.kind"
-              class="rounded border border-slate-200 p-2"
+              class="rounded border border-line p-2"
               :class="section.enabled ? '' : 'opacity-60'"
             >
               <div class="flex items-center gap-2">
@@ -222,7 +222,7 @@ onMounted(load);
                   class="input flex-1"
                   :aria-label="`Title of ${section.kind}`"
                 />
-                <label class="flex items-center gap-1 text-xs text-slate-500">
+                <label class="flex items-center gap-1 text-xs text-ink-2">
                   rows
                   <input
                     v-model.number="section.limit"
@@ -250,14 +250,14 @@ onMounted(load);
                   &darr;
                 </button>
               </div>
-              <p class="mt-1 text-xs text-slate-500">{{ SECTION_HELP[section.kind] }}</p>
+              <p class="mt-1 text-xs text-ink-2">{{ SECTION_HELP[section.kind] }}</p>
             </li>
           </ol>
         </div>
 
         <div v-else-if="tab === 'criteria'" class="space-y-3">
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Horizons (trading days)</span>
+            <span class="text-ink-2">Horizons (trading days)</span>
             <input
               :value="spec.criteria.horizons.join(', ')"
               class="input"
@@ -268,7 +268,7 @@ onMounted(load);
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Benchmarks</span>
+            <span class="text-ink-2">Benchmarks</span>
             <input
               :value="spec.criteria.benchmarks.join(', ')"
               class="input"
@@ -279,7 +279,7 @@ onMounted(load);
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Notable movers are ranked by</span>
+            <span class="text-ink-2">Notable movers are ranked by</span>
             <select v-model="spec.criteria.notable_by" class="input" aria-label="Notable by">
               <option v-for="(label, key) in NOTABLE_RANKS" :key="key" :value="key">
                 {{ label }}
@@ -292,7 +292,7 @@ onMounted(load);
           </label>
           <div class="grid grid-cols-2 gap-3">
             <label v-for="field in NUMBER_FIELDS" :key="field.key" class="flex flex-col gap-1">
-              <span class="text-slate-600">{{ field.label }}</span>
+              <span class="text-ink-2">{{ field.label }}</span>
               <input
                 type="number"
                 :step="field.step"
@@ -302,21 +302,18 @@ onMounted(load);
                 :value="numberValue(field)"
                 @change="setNumber(field, $event)"
               />
-              <span class="text-xs text-slate-500">{{ field.help }}</span>
+              <span class="text-xs text-ink-2">{{ field.help }}</span>
             </label>
           </div>
           <h3 class="pt-2 font-semibold">
             Portfolio rules
-            <RouterLink
-              to="/rules"
-              class="ml-1 text-xs font-normal text-indigo-700 hover:underline"
-            >
+            <RouterLink to="/rules" class="ml-1 text-xs font-normal text-accent hover:underline">
               how they work
             </RouterLink>
           </h3>
           <div class="grid grid-cols-2 gap-3">
             <label v-for="field in THRESHOLD_FIELDS" :key="field.key" class="flex flex-col gap-1">
-              <span class="text-slate-600">{{ field.label }}</span>
+              <span class="text-ink-2">{{ field.label }}</span>
               <input
                 type="number"
                 :step="field.step"
@@ -326,10 +323,10 @@ onMounted(load);
                 :value="thresholdValue(field)"
                 @change="setThreshold(field, $event)"
               />
-              <span class="text-xs text-slate-500">{{ field.help }}</span>
+              <span class="text-xs text-ink-2">{{ field.help }}</span>
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Strong trends: max. distance from the high (%)</span>
+              <span class="text-ink-2">Strong trends: max. distance from the high (%)</span>
               <input
                 type="number"
                 min="0"
@@ -344,7 +341,7 @@ onMounted(load);
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Strategies replayed over (years)</span>
+              <span class="text-ink-2">Strategies replayed over (years)</span>
               <input
                 v-model.number="spec.criteria.strategy_years"
                 type="number"
@@ -353,8 +350,8 @@ onMounted(load);
                 class="input"
                 aria-label="Strategy years"
               />
-              <span class="text-xs text-slate-500">
-                <RouterLink to="/strategies" class="text-indigo-700 hover:underline">
+              <span class="text-xs text-ink-2">
+                <RouterLink to="/strategies" class="text-accent hover:underline">
                   Compare strategies
                 </RouterLink>
               </span>
@@ -363,7 +360,7 @@ onMounted(load);
         </div>
 
         <div v-else class="space-y-3">
-          <p class="text-xs text-slate-500">
+          <p class="text-xs text-ink-2">
             Each stock gets the first profile whose sectors (Yahoo's), industry words and minimum
             revenue growth all match; leave a list empty to match any. Ratios are fractions (0.15 =
             15%) except debt / equity and dividend yield, in percent.
@@ -371,17 +368,17 @@ onMounted(load);
           <details
             v-for="(profile, profileIndex) in spec.profiles"
             :key="profile.key"
-            class="rounded border border-slate-200 p-2"
+            class="rounded border border-line p-2"
           >
             <summary class="cursor-pointer font-medium">
               {{ profile.label }}
-              <span class="text-xs font-normal text-slate-500">
+              <span class="text-xs font-normal text-ink-2">
                 &middot; {{ profile.checks.length }} checks
               </span>
             </summary>
             <div class="mt-2 space-y-2">
               <label class="flex flex-col gap-1">
-                <span class="text-slate-600">Label</span>
+                <span class="text-ink-2">Label</span>
                 <input
                   v-model="profile.label"
                   class="input"
@@ -389,7 +386,7 @@ onMounted(load);
                 />
               </label>
               <label class="flex flex-col gap-1">
-                <span class="text-slate-600">Sectors</span>
+                <span class="text-ink-2">Sectors</span>
                 <input
                   :value="profile.sectors.join(', ')"
                   class="input"
@@ -404,7 +401,7 @@ onMounted(load);
               </label>
               <div class="grid grid-cols-2 gap-2">
                 <label class="flex flex-col gap-1">
-                  <span class="text-slate-600">Industry words</span>
+                  <span class="text-ink-2">Industry words</span>
                   <input
                     :value="profile.industry_words.join(', ')"
                     class="input"
@@ -418,7 +415,7 @@ onMounted(load);
                   />
                 </label>
                 <label class="flex flex-col gap-1">
-                  <span class="text-slate-600">Min. revenue growth</span>
+                  <span class="text-ink-2">Min. revenue growth</span>
                   <input
                     :value="profile.min_revenue_growth ?? ''"
                     type="number"
@@ -484,15 +481,15 @@ onMounted(load);
       <section class="card min-w-0 space-y-2">
         <div class="flex items-baseline gap-2 text-sm">
           <h2 class="font-semibold">Preview</h2>
-          <span v-if="preview" class="text-slate-500" data-testid="reading-time">
+          <span v-if="preview" class="text-ink-2" data-testid="reading-time">
             {{ preview.rendered.words }} words, {{ readingTime(preview.rendered.minutes) }}
           </span>
-          <span v-if="previewing" class="text-slate-400">updating&hellip;</span>
+          <span v-if="previewing" class="text-ink-3">updating&hellip;</span>
         </div>
         <iframe
           v-if="preview"
           title="Email preview"
-          class="h-[60rem] w-full rounded border border-slate-200 bg-slate-50"
+          class="h-[60rem] w-full rounded border border-line bg-sunken"
           sandbox=""
           :srcdoc="preview.rendered.html"
         />

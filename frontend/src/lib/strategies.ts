@@ -13,9 +13,9 @@ import type {
 import { SERIES_COLORS } from "@/lib/indicators";
 
 export const STRENGTH: Record<InvestmentStrategy["strength"], { label: string; tone: string }> = {
-  strong: { label: "Strong evidence", tone: "bg-emerald-50 text-emerald-800" },
-  moderate: { label: "Moderate evidence", tone: "bg-sky-50 text-sky-800" },
-  speculative: { label: "Speculative", tone: "bg-amber-50 text-amber-800" },
+  strong: { label: "Strong evidence", tone: "bg-ok-soft text-ok" },
+  moderate: { label: "Moderate evidence", tone: "bg-info-soft text-info" },
+  speculative: { label: "Speculative", tone: "bg-warn-soft text-warn" },
 };
 
 interface MetricInfo {
@@ -282,11 +282,13 @@ export function monthlyTable(monthly: PeriodReturn[]): MonthRow[] {
   return [...rows.values()].sort((a, b) => b.year - a.year);
 }
 
-/** Background for a return cell: green up, red down, stronger with size (capped at 10%). */
+/** Background for a return cell: the gain or loss mark token, stronger with size (capped at
+ * 10%), mixed into transparent so it works on both themes. */
 export function returnTone(value: number | null): string {
   if (value === null) return "transparent";
-  const alpha = Math.min(Math.abs(value) / 0.1, 1) * 0.55 + 0.05;
-  return value >= 0 ? `rgba(27, 175, 122, ${alpha})` : `rgba(227, 73, 72, ${alpha})`;
+  const share = Math.round(Math.min(Math.abs(value) / 0.1, 1) * 45 + 5);
+  const mark = value >= 0 ? "--obm-gain-mark" : "--obm-loss-mark";
+  return `color-mix(in srgb, var(${mark}) ${share}%, transparent)`;
 }
 
 /** "82% likely real after 14 variants tried" in words, with a tone. */
@@ -294,14 +296,14 @@ export function confidenceText(confidence: BacktestConfidence | null | undefined
   text: string;
   tone: string;
 } {
-  if (!confidence) return { text: "-", tone: "text-slate-500" };
+  if (!confidence) return { text: "-", tone: "text-ink-2" };
   const percent = Math.round(confidence.deflated_sharpe * 100);
   const tone =
     confidence.deflated_sharpe >= 0.95
-      ? "text-emerald-700"
+      ? "text-ok"
       : confidence.deflated_sharpe >= 0.5
-        ? "text-slate-700"
-        : "text-amber-700";
+        ? "text-ink"
+        : "text-warn";
   return { text: `${percent}%`, tone };
 }
 

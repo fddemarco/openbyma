@@ -92,7 +92,9 @@ onMounted(load);
   <div class="grid gap-6 lg:grid-cols-3">
     <section class="card lg:col-span-2">
       <h2 class="mb-3 text-lg font-semibold">Pipelines</h2>
-      <p v-if="!pipelines.length" class="text-sm text-slate-500">No pipelines yet. Create one →</p>
+      <p v-if="!pipelines.length" class="text-sm text-ink-2">
+        No pipelines yet. Create one &#x2192;
+      </p>
       <table v-else class="table">
         <thead>
           <tr>
@@ -142,9 +144,9 @@ onMounted(load);
         </label>
         <label class="block text-sm">
           Params (JSON, passed to the source)
-          <textarea v-model="form.params" class="input font-mono" rows="4" />
+          <textarea v-model="form.params" class="input num" rows="4" />
         </label>
-        <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
+        <p v-if="error" class="text-sm text-danger">{{ error }}</p>
         <div class="flex gap-2">
           <button class="btn btn-primary" type="submit">{{ editingId ? "Save" : "Create" }}</button>
           <button v-if="editingId" class="btn" type="button" @click="resetForm">Cancel</button>

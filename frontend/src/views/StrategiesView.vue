@@ -62,26 +62,26 @@ onMounted(async () => {
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <h1 class="text-xl font-semibold">Strategies</h1>
-      <span class="text-sm text-slate-500">
+      <span class="text-sm text-ink-2">
         Named rule sets for managing your holdings, replayed on past prices: what would have
         happened, not a forecast.
       </span>
       <RouterLink to="/strategies/new" class="btn btn-primary ml-auto">New strategy</RouterLink>
     </div>
 
-    <p v-if="error" class="card text-sm text-red-600">{{ error }}</p>
+    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
 
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center gap-3 text-sm">
         <h2 class="font-semibold">Compare</h2>
-        <label class="flex items-center gap-1 text-slate-600">
+        <label class="flex items-center gap-1 text-ink-2">
           Last
           <select v-model.number="years" class="input w-20" aria-label="Years">
             <option v-for="option in YEARS" :key="option" :value="option">{{ option }}</option>
           </select>
           years
         </label>
-        <label class="flex items-center gap-1 text-slate-600">
+        <label class="flex items-center gap-1 text-ink-2">
           Rank by
           <select v-model="rankBy" class="input w-64" aria-label="Rank by">
             <option v-for="(label, value) in RANKINGS" :key="value" :value="value">
@@ -89,8 +89,8 @@ onMounted(async () => {
             </option>
           </select>
         </label>
-        <span v-if="loading" class="text-slate-400">replaying&hellip;</span>
-        <span class="text-xs text-slate-500">
+        <span v-if="loading" class="text-ink-3">replaying&hellip;</span>
+        <span class="text-xs text-ink-2">
           Your holdings at today's values (CEDEARs as their US share), Yahoo prices in dollars
           adjusted for dividends, costs included. Risk comes first: past drawdowns and volatility
           carry over far better than past returns.
@@ -124,11 +124,11 @@ onMounted(async () => {
               <RouterLink
                 v-if="details.has(result.key)"
                 :to="`/strategies/${result.key}`"
-                class="font-medium text-indigo-700 hover:underline"
+                class="font-medium text-accent hover:underline"
               >
                 {{ result.name }}
               </RouterLink>
-              <span v-else class="text-slate-600">{{ result.name }}</span>
+              <span v-else class="text-ink-2">{{ result.name }}</span>
               <span
                 v-if="details.get(result.key)"
                 class="ml-2 rounded px-1.5 py-0.5 text-xs"
@@ -136,29 +136,29 @@ onMounted(async () => {
               >
                 {{ STRENGTH[details.get(result.key)!.strength].label }}
               </span>
-              <p v-if="details.get(result.key)?.summary" class="text-xs text-slate-500">
+              <p v-if="details.get(result.key)?.summary" class="text-xs text-ink-2">
                 {{ details.get(result.key)!.summary }}
               </p>
               <p
                 v-if="result.status === 'ok' && result.excluded.length"
-                class="text-xs text-amber-700"
+                class="text-xs text-warn"
                 :title="result.excluded.join('\n')"
               >
                 {{ result.excluded.length }} left out (hover for why)
               </p>
             </td>
             <template v-if="result.metrics">
-              <td v-for="metric in METRICS" :key="metric.key" class="text-right font-mono">
+              <td v-for="metric in METRICS" :key="metric.key" class="text-right num">
                 {{ formatMetric(result.metrics[metric.key], metric.percent, metric.signed) }}
               </td>
-              <td class="text-right font-mono">
+              <td class="text-right num">
                 {{ result.relative ? formatPercent(result.relative.excess_annual_return) : "-" }}
               </td>
-              <td class="text-right font-mono" :class="confidenceText(result.confidence).tone">
+              <td class="text-right num" :class="confidenceText(result.confidence).tone">
                 {{ confidenceText(result.confidence).text }}
               </td>
             </template>
-            <td v-else :colspan="METRICS.length + 2" class="text-sm text-slate-500">
+            <td v-else :colspan="METRICS.length + 2" class="text-sm text-ink-2">
               No result: {{ result.reason }}
             </td>
           </tr>
@@ -173,11 +173,9 @@ onMounted(async () => {
       />
     </section>
 
-    <p class="text-sm text-slate-500">
+    <p class="text-sm text-ink-2">
       The weekly email also checks your holdings against 12 portfolio rules:
-      <RouterLink to="/rules" class="text-indigo-700 hover:underline"
-        >how each rule works</RouterLink
-      >.
+      <RouterLink to="/rules" class="text-accent hover:underline">how each rule works</RouterLink>.
     </p>
   </div>
 </template>

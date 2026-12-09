@@ -3,6 +3,7 @@ import { LineSeries, LineStyle, createChart, type IChartApi } from "lightweight-
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { StrategyBacktest } from "@/lib/api/client";
 import { strategyColor } from "@/lib/strategies";
+import { activeTheme, chartChrome, chartPalette, themedColor } from "@/lib/theme";
 
 /** Growth of 1 dollar for each strategy that has a result, plus the benchmark (dotted). */
 const props = defineProps<{
@@ -11,7 +12,6 @@ const props = defineProps<{
   benchmark?: StrategyBacktest | null;
 }>();
 
-const BENCHMARK_COLOR = "#64748b";
 const container = ref<HTMLDivElement | null>(null);
 const legend = ref<{ key: string; name: string; color: string; dashed: boolean }[]>([]);
 let chart: IChartApi | null = null;
@@ -23,13 +23,14 @@ function build() {
   if (!container.value) return;
   const api = createChart(container.value, {
     autoSize: true,
-    layout: { background: { color: "#ffffff" }, textColor: "#475569", fontSize: 11 },
-    grid: { vertLines: { color: "#f1f5f9" }, horzLines: { color: "#f1f5f9" } },
+    ...chartChrome(),
   });
   chart = api;
   const shown = props.results.filter((result) => result.status === "ok");
   for (const result of shown) {
-    const { color, dashed } = strategyColor(result.key, props.keys);
+    const style = strategyColor(result.key, props.keys);
+    const color = themedColor(style.color);
+    const dashed = style.dashed;
     const series = api.addSeries(LineSeries, {
       color,
       lineWidth: 2,
@@ -43,7 +44,7 @@ function build() {
   const benchmark = props.benchmark;
   if (benchmark?.status === "ok") {
     const series = api.addSeries(LineSeries, {
-      color: BENCHMARK_COLOR,
+      color: chartPalette().muted,
       lineWidth: 1,
       lineStyle: LineStyle.Dotted,
       priceLineVisible: false,
@@ -55,7 +56,7 @@ function build() {
     legend.value.push({
       key: "benchmark",
       name: benchmark.name,
-      color: BENCHMARK_COLOR,
+      color: chartPalette().muted,
       dashed: true,
     });
   }
@@ -63,13 +64,13 @@ function build() {
 }
 
 onMounted(build);
-watch(() => [props.results, props.benchmark], build);
+watch(() => [props.results, props.benchmark, activeTheme.value], build);
 onBeforeUnmount(() => chart?.remove());
 </script>
 
 <template>
   <div>
-    <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-label="Legend">
+    <ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2" aria-label="Legend">
       <li v-for="entry in legend" :key="entry.key" class="flex items-center gap-1">
         <span
           class="inline-block w-4 border-t-2"

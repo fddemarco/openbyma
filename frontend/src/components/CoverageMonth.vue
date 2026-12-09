@@ -40,7 +40,7 @@ function describe(date: string): string {
     <div
       v-for="w in WEEKDAYS"
       :key="w"
-      class="pb-1 text-center font-medium text-slate-500"
+      class="pb-1 text-center font-medium text-ink-2"
       role="columnheader"
     >
       {{ w }}
@@ -57,16 +57,16 @@ function describe(date: string): string {
           :aria-label="describe(date)"
           :aria-selected="selectedSet.has(date)"
           :class="[
-            'flex h-20 flex-col gap-1 rounded-md border p-1 text-left hover:ring-2 hover:ring-indigo-300',
-            byDate[date]?.weekend ? 'border-slate-100 bg-slate-50' : 'border-slate-200 bg-white',
-            selectedSet.has(date) ? 'ring-2 ring-indigo-600' : '',
+            'flex h-20 flex-col gap-1 rounded-md border p-1 text-left hover:ring-2 hover:ring-accent/40',
+            byDate[date]?.weekend ? 'border-line-soft bg-sunken' : 'border-line bg-surface',
+            selectedSet.has(date) ? 'ring-2 ring-accent' : '',
           ]"
           @click="(event: MouseEvent) => emit('select', date, event.shiftKey)"
         >
           <span
             :class="[
               'font-semibold',
-              byDate[date]?.weekend ? 'text-slate-400' : '',
+              byDate[date]?.weekend ? 'text-ink-3' : '',
               today === date ? 'underline' : '',
             ]"
             >{{ Number(date.slice(8)) }}</span

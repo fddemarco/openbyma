@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import BrandWordmark from "@/components/BrandWordmark.vue";
+import ThemeToggle from "@/components/ThemeToggle.vue";
 import TickerSearch from "@/components/TickerSearch.vue";
 import { routes } from "@/router";
 
@@ -7,24 +9,34 @@ const nav = routes.filter((r) => r.meta);
 
 <template>
   <div class="min-h-screen">
-    <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-        <span class="font-semibold">OpenBYMA</span>
-        <nav class="flex gap-4 text-sm">
-          <RouterLink
-            v-for="r in nav"
-            :key="r.path"
-            :to="r.path"
-            class="text-slate-600 hover:text-slate-900"
-            active-class="font-semibold text-indigo-600"
-          >
-            {{ r.meta?.title }}
-          </RouterLink>
-        </nav>
-        <div class="ml-auto w-full sm:w-auto"><TickerSearch /></div>
+    <a
+      href="#main"
+      class="sr-only rounded-md bg-accent px-3 py-1.5 text-sm text-on-accent focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
+      >Skip to content</a
+    >
+    <header class="border-b border-line bg-surface">
+      <div class="mx-auto flex max-w-6xl items-center gap-6 px-4 pt-3 pb-2">
+        <RouterLink to="/" class="rounded-sm" aria-label="OpenBYMA home">
+          <BrandWordmark :size="19" />
+        </RouterLink>
+        <div class="ml-auto flex items-center gap-2">
+          <div class="w-72"><TickerSearch /></div>
+          <ThemeToggle />
+        </div>
       </div>
+      <nav class="mx-auto flex max-w-6xl gap-5 px-4 text-sm" aria-label="Main">
+        <RouterLink
+          v-for="r in nav"
+          :key="r.path"
+          :to="r.path"
+          class="border-b-2 border-transparent py-2 text-ink-2 hover:text-ink"
+          active-class="border-accent! font-semibold text-ink!"
+        >
+          {{ r.meta?.title }}
+        </RouterLink>
+      </nav>
     </header>
-    <main class="mx-auto max-w-6xl px-4 py-6">
+    <main id="main" class="mx-auto max-w-6xl px-4 py-6">
       <RouterView />
     </main>
   </div>
