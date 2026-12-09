@@ -14,7 +14,7 @@ import numpy as np
 import numpy.typing as npt
 import pendulum
 
-from app import cedears, models, warehouse
+from app import cedears, holdings, models, strategies, warehouse
 from app.etl.sources import yahoo
 from app.summary import report, template
 
@@ -82,10 +82,16 @@ class SummaryBuilder:
         store: warehouse.Warehouse,
         mapping: Sequence[models.CedearMapping],
         today: pendulum.Date,
+        book: holdings.Book | None = None,
+        playbook: Sequence[strategies.InvestmentStrategy] = strategies.BUILTIN,
+        app_url: str | None = None,
     ) -> None:
         self.store = store
         self.mapping = mapping
         self.today = today
+        self.book = book
+        self.playbook = playbook
+        self.app_url = app_url.rstrip("/") if app_url else None
 
     def build(self, spec: template.Template) -> report.Summary:
         criteria = spec.criteria
@@ -96,10 +102,19 @@ class SummaryBuilder:
             line.name = names.get(line.symbol)
         sections = []
         returns: Returns | None = None
+        review: holdings.Review | None = None
         for section in spec.sections:
             if not section.enabled:
                 continue
             filled = report.SectionReport(kind=section.kind, title=section.title)
+            if section.kind in (*template.PORTFOLIO_KINDS, template.SectionKind.strategies):
+                review = review or self.review(criteria)
+                if section.kind is template.SectionKind.strategies:
+                    self.compare(filled, review, criteria, section.limit)
+                else:
+                    self.portfolio(filled, review, section.limit)
+                sections.append(filled)
+                continue
             if not lines and section.kind is not template.SectionKind.spreads:
                 filled.notes.append("No Yahoo candles loaded yet.")
                 sections.append(filled)
@@ -135,7 +150,50 @@ class SummaryBuilder:
             intro=spec.intro,
             horizons=criteria.horizons,
             sections=sections,
+            app_url=self.app_url,
         )
+
+    def review(self, criteria: template.Criteria) -> holdings.Review:
+        book = self.book or holdings.Book(policy=holdings.Policy(), holdings=[], trades=[])
+        reviewer = holdings.PortfolioReviewer(self.store, self.mapping, self.today)
+        return reviewer.review(book, criteria.portfolio)
+
+    def portfolio(self, filled: report.SectionReport, review: holdings.Review, limit: int) -> None:
+        """The portfolio rules: allocation and caps, holdings, and trading discipline."""
+        match filled.kind:
+            case template.SectionKind.allocation:
+                filled.notes += review.notes
+                filled.allocation = review.allocation
+            case template.SectionKind.positions:
+                filled.positions = review.positions[:limit]
+                if not filled.positions:
+                    filled.notes.append("No holdings entered yet.")
+            case template.SectionKind.discipline:
+                filled.discipline = review.discipline
+
+    def compare(
+        self,
+        filled: report.SectionReport,
+        review: holdings.Review,
+        criteria: template.Criteria,
+        limit: int,
+    ) -> None:
+        """Each strategy replayed over the last ``strategy_years`` on today's holdings."""
+        backtester = strategies.Backtester(self.store, self.today)
+        filled.backtests = [
+            backtester.run(
+                strategy,
+                strategies.resolve(strategy, review, self.mapping),
+                criteria.strategy_years,
+            )
+            for strategy in list(self.playbook)[:limit]
+        ]
+        if not any(result.status == "ok" for result in filled.backtests):
+            filled.notes.append(
+                "No strategy could be replayed: " + (filled.backtests[0].reason or "no data")
+                if filled.backtests
+                else "No strategies defined."
+            )
 
     def is_empty(self, filled: report.SectionReport) -> bool:
         spreads = filled.spreads

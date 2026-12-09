@@ -16,11 +16,13 @@ from app.routers import (
     cedears,
     data,
     health,
+    holdings,
     indicators,
     pipelines,
     portfolio,
     runs,
     search,
+    strategies,
     summary,
     sync,
     transform,
@@ -62,6 +64,8 @@ def create_app() -> FastAPI:
         search,
         cedears,
         summary,
+        holdings,
+        strategies,
         sync,
     ):
         api.include_router(module.router)

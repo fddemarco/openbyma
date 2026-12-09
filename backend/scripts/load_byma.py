@@ -21,7 +21,7 @@ import typer
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from app import cedears, db, market, summary, warehouse
+from app import cedears, db, holdings, market, strategies, summary, warehouse
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.etl import create_run, execute_run
@@ -275,7 +275,16 @@ def weekly_summary(
     with Session(get_engine()) as session:
         spec = summary.TemplateStore(session).load()
         mapping = list(session.exec(select(CedearMapping)).all())
-    filled = summary.SummaryBuilder(warehouse.get_warehouse(), mapping, market.NYSE.today())
+        book = holdings.load_book(session)
+        playbook = strategies.StrategyStore(session).all()
+    filled = summary.SummaryBuilder(
+        warehouse.get_warehouse(),
+        mapping,
+        market.NYSE.today(),
+        book,
+        playbook,
+        settings.app_url,
+    )
     rendered = summary.render(filled.build(spec))
     if out:
         out.write_text(rendered.html)

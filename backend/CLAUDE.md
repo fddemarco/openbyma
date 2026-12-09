@@ -30,6 +30,13 @@ app/
   summary/         weekly summary email: Template (sections, Criteria, fundamentals Profiles; JSON in
                    SummaryTemplateRow via TemplateStore), SummaryBuilder (SQL + numpy over yahoo.*,
                    no LLM), render() (Jinja2 templates in summary/templates), GmailMailer (Mailer protocol)
+  holdings/        the user's portfolio: Holding / Trade tables, Policy (target mix, band, caps, review
+                   months; JSON in PortfolioPolicyRow via PolicyStore), PortfolioReviewer (drift,
+                   caps, USD / CCL split, benchmark, target reviews, dividend drag, turnover,
+                   disposition), RULES (the 12 named rules shown on /rules)
+  strategies/      named strategies: InvestmentStrategy (parameters only), 5 predefined in catalog.py,
+                   custom ones in StrategyRow, describe() (rules in words), Backtester (replays on
+                   Yahoo prices; status no_result with a reason instead of errors)
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
                    etl.exclusive()), DatasetHub protocol + GcsHub (gcp.py) / HuggingFaceHub,
                    WorkflowDispatcher: CloudRunJob (gcp.py) / GitHubActions (weekly.yml);

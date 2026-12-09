@@ -19,6 +19,7 @@ from app.summary.store import TemplateStore
 from app.summary.template import (
     HORIZONS,
     METRICS,
+    PORTFOLIO_KINDS,
     Criteria,
     Profile,
     Section,
@@ -27,11 +28,13 @@ from app.summary.template import (
     Threshold,
     default_template,
     profile_for,
+    with_new_sections,
 )
 
 __all__ = [
     "HORIZONS",
     "METRICS",
+    "PORTFOLIO_KINDS",
     "AssetGroup",
     "AssetLine",
     "CheckResult",
@@ -56,4 +59,5 @@ __all__ = [
     "profile_for",
     "recipients_from",
     "render",
+    "with_new_sections",
 ]

@@ -2,11 +2,15 @@ import { createRouter, createWebHistory } from "vue-router";
 import CedearsView from "./views/CedearsView.vue";
 import CalendarView from "./views/CalendarView.vue";
 import DataView from "./views/DataView.vue";
+import HoldingsView from "./views/HoldingsView.vue";
 import IndicatorsView from "./views/IndicatorsView.vue";
 import PipelinesView from "./views/PipelinesView.vue";
 import PortfolioView from "./views/PortfolioView.vue";
+import RulesView from "./views/RulesView.vue";
 import RunsView from "./views/RunsView.vue";
 import SpreadsView from "./views/SpreadsView.vue";
+import StrategiesView from "./views/StrategiesView.vue";
+import StrategyView from "./views/StrategyView.vue";
 import SummaryView from "./views/SummaryView.vue";
 import TickerView from "./views/TickerView.vue";
 
@@ -22,6 +26,10 @@ export const routes = [
   { path: "/cedears", component: CedearsView, meta: { title: "CEDEARs" } },
   { path: "/summary", component: SummaryView, meta: { title: "Summary" } },
   { path: "/portfolio", component: PortfolioView, meta: { title: "Portfolio" } },
+  { path: "/holdings", component: HoldingsView, meta: { title: "Holdings" } },
+  { path: "/strategies", component: StrategiesView, meta: { title: "Strategies" } },
+  { path: "/strategies/:key", component: StrategyView },
+  { path: "/rules", component: RulesView },
 ];
 
 export const router = createRouter({ history: createWebHistory(), routes });
