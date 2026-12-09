@@ -25,6 +25,7 @@ class SectionKind(enum.StrEnum):
     positions = "positions"
     discipline = "discipline"
     strategies = "strategies"
+    trends = "trends"
 
 
 PORTFOLIO_KINDS = (SectionKind.allocation, SectionKind.positions, SectionKind.discipline)
@@ -82,6 +83,9 @@ class Criteria(pydantic.BaseModel):
     portfolio: holdings.Thresholds = pydantic.Field(default_factory=holdings.Thresholds)
     strategy_years: int = pydantic.Field(
         1, ge=1, le=20, description="Years the strategies section replays"
+    )
+    trend_from_high: float = pydantic.Field(
+        0.25, ge=0, le=1, description="Strong trends: at most this far below the 250-day high"
     )
 
 
@@ -213,6 +217,7 @@ DEFAULT_SECTIONS = [
     Section(kind=SectionKind.positions, title="Your holdings", limit=15),
     Section(kind=SectionKind.overview, title="Markets at a glance", limit=10),
     Section(kind=SectionKind.notable, title="Notable movers", limit=8),
+    Section(kind=SectionKind.trends, title="Strong trends (watchlist, not a buy list)", limit=8),
     Section(kind=SectionKind.divergence, title="Correlated pairs that diverge", limit=5),
     Section(kind=SectionKind.earnings, title="Earnings", limit=8),
     Section(kind=SectionKind.fundamentals, title="Fundamentals", limit=5),

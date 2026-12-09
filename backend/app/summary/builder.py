@@ -8,7 +8,7 @@ import dataclasses
 import logging
 import math
 import statistics
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import numpy.typing as npt
@@ -25,6 +25,7 @@ SMA_SHORT = 50
 SMA_LONG = 200
 VOLATILITY_WINDOW = 100
 EXTREMES_WINDOW = 250
+RISING_DAYS = 20
 CANDIDATES_PER_GROUP = 5
 
 
@@ -85,6 +86,7 @@ class SummaryBuilder:
         book: holdings.Book | None = None,
         playbook: Sequence[strategies.InvestmentStrategy] = strategies.BUILTIN,
         app_url: str | None = None,
+        incubations: Mapping[str, pendulum.Date] | None = None,
     ) -> None:
         self.store = store
         self.mapping = mapping
@@ -92,6 +94,7 @@ class SummaryBuilder:
         self.book = book
         self.playbook = playbook
         self.app_url = app_url.rstrip("/") if app_url else None
+        self.incubations = dict(incubations or {})
 
     def build(self, spec: template.Template) -> report.Summary:
         criteria = spec.criteria
@@ -126,6 +129,8 @@ class SummaryBuilder:
                     filled.assets = self.overview(lines, criteria, section.limit)
                 case template.SectionKind.notable:
                     filled.groups = self.notable(lines, returns, criteria, section.limit)
+                case template.SectionKind.trends:
+                    filled.assets = self.trends(lines, criteria, section.limit)
                 case template.SectionKind.divergence:
                     filled.divergences = self.divergences(lines, returns, criteria, section.limit)
                 case template.SectionKind.earnings:
@@ -178,14 +183,17 @@ class SummaryBuilder:
         criteria: template.Criteria,
         limit: int,
     ) -> None:
-        """Each strategy replayed over the last ``strategy_years`` on today's holdings."""
-        backtester = strategies.Backtester(self.store, self.today)
+        """Each strategy replayed over the last ``strategy_years`` on today's holdings, and
+        the live track of every saved strategy."""
+        benchmark = self.book.policy.benchmark if self.book else holdings.Policy().benchmark
+        replayer = strategies.Replayer(
+            strategies.Backtester(self.store, self.today),
+            self.playbook,
+            lambda strategy: strategies.resolve(strategy, review, self.mapping),
+            benchmark=benchmark,
+        )
         filled.backtests = [
-            backtester.run(
-                strategy,
-                strategies.resolve(strategy, review, self.mapping),
-                criteria.strategy_years,
-            )
+            replayer.run(strategy, criteria.strategy_years)
             for strategy in list(self.playbook)[:limit]
         ]
         if not any(result.status == "ok" for result in filled.backtests):
@@ -194,6 +202,29 @@ class SummaryBuilder:
                 if filled.backtests
                 else "No strategies defined."
             )
+        incubator = strategies.Incubator(replayer)
+        filled.incubations = [
+            incubator.evaluate(strategy, self.incubations[strategy.key])
+            for strategy in self.playbook
+            if strategy.key in self.incubations and not strategy.builtin
+        ]
+
+    def trends(
+        self, lines: dict[str, report.AssetLine], criteria: template.Criteria, limit: int
+    ) -> list[report.AssetLine]:
+        """Liquid assets above a rising 200-day average and near their 250-day high, the
+        nearest to the high first (George and Hwang 2004: stocks near their 52-week high
+        tend to keep outperforming). Context for a watchlist, not a signal to buy."""
+        strong = [
+            lines[symbol]
+            for symbol in self.liquid(lines, criteria)
+            if lines[symbol].above_long_average
+            and lines[symbol].long_average_rising
+            and lines[symbol].from_high is not None
+            and (lines[symbol].from_high or 0) >= -criteria.trend_from_high
+        ]
+        strong.sort(key=lambda line: (-(line.from_high or 0), -(line.dollar_volume or 0)))
+        return strong[:limit]
 
     def is_empty(self, filled: report.SectionReport) -> bool:
         spreads = filled.spreads
@@ -251,6 +282,9 @@ class SummaryBuilder:
                    avg(CASE WHEN rn <= :short THEN price END) AS sma_short,
                    CASE WHEN count(*) >= :long
                         THEN avg(CASE WHEN rn <= :long THEN price END) END AS sma_long,
+                   CASE WHEN count(*) >= :long + :rising
+                        THEN avg(CASE WHEN rn > :rising AND rn <= :long + :rising THEN price END)
+                   END AS sma_long_before,
                    avg(CASE WHEN rn <= :short THEN traded END) AS dollar_volume,
                    avg(CASE WHEN rn <= 10 THEN volume END)
                        / nullif(avg(CASE WHEN rn <= :volatility THEN volume END), 0)
@@ -262,6 +296,7 @@ class SummaryBuilder:
             """,
             short=SMA_SHORT,
             long=SMA_LONG,
+            rising=RISING_DAYS,
             volatility=VOLATILITY_WINDOW,
             extremes=EXTREMES_WINDOW,
             **params,
@@ -273,6 +308,7 @@ class SummaryBuilder:
                 continue
             bases_found = [fraction(row[f"base_{i}"]) for i in range(len(horizons))]
             high, low = fraction(row["high"]), fraction(row["low"])
+            sma_long, before = fraction(row["sma_long"]), fraction(row["sma_long_before"])
             lines[row["symbol"]] = report.AssetLine(
                 symbol=row["symbol"],
                 close=price,
@@ -282,6 +318,8 @@ class SummaryBuilder:
                 volume_ratio=fraction(row["volume_ratio"]),
                 from_high=price / high - 1 if high else None,
                 from_low=price / low - 1 if low else None,
+                above_long_average=price > sma_long if sma_long else None,
+                long_average_rising=sma_long > before if sma_long and before else None,
             )
         return lines
 

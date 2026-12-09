@@ -33,9 +33,13 @@ app/
                    months; JSON in PortfolioPolicyRow via PolicyStore), PortfolioReviewer (drift,
                    caps, USD / CCL split, benchmark, target reviews, dividend drag, turnover,
                    disposition), RULES (the 12 named rules shown on /rules)
-  strategies/      named strategies: InvestmentStrategy (parameters only), 5 predefined in catalog.py,
+  strategies/      named strategies: InvestmentStrategy (parameters only), 10 predefined in catalog.py,
                    custom ones in StrategyRow, describe() (rules in words), Backtester (replays on
-                   Yahoo prices; status no_result with a reason instead of errors)
+                   Yahoo prices; status no_result with a reason instead of errors), weights.py (target
+                   at a decision date: momentum, weighting, cap, trend, volatility target), stats.py
+                   (risk-first metrics, benchmark, bootstrap, deflated Sharpe), Replayer (blends,
+                   benchmark, trials), TrialStore (StrategyTrialRow: rule fingerprints tried),
+                   IncubationStore + Incubator (live track from the save day), sweep.py (grids)
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
                    etl.exclusive()), DatasetHub protocol + HuggingFaceHub (private only),
                    GitHubActions (workflow_dispatch of weekly.yml)
@@ -84,6 +88,7 @@ Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`
 - A new indicator: add the column to `IndicatorBar` (`indicators/models.py`), compute it in its family module, and add a `CATALOG` entry (family, kind, pane, plain-language definition and interpretation). `test_every_indicator_column_is_in_the_catalog` keeps the three in sync. Library calls (TA-Lib, arch, skfolio) take numpy arrays from `arrays.Prices` / `arrays.floats` and return through `arrays.column` (NaN -> null).
 - A new target method: implement `targets.TargetMethod.band` and register it in `METHODS` and the `Method` enum.
 - A new strategy: add it to `portfolio.Strategy`, `STRATEGIES` (label, description) and `estimator()`. Optimizer failures are reported per strategy, not raised.
+- A new named-strategy rule (`app.strategies`): add the parameter to `InvestmentStrategy` and `RULE_FIELDS` (so it changes the fingerprint), apply it in `weights.target()` using only rows up to the decision day, add its history to `lookback_days()`, describe it in `describe()`, and add it to `sweep.parameters()` / `GRIDS` if it is numeric. Every predefined strategy needs an evidence text, references and an honest `strength`.
 - trackio reads `TRACKIO_DIR` once at import: the tracker sets it to `DATA_DIR/trackio` before importing, and the test session pins it in `conftest.py`. Tests override `routers.portfolio.get_tracker`.
 
 ## BYMA source

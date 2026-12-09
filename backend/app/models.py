@@ -263,3 +263,20 @@ class StrategyRow(SQLModel, table=True):
     key: str = Field(index=True, unique=True)
     strategy: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class StrategyTrialRow(SQLModel, table=True):
+    """A distinct set of strategy rules that was backtested (for the deflated Sharpe ratio)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    fingerprint: str = Field(index=True, unique=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class StrategyIncubationRow(SQLModel, table=True):
+    """When a custom strategy's current rules were saved: its live track starts that day."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    fingerprint: str
+    started_on: date

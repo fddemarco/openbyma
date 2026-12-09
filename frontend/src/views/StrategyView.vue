@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import DrawdownChart from "@/components/DrawdownChart.vue";
 import HelpTip from "@/components/HelpTip.vue";
+import IncubationPanel from "@/components/IncubationPanel.vue";
+import MonthlyReturns from "@/components/MonthlyReturns.vue";
 import StrategyChart from "@/components/StrategyChart.vue";
+import SweepPanel from "@/components/SweepPanel.vue";
+import UncertaintyPanel from "@/components/UncertaintyPanel.vue";
 import {
   api,
   errorMessage,
@@ -13,12 +18,18 @@ import {
 import { parseHorizons } from "@/lib/summary";
 import {
   METRICS,
+  MORE_METRICS,
   STRENGTH,
+  WEIGHTING,
   blankStrategy,
+  confidenceText,
   duplicate,
   formatAssets,
+  formatComponents,
   formatMetric,
+  formatPercent,
   parseAssets,
+  parseComponents,
   slugify,
 } from "@/lib/strategies";
 
@@ -119,6 +130,13 @@ function percentInput(event: Event): number | null {
   return text === "" ? null : Number(text) / 100;
 }
 
+function numberInput(event: Event): number | null {
+  const text = (event.target as HTMLInputElement).value;
+  return text === "" ? null : Number(text);
+}
+
+const confidence = computed(() => confidenceText(result.value?.confidence));
+
 watch(() => route.fullPath, load, { immediate: true });
 watch(years, backtest);
 // Re-run the preview shortly after the last edit.
@@ -209,8 +227,8 @@ onBeforeUnmount(() => clearTimeout(timer));
               </p>
               <template v-else-if="result.metrics">
                 <p class="text-xs text-ink-2">{{ result.start }} to {{ result.end }}</p>
-                <dl class="grid grid-cols-4 gap-3">
-                  <div v-for="metric in METRICS" :key="metric.key">
+                <dl class="grid grid-cols-4 gap-3" data-testid="metrics">
+                  <div v-for="metric in [...METRICS, ...MORE_METRICS]" :key="metric.key">
                     <dt class="text-xs text-ink-2">
                       <HelpTip :label="metric.label" :definition="metric.definition" />
                     </dt>
@@ -219,7 +237,70 @@ onBeforeUnmount(() => clearTimeout(timer));
                     </dd>
                   </div>
                 </dl>
+                <div
+                  v-if="result.confidence"
+                  class="rounded bg-sunken p-2 text-xs"
+                  data-testid="confidence"
+                >
+                  <HelpTip
+                    label="Real, not luck"
+                    definition="Deflated Sharpe ratio (Bailey and Lopez de Prado): the chance that the true return / risk is above zero, after allowing for skewed and fat-tailed returns and for how many strategy variants were backtested here. Above 95% is convincing; under 50% the result is as likely luck as skill."
+                  />:
+                  <b :class="confidence.tone">{{ confidence.text }}</b>
+                  after {{ result.confidence.trials }} variants tried (one test alone:
+                  {{ Math.round(result.confidence.probabilistic_sharpe * 100) }}%). The best of
+                  {{ result.confidence.trials }} variants with no edge at all would show a return /
+                  risk of about {{ result.confidence.luck_sharpe.toFixed(2) }}.
+                </div>
+                <dl v-if="result.relative" class="grid grid-cols-4 gap-3" data-testid="relative">
+                  <div>
+                    <dt class="text-xs text-ink-2">
+                      <HelpTip
+                        :label="`vs ${result.relative.benchmark} / year`"
+                        definition="Yearly return minus the benchmark's over the same days (the benchmark is set in the investment policy on the Holdings page)."
+                      />
+                    </dt>
+                    <dd class="num">
+                      {{ formatPercent(result.relative.excess_annual_return) }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-ink-2">
+                      <HelpTip
+                        label="Beta"
+                        definition="How much the strategy moved per 1% move of the benchmark."
+                      />
+                    </dt>
+                    <dd class="num">{{ formatMetric(result.relative.beta, false) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-ink-2">
+                      <HelpTip
+                        label="Tracking error"
+                        definition="Annualized volatility of the daily difference with the benchmark: how far it strays."
+                      />
+                    </dt>
+                    <dd class="num">
+                      {{ formatMetric(result.relative.tracking_error, true) }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-ink-2">
+                      <HelpTip
+                        label="Up / down capture"
+                        definition="Average return on the benchmark's up days and down days, as a share of the benchmark's. Below 100% down capture means it fell less."
+                      />
+                    </dt>
+                    <dd class="num">
+                      {{ formatMetric(result.relative.up_capture, true) }} /
+                      {{ formatMetric(result.relative.down_capture, true) }}
+                    </dd>
+                  </div>
+                </dl>
                 <StrategyChart :results="[result]" :keys="[result.key]" />
+                <DrawdownChart v-if="result.drawdown.length" :points="result.drawdown" />
+                <UncertaintyPanel v-if="result.uncertainty" :uncertainty="result.uncertainty" />
+                <MonthlyReturns v-if="result.monthly.length" :monthly="result.monthly" />
                 <p class="text-xs text-ink-2">
                   Starting weights:
                   {{
@@ -234,6 +315,9 @@ onBeforeUnmount(() => clearTimeout(timer));
               </ul>
             </template>
           </section>
+
+          <IncubationPanel v-if="detail && !editing" :strategy-key="detail.strategy.key" />
+          <SweepPanel :strategy="strategy" :years="years" @swept="backtest" />
 
           <section v-if="!editing" class="card space-y-2 text-sm">
             <h2 class="font-semibold">Evidence</h2>
@@ -267,6 +351,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             <select v-model="draft.universe" class="input" aria-label="Universe">
               <option value="holdings">My holdings at today's values</option>
               <option value="custom">A list of tickers</option>
+              <option value="blend">A blend of other strategies</option>
             </select>
           </label>
           <label v-if="draft.universe === 'custom'" class="flex flex-col gap-1">
@@ -279,10 +364,101 @@ onBeforeUnmount(() => clearTimeout(timer));
               @change="draft.assets = parseAssets(($event.target as HTMLInputElement).value)"
             />
           </label>
-          <label class="flex items-center gap-2">
-            <input v-model="draft.equal_weight" type="checkbox" /> Equal weights (1/N)
+          <label v-if="draft.universe === 'blend'" class="flex flex-col gap-1">
+            <span class="text-ink-2">Strategies (keys) and weights in %</span>
+            <input
+              :value="formatComponents(draft.components)"
+              class="input"
+              placeholder="calendar-rebalance 50, trend-filter-200 50"
+              aria-label="Strategies"
+              @change="
+                draft.components = parseComponents(($event.target as HTMLInputElement).value)
+              "
+            />
           </label>
           <div class="grid grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1">
+              <span class="text-ink-2">Weights</span>
+              <select v-model="draft.weighting" class="input" aria-label="Weighting">
+                <option v-for="(label, value) in WEIGHTING" :key="value" :value="value">
+                  {{ label }}
+                </option>
+              </select>
+            </label>
+            <label
+              v-if="draft.weighting === 'inverse_volatility' || draft.weighting === 'hrp'"
+              class="flex flex-col gap-1"
+            >
+              <span class="text-ink-2">Risk window (days)</span>
+              <input
+                type="number"
+                min="20"
+                max="756"
+                class="input"
+                aria-label="Risk window"
+                :value="draft.risk_window"
+                @change="draft.risk_window = numberInput($event) ?? 252"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-ink-2">Hold the best N by momentum (empty: all)</span>
+              <input
+                type="number"
+                min="1"
+                max="20"
+                class="input"
+                aria-label="Momentum top"
+                :value="draft.momentum_top ?? ''"
+                @change="draft.momentum_top = numberInput($event)"
+              />
+            </label>
+            <label v-if="draft.momentum_top" class="flex flex-col gap-1">
+              <span class="text-ink-2">Momentum window / skip (days)</span>
+              <span class="flex gap-1">
+                <input
+                  type="number"
+                  min="20"
+                  max="504"
+                  class="input w-1/2"
+                  aria-label="Momentum window"
+                  :value="draft.momentum_window"
+                  @change="draft.momentum_window = numberInput($event) ?? 252"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="63"
+                  class="input w-1/2"
+                  aria-label="Momentum skip"
+                  :value="draft.momentum_skip"
+                  @change="draft.momentum_skip = numberInput($event) ?? 0"
+                />
+              </span>
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-ink-2">Volatility target (%, empty: none)</span>
+              <input
+                type="number"
+                min="2"
+                max="50"
+                class="input"
+                aria-label="Volatility target"
+                :value="draft.target_volatility === null ? '' : draft.target_volatility * 100"
+                @change="draft.target_volatility = percentInput($event)"
+              />
+            </label>
+            <label v-if="draft.target_volatility" class="flex flex-col gap-1">
+              <span class="text-ink-2">Volatility window (days)</span>
+              <input
+                type="number"
+                min="20"
+                max="504"
+                class="input"
+                aria-label="Volatility window"
+                :value="draft.volatility_window"
+                @change="draft.volatility_window = numberInput($event) ?? 63"
+              />
+            </label>
             <label class="flex flex-col gap-1">
               <span class="text-ink-2">Cap per asset (%)</span>
               <input
@@ -365,6 +541,33 @@ onBeforeUnmount(() => clearTimeout(timer));
               </select>
             </label>
           </div>
+          <fieldset class="grid grid-cols-2 gap-3 rounded border border-line p-2">
+            <legend class="px-1 text-ink-2">Failure rule for the live track</legend>
+            <label class="flex flex-col gap-1">
+              <span class="text-ink-2">Max. drawdown (%, empty: simulated)</span>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                class="input"
+                aria-label="Failure drawdown"
+                :value="draft.failure_drawdown === null ? '' : draft.failure_drawdown * 100"
+                @change="draft.failure_drawdown = percentInput($event)"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-ink-2">Behind the benchmark (%, empty: none)</span>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                class="input"
+                aria-label="Failure lag"
+                :value="draft.failure_lag === null ? '' : draft.failure_lag * 100"
+                @change="draft.failure_lag = percentInput($event)"
+              />
+            </label>
+          </fieldset>
           <label class="flex flex-col gap-1">
             <span class="text-ink-2">Why this strategy (evidence)</span>
             <textarea v-model="draft.evidence" rows="3" class="input" aria-label="Evidence" />
@@ -391,10 +594,39 @@ onBeforeUnmount(() => clearTimeout(timer));
           <dl class="grid grid-cols-2 gap-x-3 gap-y-1">
             <dt class="text-ink-2">Assets</dt>
             <dd>
-              {{ strategy.universe === "holdings" ? "My holdings" : formatAssets(strategy.assets) }}
+              {{
+                strategy.universe === "holdings"
+                  ? "My holdings"
+                  : strategy.universe === "blend"
+                    ? formatComponents(strategy.components)
+                    : formatAssets(strategy.assets)
+              }}
             </dd>
-            <dt class="text-ink-2">Equal weights</dt>
-            <dd>{{ strategy.equal_weight ? "Yes" : "No" }}</dd>
+            <dt class="text-ink-2">Weights</dt>
+            <dd>
+              {{ WEIGHTING[strategy.weighting] }}
+              <template
+                v-if="strategy.weighting === 'inverse_volatility' || strategy.weighting === 'hrp'"
+              >
+                ({{ strategy.risk_window }} days)
+              </template>
+            </dd>
+            <dt class="text-ink-2">Momentum</dt>
+            <dd>
+              {{
+                strategy.momentum_top
+                  ? `Best ${strategy.momentum_top} over ${strategy.momentum_window} days`
+                  : "None"
+              }}
+            </dd>
+            <dt class="text-ink-2">Volatility target</dt>
+            <dd>
+              {{
+                strategy.target_volatility
+                  ? `${strategy.target_volatility * 100}% (${strategy.volatility_window} days)`
+                  : "None"
+              }}
+            </dd>
             <dt class="text-ink-2">Cap per asset</dt>
             <dd>{{ strategy.position_cap ? `${strategy.position_cap * 100}%` : "None" }}</dd>
             <dt class="text-ink-2">Rebalance</dt>
@@ -411,6 +643,14 @@ onBeforeUnmount(() => clearTimeout(timer));
             <dd>{{ strategy.trend_window ? `${strategy.trend_window} days` : "None" }}</dd>
             <dt class="text-ink-2">Cost per trade</dt>
             <dd>{{ +(strategy.cost_rate * 100).toFixed(3) }}%</dd>
+            <dt class="text-ink-2">Fails live past</dt>
+            <dd>
+              {{
+                strategy.failure_drawdown
+                  ? `${strategy.failure_drawdown * 100}% drawdown`
+                  : "Simulated drawdown"
+              }}{{ strategy.failure_lag ? `, ${strategy.failure_lag * 100}% behind` : "" }}
+            </dd>
           </dl>
         </section>
       </div>

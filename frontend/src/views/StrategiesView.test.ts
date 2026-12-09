@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/vue";
+import { fireEvent, render, screen } from "@testing-library/vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api } from "@/lib/api/client";
-import { comparison, detail } from "@/test/portfolioData";
+import { backtest, comparison, detail } from "@/test/portfolioData";
 import StrategiesView from "@/views/StrategiesView.vue";
 
 vi.mock("lightweight-charts", () => ({
@@ -44,4 +44,33 @@ it("compares the strategies and says why one has no result", async () => {
   expect(vi.mocked(api.GET)).toHaveBeenCalledWith("/api/strategies/compare", {
     params: { query: { years: 5 } },
   });
+});
+
+it("ranks by drawdown first and can rank by return", async () => {
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/api/strategies")
+      return { data: [detail("calm", "Calm"), detail("wild", "Wild")] };
+    const data = comparison();
+    const calm = backtest("calm", "Calm");
+    const wild = backtest("wild", "Wild");
+    calm.metrics!.max_drawdown = -0.05;
+    wild.metrics!.max_drawdown = -0.4;
+    wild.metrics!.annual_return = 0.3;
+    data.results = [wild, calm];
+    return { data };
+  }) as never);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/:any(.*)", component: { template: "<div />" } }],
+  });
+  render(StrategiesView, { global: { plugins: [router] } });
+  await screen.findByRole("link", { name: "Calm" });
+  const names = () =>
+    [...screen.getByTestId("comparison").querySelectorAll("tbody tr td:first-child a")].map(
+      (link) => link.textContent?.trim(),
+    );
+  expect(names()).toEqual(["Calm", "Wild"]);
+  await fireEvent.update(screen.getByLabelText("Rank by"), "annual_return");
+  expect(names()).toEqual(["Wild", "Calm"]);
+  expect(screen.getAllByText("42%").length).toBe(3);
 });

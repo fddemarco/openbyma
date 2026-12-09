@@ -33,6 +33,12 @@ class AssetLine(pydantic.BaseModel):
     )
     from_high: float | None = pydantic.Field(None, description="Close / 250-day high - 1")
     from_low: float | None = pydantic.Field(None, description="Close / 250-day low - 1")
+    above_long_average: bool | None = pydantic.Field(
+        None, description="Close above the 200-day average"
+    )
+    long_average_rising: bool | None = pydantic.Field(
+        None, description="200-day average higher than 20 trading days earlier"
+    )
     currency: str = "USD"
 
 
@@ -125,6 +131,9 @@ class SectionReport(pydantic.BaseModel):
     positions: list[holdings.PositionLine] = pydantic.Field(default_factory=list)
     discipline: holdings.Discipline | None = None
     backtests: list[strategies.StrategyBacktest] = pydantic.Field(default_factory=list)
+    incubations: list[strategies.Incubation] = pydantic.Field(
+        default_factory=list, description="Live tracks of the saved strategies"
+    )
 
 
 class Summary(pydantic.BaseModel):

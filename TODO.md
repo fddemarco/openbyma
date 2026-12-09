@@ -21,11 +21,17 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 - [ ] **Recommendations:** signal-based scoring built on `analytics.indicators` (regimes, momentum, mean reversion) and the portfolio allocation.
 - [ ] **More portfolio tools:** benchmark tracking and Black-Litterman views (skfolio `BenchmarkTracker`, `BlackLitterman` prior), transaction costs and turnover limits in the backtest, and saving a chosen allocation to compare later against the trackio runs.
 - [ ] **Longer history for indicators:** the YTD load (~200 bars) leaves `sma_200`, `momentum_12_1`, `max_drawdown_252` and `vol_regime_pctile` mostly empty. Backfill with `make byma-candles ARGS="--since 2024-11-01 --full-refresh"` (up to 730 days), then `make dbt-build && make indicators`, and update README "What's loaded".
+- [ ] **Turnover counts both legs of a trade:** the strategy backtest adds |buy| + |sell| to `traded`, so a full switch from one asset to another counts as 200% turnover. Decide whether to report one-way turnover (half) and whether `cost_rate` is meant per leg.
+- [ ] **Incubation for predefined strategies:** only saved custom strategies get a live track. Consider a fixed start date for the predefined ones (the day this app first saw them) so the email can report their live record too.
+- [ ] **Holdings-based strategies drift in incubation:** a live track of a "holdings" strategy uses today's holdings, not those of the start day. Store the starting weights with the incubation row.
+- [ ] **Sweep more than one rule at once** (a small 2-D grid shown as a heatmap with Vega-Lite), and a sweep over the replay start year.
 - [ ] **Endpoint discovery script** (optional, from the original plan): download the website's `main.*.js`, extract endpoints and `Options` values, and diff them against `endpoints.py`.
 - [ ] **Remove the template `example` source** from `app/etl/sources` and `SOURCES` once it is no longer useful for UI experiments.
 - [ ] **Convert older modules to Google-style imports:** most routers, `app/etl` and the BYMA source still use `from module import Name` (see "Imports" in `CLAUDE.md`). Convert them when they are next changed.
 
 ## Verification
+
+- [ ] **Strategy analytics on real data:** the deflated Sharpe ratio, bootstrap ranges, sweeps and the new predefined strategies were checked on random-walk prices only. After the next weekly load, open the Strategies page and check that dual momentum finds EFA, EEM and IEF (default Yahoo ETFs), that inverse volatility and HRP differ from equal weight when holdings are more than 4 (with 3 holdings the 25% cap makes all three identical), and that the summary's "Strong trends" list is short and sensible.
 
 - [ ] **Yahoo screener, fundamentals and earnings live:** daily candles were checked live (2026-12-06). The screener, `get_info` and `get_earnings_dates` need Yahoo's cookie and crumb (`fc.yahoo.com`, `finance.yahoo.com`), which the Claude sandbox could not reach. Check them on the first GitHub run: `instruments` should hold about 500 `most-traded` rows and `fundamentals` / `earnings` should fill.
 - [ ] **Summary email with real data:** the builder was checked on 4 US tickers and with synthetic tests; earnings and fundamentals sections were never filled from live Yahoo data (see the item above). After the first full weekly run, open the Summary page, check the reading time stays under 10 minutes, tune the defaults (liquidity floor, z-score floors, profile thresholds), and send a test email (Gmail app password in `.env`) to check how Gmail renders it.
