@@ -37,9 +37,21 @@ class SignalCount(pydantic.BaseModel):
     negative: int
 
 
-class SignalBreakdown(SignalCount):
-    """The counts and every indicator's vote behind them, grouped by look-alikes."""
+class HorizonCount(pydantic.BaseModel):
+    """The counted votes of one horizon (they add up to the ticker's counts)."""
 
+    model_config = models.READ_CONFIG
+
+    horizon: indicators.Horizon
+    positive: int
+    neutral: int
+    negative: int
+
+
+class SignalBreakdown(SignalCount):
+    """The counts, split by horizon, and every indicator's vote behind them."""
+
+    horizons: list[HorizonCount]
     votes: list[indicators.SignalVote]
 
 
@@ -123,8 +135,9 @@ def breakdown(
         indicators.SignalGroup,
         f'SELECT * FROM {groups_table} ORDER BY "group", representative DESC, indicator',
     )
+    votes = cast_votes(bar, members)
     return SignalBreakdown.model_validate(
-        counts(bar) | {"votes": cast_votes(bar, members)},
+        counts(bar) | {"horizons": by_horizon(votes), "votes": votes},
     )
 
 
@@ -165,4 +178,18 @@ def cast_votes(
             }
         )
         for member in known
+    ]
+
+
+def by_horizon(votes: list[indicators.SignalVote]) -> list[HorizonCount]:
+    counted = [vote for vote in votes if vote.representative]
+    return [
+        HorizonCount(
+            horizon=horizon,
+            positive=sum(vote.vote == 1 for vote in mine),
+            neutral=sum(vote.vote == 0 for vote in mine),
+            negative=sum(vote.vote == -1 for vote in mine),
+        )
+        for horizon in indicators.Horizon
+        if (mine := [vote for vote in counted if vote.horizon == horizon])
     ]

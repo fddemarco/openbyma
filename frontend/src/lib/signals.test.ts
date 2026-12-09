@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { balance, formatBalance, groupVotes, segments, voteOf } from "@/lib/signals";
+import {
+  balance,
+  formatBalance,
+  groupVotes,
+  groupsByHorizon,
+  segments,
+  voteOf,
+} from "@/lib/signals";
 import { signalVote } from "@/test/signalData";
 
 describe("groupVotes", () => {
@@ -28,4 +35,12 @@ it("computes the balance and the bar's shares", () => {
   expect(formatBalance(-2)).toBe("-2");
   expect(segments(row)).toEqual({ positive: 75, neutral: 25, negative: 0 });
   expect(segments({ positive: 0, neutral: 0, negative: 0 }).positive).toBe(0);
+});
+
+it("splits the groups by horizon, short term first", () => {
+  const sections = groupsByHorizon([
+    signalVote("sma_200", 3, 1, true, "long"),
+    signalVote("ema_12", 1, -1, true),
+  ]);
+  expect(sections.map((section) => section.horizon)).toEqual(["short", "long"]);
 });

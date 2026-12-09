@@ -28,11 +28,15 @@ function count(symbol: string, positive: number, neutral: number, negative: numb
 const rows = [count("GGAL", 5, 2, 1), count("YPFD", 1, 3, 4)];
 const detail: SignalBreakdown = {
   ...count("GGAL", 1, 1, 0),
+  horizons: [
+    { horizon: "short", positive: 1, neutral: 0, negative: 0 },
+    { horizon: "medium", positive: 0, neutral: 1, negative: 0 },
+  ],
   votes: [
     signalVote("close_vs_ema_12", 1, 1, true),
-    signalVote("close_vs_sma_20", 1, 1),
+    signalVote("close_vs_kama_10", 1, 1),
     signalVote("close_vs_psar", 1, -1),
-    signalVote("rsi_14", 2, 0, true),
+    signalVote("rsi_14", 2, 0, true, "medium"),
   ],
 };
 
@@ -73,6 +77,10 @@ it("drills down to the counted indicators, then to their look-alikes", async () 
   await screen.findByText("Counted indicator");
 
   expect(screen.getByText("CLOSE_VS_EMA_12")).toBeTruthy();
+  const headings = screen.getAllByRole("columnheader").map((cell) => cell.textContent ?? "");
+  expect(headings.some((text) => text.startsWith("Short term"))).toBe(true);
+  expect(headings.some((text) => text.startsWith("Medium term"))).toBe(true);
+  expect(headings.some((text) => text.startsWith("Long term"))).toBe(false);
   expect(screen.queryByText("CLOSE_VS_PSAR")).toBeNull();
   const toggle = screen.getByRole("button", { name: /1 of 2 agree/ });
   await fireEvent.click(toggle);

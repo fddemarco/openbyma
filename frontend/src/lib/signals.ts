@@ -1,5 +1,7 @@
 import type { SignalCount, SignalVote } from "@/lib/api/client";
 
+type Horizon = SignalVote["horizon"];
+
 export type Vote = "positive" | "neutral" | "negative" | "missing";
 
 /** Color plus icon plus word, so a vote reads without color too. */
@@ -53,6 +55,23 @@ export function groupVotes(votes: SignalVote[]): VoteGroup[] {
     );
 }
 
+export const HORIZON_LABELS: Record<Horizon, { title: string; scope: string }> = {
+  short: { title: "Short term", scope: "up to 14 bars: the next days" },
+  medium: { title: "Medium term", scope: "15 to 60 bars: the next weeks" },
+  long: { title: "Long term", scope: "more than 60 bars: the regime" },
+};
+
+const HORIZON_ORDER: Horizon[] = ["short", "medium", "long"];
+
+/** ``groupVotes`` split by horizon, short term first; horizons without votes are left out. */
+export function groupsByHorizon(votes: SignalVote[]): { horizon: Horizon; groups: VoteGroup[] }[] {
+  const groups = groupVotes(votes);
+  return HORIZON_ORDER.map((horizon) => ({
+    horizon,
+    groups: groups.filter((entry) => entry.representative.horizon === horizon),
+  })).filter((entry) => entry.groups.length);
+}
+
 /** Positive minus negative. */
 export function balance(row: Pick<SignalCount, "positive" | "negative">): number {
   return row.positive - row.negative;
@@ -81,10 +100,13 @@ export function describeCounts(row: Pick<SignalCount, "positive" | "neutral" | "
 }
 
 export const METHOD_TEXT =
-  "Many indicators restate each other: the close above its 20-bar average, above its 12-bar " +
-  "EMA and above the Parabolic SAR are mostly one fact. Each indicator first gets a vote " +
-  "(positive, neutral or negative) from the reading its catalog entry describes. The votes are " +
-  "correlated over every ticker and day, indicators that move together (average absolute " +
-  "correlation of 0.6 or more) form a group, and only one member per group is counted: the one " +
-  "that best stands for the others and has data on most bars. Nothing is removed: open a ticker " +
-  "to see every group and the look-alikes behind each counted vote.";
+  "Many indicators restate each other: the close above its 12-bar EMA, above its 10-bar KAMA " +
+  "and above the Parabolic SAR are mostly one fact. Each indicator first gets a vote " +
+  "(positive, neutral or negative) from the reading its catalog entry describes. Votes are " +
+  "only compared within the same grain: the same horizon (short, up to 14 bars; medium, 15 to " +
+  "60; long, more than 60) and the same reading (trend, or overbought/oversold, which bets " +
+  "against the trend). Within a grain, votes that move together over every ticker and day " +
+  "(average absolute correlation of 0.6 or more) form a group, and only one member per group " +
+  "is counted: the one that best stands for the others and has data on most bars. Nothing is " +
+  "removed: open a ticker to see the counts per horizon, every group and the look-alikes " +
+  "behind each counted vote.";

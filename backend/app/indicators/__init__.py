@@ -6,6 +6,7 @@ from app.indicators.decorrelation import CLUSTER_CORRELATION, COUNT_COLUMNS, cou
 from app.indicators.engine import COLUMNS, MIN_BARS, SCHEMA, compute
 from app.indicators.models import (
     Family,
+    Horizon,
     IndicatorBar,
     IndicatorInfo,
     Kind,
@@ -14,6 +15,7 @@ from app.indicators.models import (
     SignalVote,
     TrendRegime,
     VolatilityRegime,
+    horizon_of,
 )
 from app.indicators.votes import (
     RULES,
@@ -34,6 +36,8 @@ __all__ = [
     "MIN_BARS",
     "SCHEMA",
     "Family",
+    "Horizon",
+    "horizon_of",
     "IndicatorBar",
     "IndicatorBuilder",
     "IndicatorInfo",

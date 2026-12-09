@@ -43,6 +43,23 @@ class VolatilityRegime(enum.StrEnum):
     high = "high"
 
 
+class Horizon(enum.StrEnum):
+    """The time scale a vote speaks about, from the longest lookback it reads."""
+
+    short = "short"  # up to 14 bars: the next days
+    medium = "medium"  # 15 to 60 bars: the next weeks
+    long = "long"  # more than 60 bars: the regime
+
+
+SHORT_BARS, MEDIUM_BARS = 14, 60
+
+
+def horizon_of(bars: int) -> Horizon:
+    if bars <= SHORT_BARS:
+        return Horizon.short
+    return Horizon.medium if bars <= MEDIUM_BARS else Horizon.long
+
+
 class Kind(enum.StrEnum):
     """How an indicator is read."""
 
@@ -235,6 +252,8 @@ class SignalGroup(pydantic.BaseModel):
     # The ``analytics.indicators`` columns the vote reads (comma-separated in the table).
     columns: list[str]
     reading: str  # trend: high is bullish; contrarian: high is overbought
+    horizon: Horizon
+    bars: int  # the longest lookback the vote reads
     rule: str  # when the vote is positive, neutral or negative, in words
     group: int
     representative: bool  # its vote is the one counted for the group

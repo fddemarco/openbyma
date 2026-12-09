@@ -1908,6 +1908,25 @@ export interface components {
        */
       updated_at: string;
     };
+    /**
+     * Horizon
+     * @description The time scale a vote speaks about, from the longest lookback it reads.
+     * @enum {string}
+     */
+    Horizon: "short" | "medium" | "long";
+    /**
+     * HorizonCount
+     * @description The counted votes of one horizon (they add up to the ticker's counts).
+     */
+    HorizonCount: {
+      horizon: components["schemas"]["Horizon"];
+      /** Positive */
+      positive: number;
+      /** Neutral */
+      neutral: number;
+      /** Negative */
+      negative: number;
+    };
     /** Incubation */
     Incubation: {
       /** Key */
@@ -3258,7 +3277,7 @@ export interface components {
     };
     /**
      * SignalBreakdown
-     * @description The counts and every indicator's vote behind them, grouped by look-alikes.
+     * @description The counts, split by horizon, and every indicator's vote behind them.
      */
     SignalBreakdown: {
       /** Symbol */
@@ -3284,6 +3303,8 @@ export interface components {
       neutral: number;
       /** Negative */
       negative: number;
+      /** Horizons */
+      horizons: components["schemas"]["HorizonCount"][];
       /** Votes */
       votes: components["schemas"]["SignalVote"][];
     };
@@ -3332,6 +3353,9 @@ export interface components {
       columns: string[];
       /** Reading */
       reading: string;
+      horizon: components["schemas"]["Horizon"];
+      /** Bars */
+      bars: number;
       /** Rule */
       rule: string;
       /** Group */
@@ -3357,6 +3381,9 @@ export interface components {
       columns: string[];
       /** Reading */
       reading: string;
+      horizon: components["schemas"]["Horizon"];
+      /** Bars */
+      bars: number;
       /** Rule */
       rule: string;
       /** Group */

@@ -6,9 +6,12 @@ from app import indicators
 from tests import test_indicators
 
 
-def zone(key: str, reading: indicators.Reading = indicators.Reading.trend) -> indicators.ZoneRule:
+def zone(
+    key: str, reading: indicators.Reading = indicators.Reading.trend, bars: int = 14
+) -> indicators.ZoneRule:
     return indicators.ZoneRule(
         key=key,
+        bars=bars,
         label=key,
         family=indicators.Family.momentum,
         column=key,
@@ -29,6 +32,7 @@ def test_zone_votes_follow_the_reading_and_keep_missing_data_missing() -> None:
 def test_level_votes_leave_a_neutral_band_around_the_average() -> None:
     rule = indicators.LevelRule(
         key="close_vs_sma",
+        bars=20,
         label="Close vs SMA",
         family=indicators.Family.trend,
         column="close",
@@ -43,7 +47,11 @@ def test_level_votes_leave_a_neutral_band_around_the_average() -> None:
 
 def test_regime_votes() -> None:
     rule = indicators.RegimeRule(
-        key="trend_regime", label="Trend", family=indicators.Family.regime, column="trend_regime"
+        key="trend_regime",
+        bars=50,
+        label="Trend",
+        family=indicators.Family.regime,
+        column="trend_regime",
     )
     bars = pl.DataFrame({"trend_regime": ["uptrend", "range", "downtrend", None]})
     assert indicators.vote_table(bars, [rule])["trend_regime"].to_list() == [1, 0, -1, None]
@@ -137,3 +145,27 @@ def test_group_rows_are_flat_for_the_warehouse() -> None:
     row = group.row()
     assert row["columns"] == "a"
     assert indicators.SignalGroup.model_validate(row).columns == ["a"]
+
+
+def test_look_alikes_of_another_grain_stay_apart() -> None:
+    bars = look_alikes()
+    other_horizon: list[indicators.Rule] = [zone("a"), zone("b", bars=200)]
+    other_reading: list[indicators.Rule] = [zone("a"), zone("b", indicators.Reading.contrarian)]
+    for rules in (other_horizon, other_reading):
+        groups = indicators.select(bars, rules=rules)
+        assert all(group.representative for group in groups)
+        assert len({group.group for group in groups}) == 2
+
+
+def test_horizons_come_from_the_lookback() -> None:
+    assert [indicators.horizon_of(bars) for bars in (2, 14, 15, 60, 61, 252)] == [
+        "short",
+        "short",
+        "medium",
+        "medium",
+        "long",
+        "long",
+    ]
+    horizons = {rule.key: rule.horizon() for rule in indicators.RULES}
+    assert horizons["close_vs_sma_200"] == horizons["momentum_12_1"] == "long"
+    assert horizons["rsi_2"] == "short"

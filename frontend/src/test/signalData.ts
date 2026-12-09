@@ -5,6 +5,7 @@ export function signalVote(
   group: number,
   vote: number | null,
   representative = false,
+  horizon: SignalVote["horizon"] = "short",
 ): SignalVote {
   return {
     indicator,
@@ -12,6 +13,8 @@ export function signalVote(
     family: "trend",
     columns: ["close"],
     reading: "trend",
+    horizon,
+    bars: horizon === "short" ? 12 : 50,
     rule: "Positive above, negative below.",
     group,
     representative,

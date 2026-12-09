@@ -59,6 +59,9 @@ def test_breakdown_lists_every_vote_and_counts_only_representatives(
     assert detail["negative"] == counted.count(-1)
     per_group = {vote["group"] for vote in detail["votes"] if vote["representative"]}
     assert len(per_group) == len(counted)
+    by_horizon = detail["horizons"]
+    assert sum(entry["positive"] for entry in by_horizon) == detail["positive"]
+    assert sum(entry["negative"] for entry in by_horizon) == detail["negative"]
     first = detail["votes"][0]
     assert set(first["values"]) == set(first["columns"])
 

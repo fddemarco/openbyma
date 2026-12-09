@@ -3,8 +3,9 @@
 Many indicators restate each other: the close above its 20-bar average, above its 12-bar
 EMA and above the Parabolic SAR are mostly the same fact. Counting all of them would let
 one idea outvote the rest. So the votes of every rule (``votes.RULES``) are correlated over
-every ticker and day, grouped by average-linkage clustering on the absolute correlation,
-and each group sends one voter: the member that best stands for the others.
+every ticker and day, grouped by average-linkage clustering on the absolute correlation
+within each grain (the same horizon and the same reading), and each group sends one voter:
+the member that best stands for the others.
 
 Correlation clustering is used rather than PCA because a principal component is a blend
 of every indicator: it has no reading of its own, and turning it into a positive or
@@ -24,6 +25,8 @@ from app.indicators import models, votes
 CLUSTER_CORRELATION = 0.6
 # Fewer paired votes than this is no evidence of redundancy: the pair stays apart.
 MIN_OVERLAP = 250
+HORIZONS = list(models.Horizon)
+READINGS = list(votes.Reading)
 COUNT_COLUMNS = ("signals_positive", "signals_neutral", "signals_negative")
 
 
@@ -74,6 +77,9 @@ def select(
 ) -> list[models.SignalGroup]:
     """Every rule with its group and whether it is the group's representative.
 
+    Only votes of the same grain (horizon and reading) can share a group: a 20-bar and a
+    200-bar trend answer different questions even when they correlate in a trending sample,
+    and an overbought reading must not be absorbed by the trend it bets against.
     The representative maximizes its mean correlation with the other members times its
     coverage (the share of bars where it votes), so a long-warm-up indicator such as
     SMA 200 does not leave most bars without a vote.
@@ -83,8 +89,17 @@ def select(
     matrix = correlations(table)
     present = ~np.isnan(table.cast(pl.Float64).fill_null(np.nan).to_numpy())
     coverage = present.mean(axis=0) if table.height else np.zeros(len(chosen))
+    grains: dict[tuple[int, int], list[int]] = {}
+    for index, rule in enumerate(chosen):
+        grain = (HORIZONS.index(rule.horizon()), READINGS.index(rule.reading()))
+        grains.setdefault(grain, []).append(index)
+    clusters = [
+        [indexes[member] for member in members]
+        for _, indexes in sorted(grains.items())
+        for members in cluster(matrix[np.ix_(indexes, indexes)], threshold)
+    ]
     groups: list[models.SignalGroup] = []
-    for number, members in enumerate(cluster(matrix, threshold), start=1):
+    for number, members in enumerate(clusters, start=1):
         mean_correlation = {
             index: float(np.mean([matrix[index, other] for other in members if other != index]))
             if len(members) > 1
@@ -104,6 +119,8 @@ def select(
                     family=rule.family,
                     columns=rule.inputs(),
                     reading=rule.reading().value,
+                    horizon=rule.horizon(),
+                    bars=rule.bars,
                     rule=rule.describe(),
                     group=number,
                     representative=index == leader,

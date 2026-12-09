@@ -18,7 +18,8 @@ import {
   balance,
   describeCounts,
   formatBalance,
-  groupVotes,
+  HORIZON_LABELS,
+  groupsByHorizon,
   segments,
   voteOf,
 } from "@/lib/signals";
@@ -46,7 +47,20 @@ const visible = computed(() => {
     .filter((row) => !query || row.symbol.includes(query))
     .filter((row) => !panel.value || row.panel === panel.value);
 });
-const groups = computed(() => (detail.value ? groupVotes(detail.value.votes) : []));
+const sections = computed(() => (detail.value ? groupsByHorizon(detail.value.votes) : []));
+const groupCount = computed(() =>
+  sections.value.reduce((total, section) => total + section.groups.length, 0),
+);
+
+function horizonCount(horizon: string) {
+  return (
+    detail.value?.horizons.find((entry) => entry.horizon === horizon) ?? {
+      positive: 0,
+      neutral: 0,
+      negative: 0,
+    }
+  );
+}
 const indicatorCount = computed(() => detail.value?.votes.length ?? 0);
 
 function go(query: Record<string, string | undefined>) {
@@ -175,13 +189,33 @@ watch([symbol, settlement], load, { immediate: true });
             <th class="text-right">Look-alikes</th>
           </tr>
         </thead>
-        <tbody>
-          <template v-for="entry in groups" :key="entry.group">
+        <tbody v-for="section in sections" :key="section.horizon">
+          <tr>
+            <th colspan="4" class="bg-paper text-left">
+              <span class="font-semibold text-ink">{{
+                HORIZON_LABELS[section.horizon].title
+              }}</span>
+              <span class="ml-1 font-normal text-ink-2"
+                >({{ HORIZON_LABELS[section.horizon].scope }})</span
+              >
+              <span
+                v-for="vote in ['positive', 'neutral', 'negative'] as const"
+                :key="vote"
+                class="num ml-3 font-normal"
+                :class="VOTE_STYLES[vote].tone"
+                :title="`${horizonCount(section.horizon)[vote]} ${VOTE_STYLES[vote].text.toLowerCase()}`"
+                ><span aria-hidden="true">{{ VOTE_STYLES[vote].icon }}</span>
+                {{ horizonCount(section.horizon)[vote] }}
+                <span class="sr-only">{{ VOTE_STYLES[vote].text }}</span></span
+              >
+            </th>
+          </tr>
+          <template v-for="entry in section.groups" :key="entry.group">
             <tr>
               <td>
                 <HelpTip
                   :label="entry.representative.label"
-                  :meta="`Counted for group ${entry.group} (${entry.representative.reading} reading)`"
+                  :meta="`Counted for group ${entry.group}: ${entry.representative.horizon} term, ${entry.representative.reading} reading, ${entry.representative.bars} bars`"
                   :definition="entry.representative.rule"
                   :interpretation="`Stands for ${entry.members.length} look-alike(s). It votes on ${formatPct(entry.representative.coverage, 0)} of bars.`"
                 />
@@ -230,7 +264,7 @@ watch([symbol, settlement], load, { immediate: true });
         </tbody>
       </table>
       <p class="text-xs text-ink-2">
-        {{ groups.length }} counted indicators stand for all {{ indicatorCount }} voting indicators.
+        {{ groupCount }} counted indicators stand for all {{ indicatorCount }} voting indicators.
         Open a group's look-alikes to see the votes that were not counted.
       </p>
     </template>
