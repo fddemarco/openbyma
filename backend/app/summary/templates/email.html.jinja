@@ -92,7 +92,7 @@
 </table>
 {% endif %}
 {% if section.screen %}
-<p style="margin:6px 0 2px;font-size:13px"><b>Pass every check and trend up:</b>
+<p style="margin:6px 0 2px;font-size:13px"><b>Watchlist, not a buy list</b> (pass every check and trend up; screens like this fade after publication):
 {% for line in section.screen %}{{ line.symbol }} <span style="{{ muted }}">({{ line.profile }})</span>{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 {% if section.spreads and section.spreads.median_ccl %}
@@ -114,6 +114,75 @@
 </table>
 <p style="{{ muted }};margin:0">Implied CCL = pesos price x ratio / US price. Below the median, the CEDEAR is cheap in pesos.</p>
 {% endif %}
+{% if section.allocation %}
+{% set alloc = section.allocation %}
+<p style="margin:4px 0;font-size:13px">Portfolio <b>US$ {{ alloc.total_usd | compact }}</b>{% if alloc.ccl %} at CCL {{ alloc.ccl | number }}{% endif %}.
+{% if alloc.usd_return is not none %} Since purchase in USD: <b style="color:{{ alloc.usd_return | tone }}">{{ alloc.usd_return | percent }}</b>{% if alloc.benchmark_return is not none %} vs {{ alloc.benchmark }} {{ alloc.benchmark_return | percent }}{% endif %}.{% endif %}</p>
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Sleeve</th><th style="{{ th }}">Value (US$)</th><th style="{{ th }}">Weight</th><th style="{{ th }}">Target</th><th style="{{ th }}">Drift</th><th style="{{ th }}">Trade (US$)</th></tr>
+{% for sleeve in alloc.sleeves %}
+<tr><td style="{{ tdl }}">{{ sleeve.label }}</td><td style="{{ td }}">{{ sleeve.value_usd | compact }}</td>
+<td style="{{ td }}">{{ sleeve.weight | ratio }}</td><td style="{{ td }}">{{ sleeve.target | ratio }}</td>
+<td style="{{ td }};color:{{ '#b91c1c' if sleeve.outside_band else '#475569' }}">{{ sleeve.drift | points }}</td>
+<td style="{{ td }}">{% if sleeve.trade_usd is not none %}{{ sleeve.trade_usd | number(0) }}{% else %}-{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% if alloc.usd_share is not none %}<p style="margin:2px 0;font-size:13px">Dollar assets: <b>{{ alloc.usd_share | ratio }}</b>{% if alloc.usd_target is not none %} (target {{ alloc.usd_target | ratio }}){% endif %}.</p>{% endif %}
+{% if alloc.unassigned_usd %}<p style="{{ muted }};margin:2px 0">US$ {{ alloc.unassigned_usd | compact }} is in holdings whose sleeve is not in the target mix.</p>{% endif %}
+{% if alloc.review_due %}
+<p style="margin:2px 0;font-size:13px"><b>Review week.</b> Rebalance the sleeves outside the band; use new cash and dividends first, then sell what is cheapest in taxes and spreads.</p>
+{% else %}
+<p style="margin:2px 0;font-size:13px">Drift is for information: the next rebalancing review is {{ alloc.next_review or "not scheduled" }}.{% if alloc.underweight %} Send new cash and dividends to <b>{{ alloc.underweight }}</b>.{% endif %}</p>
+{% endif %}
+{% for breach in alloc.breaches %}
+<p style="margin:2px 0;font-size:13px;color:#b91c1c">{{ "Position" if breach.scope == "position" else "Sector" }} <b>{{ breach.name }}</b> is {{ breach.weight | ratio }} of the portfolio, above the {{ breach.cap | ratio }} cap.</p>
+{% endfor %}
+{% endif %}
+{% if section.positions %}
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Holding</th><th style="{{ th }}">Weight</th><th style="{{ th }}">Pesos</th><th style="{{ th }}">USD</th><th style="{{ th }}">CCL</th><th style="{{ th }}">vs bench.</th><th style="{{ thl }}">Trend</th></tr>
+{% for line in section.positions %}
+<tr><td style="{{ tdl }}"><b>{{ line.symbol }}</b>{% if line.name %} <span style="{{ muted }}">{{ line.name }}</span>{% endif %}{% if line.held_days is not none %}<br><span style="{{ muted }}">held {{ line.held_days }} days</span>{% endif %}</td>
+<td style="{{ td }}">{{ line.weight | ratio }}</td>
+<td style="{{ td }};color:{{ line.peso_return | tone }}">{{ line.peso_return | percent }}</td>
+<td style="{{ td }};color:{{ line.usd_return | tone }}">{{ line.usd_return | percent }}</td>
+<td style="{{ td }}">{{ line.ccl_effect | percent }}</td>
+<td style="{{ td }};color:{{ line.excess_return | tone }}">{{ line.excess_return | percent }}</td>
+{% if line.trend %}{{ trend_cell(line.trend) }}{% else %}<td style="{{ tdl }}">-</td>{% endif %}</tr>
+{% endfor %}
+</table>
+<p style="{{ muted }};margin:0">Returns since purchase, without dividends. Pesos = (1 + USD) x (1 + CCL) - 1. Trend is context, not a signal.</p>
+{% for line in section.positions if line.target_hit %}
+<p style="margin:4px 0;font-size:13px"><b>{{ line.symbol }} reached your target {{ line.target_price | number }}.</b> Review, don't sell on reflex: is the thesis still valid{% if line.thesis %} ("{{ line.thesis }}"){% endif %}? Is the position now oversized ({{ line.weight | ratio }})?</p>
+{% endfor %}
+{% for line in section.positions if line.consensus_adjusted is not none %}
+{% if loop.first %}<p style="margin:4px 0 0;font-size:13px"><b>Analyst targets, after the optimism haircut:</b> {% endif %}{{ line.symbol }} {{ line.consensus_adjusted | percent }}{% if not loop.last %}, {% else %}</p>{% endif %}
+{% endfor %}
+{% for line in section.positions if line.dividend_tax_usd is not none %}
+{% if loop.first %}<p style="margin:4px 0 0;font-size:13px"><b>Dividend tax drag</b> (withholding and Ganancias, a year): {% endif %}{{ line.symbol }} yields {{ line.dividend_yield | number(1) }}%, about US$ {{ line.dividend_tax_usd | number(0) }}{% if not loop.last %}; {% else %}.</p>{% endif %}
+{% endfor %}
+{% endif %}
+{% if section.discipline %}
+{% set disc = section.discipline %}
+<p style="margin:4px 0;font-size:13px">This month: <b style="color:{{ '#b91c1c' if disc.month_trades > disc.max_trades else '#0f172a' }}">{{ disc.month_trades }} trades</b> (budget {{ disc.max_trades }}), about <b style="color:{{ '#b91c1c' if disc.month_cost_usd > disc.cost_budget_usd else '#0f172a' }}">US$ {{ disc.month_cost_usd | number(0) }}</b> in costs (budget US$ {{ disc.cost_budget_usd | number(0) }}).</p>
+<p style="margin:2px 0;font-size:13px">Realized this year: {{ disc.realized_winners }} gains (US$ {{ disc.realized_gains_usd | number(0) }}), {{ disc.realized_losers }} losses (US$ {{ disc.realized_losses_usd | number(0) }}).</p>
+{% if disc.losers_held_long %}<p style="margin:2px 0;font-size:13px">Losers held longer than your median winner ({{ disc.winner_median_days }} days): <b>{{ disc.losers_held_long | join(", ") }}</b>. Judge each as if buying it today.</p>{% endif %}
+{% for route in disc.routes %}
+<p style="margin:2px 0;font-size:13px">Planned buy <b>{{ route.byma_symbol }}</b>: {% if route.gap_to_median is none %}no spread data today.{% elif route.expensive %}<span style="color:#b91c1c">implied CCL {{ route.gap_to_median | percent }} above the median</span>; another route to the same exposure is cheaper.{% else %}implied CCL {{ route.gap_to_median | percent }} vs the median, fine.{% endif %}</p>
+{% endfor %}
+{% endif %}
+{% if section.backtests %}
+<table style="{{ table }}">
+<tr><th style="{{ thl }}">Strategy</th><th style="{{ th }}">Return</th><th style="{{ th }}">Max. drawdown</th><th style="{{ th }}">Volatility</th><th style="{{ th }}">Trades</th></tr>
+{% for result in section.backtests %}
+<tr><td style="{{ tdl }}">{% if summary.app_url %}<a href="{{ summary.app_url }}/strategies/{{ result.key }}" style="color:#0f172a">{{ result.name }}</a>{% else %}{{ result.name }}{% endif %}</td>
+{% if result.metrics %}<td style="{{ td }};color:{{ result.metrics.total_return | tone }}">{{ result.metrics.total_return | percent }}</td><td style="{{ td }}">{{ result.metrics.max_drawdown | percent }}</td><td style="{{ td }}">{{ result.metrics.volatility | ratio }}</td><td style="{{ td }}">{{ result.metrics.rebalances }}</td>
+{% else %}<td colspan="4" style="{{ tdl }};{{ muted }}">No result: {{ result.reason }}</td>{% endif %}</tr>
+{% endfor %}
+</table>
+<p style="{{ muted }};margin:0">Your holdings (CEDEARs as their US share) replayed on past dollar prices with each strategy's rules, costs included. What would have happened, not a forecast.</p>
+{% endif %}
+{% if summary.app_url and section.kind in ("allocation", "positions", "discipline") %}<p style="{{ muted }};margin:2px 0"><a href="{{ summary.app_url }}/rules#{{ section.kind }}" style="color:#64748b">How these rules work</a></p>{% endif %}
 {% endfor %}
 <p style="{{ muted }};margin:20px 0 0;border-top:1px solid #e2e8f0;padding-top:8px">Built by OpenBYMA from Yahoo Finance and BYMA data, for personal use. Not investment advice.</p>
 </div>

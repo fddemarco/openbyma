@@ -7,7 +7,9 @@ src/
   App.vue            layout shell
   views/             one component per page (PipelinesView, RunsView, DataView, CalendarView,
                      IndicatorsView, TickerView (/indicators/:symbol, not in the nav), SpreadsView,
-                     CedearsView, SummaryView (template builder + email preview), PortfolioView)
+                     CedearsView, SummaryView (template builder + email preview), PortfolioView,
+                     HoldingsView, StrategiesView, StrategyView (/strategies/:key, editor at /strategies/new),
+                     RulesView (/rules, not in the nav))
   components/        reusable components (+ colocated *.test.ts): StatusBadge, RunWarnings, CoverageMonth,
                      HelpTip (term link + full-page explanation) + InfoTip (for catalog entries), PriceChart, EquityChart and CompareChart
                      (lightweight-charts), VegaChart (themed Vega-Lite, SVG), TargetsPanel,

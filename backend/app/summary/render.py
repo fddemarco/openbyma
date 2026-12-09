@@ -44,6 +44,20 @@ def compact(value: float | None) -> str:
     return f"{value:.0f}"
 
 
+def ratio(value: float | None, digits: int = 1) -> str:
+    """A share of a whole: 0.123 -> 12.3%."""
+    if value is None:
+        return "-"
+    return f"{value * 100:.{digits}f}%"
+
+
+def points(value: float | None) -> str:
+    """A difference of shares in percentage points: 0.06 -> +6.0 pp."""
+    if value is None:
+        return "-"
+    return f"{value * 100:+.1f} pp"
+
+
 def tone(value: float | None) -> str:
     if value is None or value == 0:
         return "#475569"
@@ -69,6 +83,8 @@ def environment() -> jinja2.Environment:
         "number": number,
         "compact": compact,
         "tone": tone,
+        "ratio": ratio,
+        "points": points,
         "check_text": check_text,
     }
     return env

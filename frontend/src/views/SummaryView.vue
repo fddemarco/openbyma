@@ -11,11 +11,13 @@ import {
   NOTABLE_RANKS,
   NUMBER_FIELDS,
   SECTION_HELP,
+  THRESHOLD_FIELDS,
   moveItem,
   parseHorizons,
   parseSymbols,
   readingTime,
   type NumberField,
+  type ThresholdField,
 } from "@/lib/summary";
 
 type Tab = "sections" | "criteria" | "profiles";
@@ -112,6 +114,17 @@ function setNumber(field: NumberField, event: Event) {
   const value = Number((event.target as HTMLInputElement).value);
   if (spec.value && Number.isFinite(value)) {
     spec.value.criteria[field.key] = value * (field.scale ?? 1);
+  }
+}
+
+function thresholdValue(field: ThresholdField): number {
+  const value = spec.value ? spec.value.criteria.portfolio[field.key] : 0;
+  return field.percent ? +(value * 100).toFixed(4) : value;
+}
+function setThreshold(field: ThresholdField, event: Event) {
+  const value = Number((event.target as HTMLInputElement).value);
+  if (spec.value && Number.isFinite(value)) {
+    spec.value.criteria.portfolio[field.key] = field.percent ? value / 100 : value;
   }
 }
 
@@ -290,6 +303,46 @@ onMounted(load);
                 @change="setNumber(field, $event)"
               />
               <span class="text-xs text-slate-500">{{ field.help }}</span>
+            </label>
+          </div>
+          <h3 class="pt-2 font-semibold">
+            Portfolio rules
+            <RouterLink
+              to="/rules"
+              class="ml-1 text-xs font-normal text-indigo-700 hover:underline"
+            >
+              how they work
+            </RouterLink>
+          </h3>
+          <div class="grid grid-cols-2 gap-3">
+            <label v-for="field in THRESHOLD_FIELDS" :key="field.key" class="flex flex-col gap-1">
+              <span class="text-slate-600">{{ field.label }}</span>
+              <input
+                type="number"
+                :step="field.step"
+                min="0"
+                class="input"
+                :aria-label="field.label"
+                :value="thresholdValue(field)"
+                @change="setThreshold(field, $event)"
+              />
+              <span class="text-xs text-slate-500">{{ field.help }}</span>
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-slate-600">Strategies replayed over (years)</span>
+              <input
+                v-model.number="spec.criteria.strategy_years"
+                type="number"
+                min="1"
+                max="20"
+                class="input"
+                aria-label="Strategy years"
+              />
+              <span class="text-xs text-slate-500">
+                <RouterLink to="/strategies" class="text-indigo-700 hover:underline">
+                  Compare strategies
+                </RouterLink>
+              </span>
             </label>
           </div>
         </div>

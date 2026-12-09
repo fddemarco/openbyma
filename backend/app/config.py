@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     gmail_user: str | None = None
     gmail_app_password: str | None = None
     summary_recipients: Annotated[list[str], NoDecode] = []
+    # Public address of the web app; the weekly email links rules and strategies to it.
+    app_url: str | None = None
 
     @field_validator("data_dir")
     @classmethod

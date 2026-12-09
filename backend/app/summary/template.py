@@ -9,7 +9,7 @@ from typing import Literal
 
 import pydantic
 
-from app import models
+from app import holdings, models
 
 HORIZONS = (10, 50, 100, 200)
 
@@ -21,6 +21,13 @@ class SectionKind(enum.StrEnum):
     earnings = "earnings"
     fundamentals = "fundamentals"
     spreads = "spreads"
+    allocation = "allocation"
+    positions = "positions"
+    discipline = "discipline"
+    strategies = "strategies"
+
+
+PORTFOLIO_KINDS = (SectionKind.allocation, SectionKind.positions, SectionKind.discipline)
 
 
 class Section(pydantic.BaseModel):
@@ -71,6 +78,10 @@ class Criteria(pydantic.BaseModel):
     earnings_ahead_days: int = pydantic.Field(14, ge=0, le=90)
     spread_min_turnover: float = pydantic.Field(
         10_000_000, ge=0, description="Pesos traded on the day, for the CEDEAR spreads"
+    )
+    portfolio: holdings.Thresholds = pydantic.Field(default_factory=holdings.Thresholds)
+    strategy_years: int = pydantic.Field(
+        1, ge=1, le=20, description="Years the strategies section replays"
     )
 
 
@@ -198,12 +209,16 @@ DEFAULT_PROFILES = [
 ]
 
 DEFAULT_SECTIONS = [
+    Section(kind=SectionKind.allocation, title="Your allocation", limit=10),
+    Section(kind=SectionKind.positions, title="Your holdings", limit=15),
     Section(kind=SectionKind.overview, title="Markets at a glance", limit=10),
     Section(kind=SectionKind.notable, title="Notable movers", limit=8),
     Section(kind=SectionKind.divergence, title="Correlated pairs that diverge", limit=5),
     Section(kind=SectionKind.earnings, title="Earnings", limit=8),
     Section(kind=SectionKind.fundamentals, title="Fundamentals", limit=5),
     Section(kind=SectionKind.spreads, title="CEDEAR spreads", limit=5),
+    Section(kind=SectionKind.discipline, title="Trading discipline", limit=10),
+    Section(kind=SectionKind.strategies, title="Strategies compared", limit=8),
 ]
 
 
@@ -213,6 +228,16 @@ def default_template() -> Template:
         criteria=Criteria(),
         profiles=[profile.model_copy(deep=True) for profile in DEFAULT_PROFILES],
     )
+
+
+def with_new_sections(spec: Template) -> Template:
+    """Add the default sections a template saved before they existed, at their default place."""
+    present = {section.kind for section in spec.sections}
+    sections = list(spec.sections)
+    for index, default in enumerate(DEFAULT_SECTIONS):
+        if default.kind not in present:
+            sections.insert(min(index, len(sections)), default.model_copy())
+    return spec.model_copy(update={"sections": sections})
 
 
 def profile_for(

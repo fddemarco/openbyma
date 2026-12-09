@@ -41,9 +41,47 @@ Coming up:
 
 {% endfor %}
 {% if section.screen %}
-Pass every check and trend up: {% for line in section.screen %}{{ line.symbol }}{% if not loop.last %}, {% endif %}{% endfor %}
+Watchlist, not a buy list (pass every check and trend up): {% for line in section.screen %}{{ line.symbol }}{% if not loop.last %}, {% endif %}{% endfor %}
 
 {% endif %}
+{% if section.allocation %}
+{% set alloc = section.allocation %}
+Portfolio US$ {{ alloc.total_usd | compact }}{% if alloc.usd_return is not none %}; since purchase in USD {{ alloc.usd_return | percent }}{% if alloc.benchmark_return is not none %} vs {{ alloc.benchmark }} {{ alloc.benchmark_return | percent }}{% endif %}{% endif %}.
+{% for sleeve in alloc.sleeves %}
+  {{ sleeve.label }}: {{ sleeve.weight | ratio }} (target {{ sleeve.target | ratio }}, drift {{ sleeve.drift | points }}){% if sleeve.outside_band %} OUTSIDE BAND{% endif %}{% if sleeve.trade_usd is not none %}, trade US$ {{ sleeve.trade_usd | number(0) }}{% endif %}
+
+{% endfor %}
+{% if alloc.usd_share is not none %}Dollar assets {{ alloc.usd_share | ratio }}{% if alloc.usd_target is not none %} (target {{ alloc.usd_target | ratio }}){% endif %}.
+{% endif %}
+{% if alloc.review_due %}Review week: rebalance the sleeves outside the band, new cash first.
+{% else %}Next rebalancing review: {{ alloc.next_review or "not scheduled" }}.{% if alloc.underweight %} New cash goes to {{ alloc.underweight }}.{% endif %}
+
+{% endif %}
+{% for breach in alloc.breaches %}{{ breach.scope | capitalize }} {{ breach.name }} is {{ breach.weight | ratio }}, above the {{ breach.cap | ratio }} cap.
+{% endfor %}
+{% endif %}
+{% for line in section.positions %}
+{{ line.symbol }} {{ line.weight | ratio }}: pesos {{ line.peso_return | percent }}, USD {{ line.usd_return | percent }}, CCL {{ line.ccl_effect | percent }}, vs benchmark {{ line.excess_return | percent }}; trend {{ line.trend or "-" }}
+{% if line.target_hit %}  Target {{ line.target_price | number }} reached: review the thesis and the size, don't sell on reflex.
+{% endif %}
+{% if line.consensus_adjusted is not none %}  Analyst upside after the haircut: {{ line.consensus_adjusted | percent }}
+{% endif %}
+{% if line.dividend_tax_usd is not none %}  Yields {{ line.dividend_yield | number(1) }}%: about US$ {{ line.dividend_tax_usd | number(0) }} a year in dividend taxes.
+{% endif %}
+{% endfor %}
+{% if section.discipline %}
+{% set disc = section.discipline %}
+This month {{ disc.month_trades }} trades (budget {{ disc.max_trades }}), costs US$ {{ disc.month_cost_usd | number(0) }} (budget US$ {{ disc.cost_budget_usd | number(0) }}).
+Realized this year: {{ disc.realized_winners }} gains US$ {{ disc.realized_gains_usd | number(0) }}, {{ disc.realized_losers }} losses US$ {{ disc.realized_losses_usd | number(0) }}.
+{% if disc.losers_held_long %}Losers held longer than the median winner: {{ disc.losers_held_long | join(", ") }}.
+{% endif %}
+{% for route in disc.routes %}Planned buy {{ route.byma_symbol }}: {% if route.gap_to_median is none %}no spread data{% else %}implied CCL {{ route.gap_to_median | percent }} vs median{% if route.expensive %}, expensive{% endif %}{% endif %}.
+{% endfor %}
+{% endif %}
+{% for result in section.backtests %}
+{{ result.name }}: {% if result.metrics %}{{ result.metrics.total_return | percent }}, max. drawdown {{ result.metrics.max_drawdown | percent }}, {{ result.metrics.rebalances }} trades{% else %}no result ({{ result.reason }}){% endif %}{% if summary.app_url %} - {{ summary.app_url }}/strategies/{{ result.key }}{% endif %}
+
+{% endfor %}
 {% if section.spreads and section.spreads.median_ccl %}
 Median implied CCL {{ section.spreads.median_ccl | number }} on {{ section.spreads.trade_date }}.
 Cheapest: {% for row in section.spreads.cheapest %}{{ row.byma_symbol }} {{ row.gap_to_median | percent }}{% if not loop.last %}, {% endif %}{% endfor %}

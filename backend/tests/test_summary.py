@@ -205,7 +205,7 @@ def test_without_data(client: TestClient) -> None:
 
 def test_template_is_saved_and_reset(client: TestClient) -> None:
     spec = client.get("/api/summary/template").json()
-    assert [s["kind"] for s in spec["sections"]][0] == "overview"
+    assert [s["kind"] for s in spec["sections"]][:3] == ["allocation", "positions", "overview"]
     spec["intro"] = "Hello"
     spec["profiles"][0]["checks"][0]["value"] = 2.5
     assert client.put("/api/summary/template", json=spec).status_code == 200
