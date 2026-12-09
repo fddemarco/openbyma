@@ -118,6 +118,14 @@ run "summary_email_is_off_by_default" {
 run "summary_email_reads_the_password_from_secret_manager" {
   command = plan
 
+  override_resource {
+    target          = google_cloud_run_v2_service.app
+    override_during = plan
+    values = {
+      uri = "https://openbyma-test.a.run.app"
+    }
+  }
+
   variables {
     gmail_user         = "me@gmail.com"
     summary_recipients = "me@gmail.com,friend@example.com"
@@ -126,6 +134,11 @@ run "summary_email_reads_the_password_from_secret_manager" {
   assert {
     condition     = one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "GMAIL_APP_PASSWORD"]) == "openbyma-gmail-app-password"
     error_message = "The Gmail app password must come from Secret Manager."
+  }
+
+  assert {
+    condition     = one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value if e.name == "APP_URL"]) == "https://openbyma-test.a.run.app"
+    error_message = "The summary email links to the deployed app."
   }
 
   assert {

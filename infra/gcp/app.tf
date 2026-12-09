@@ -208,6 +208,10 @@ resource "google_cloud_run_v2_job" "weekly" {
           name  = "SOURCES"
           value = "both"
         }
+        env {
+          name  = "APP_URL" # links in the weekly summary email
+          value = google_cloud_run_v2_service.app.uri
+        }
         dynamic "env" {
           for_each = local.email ? { GMAIL_USER = var.gmail_user, SUMMARY_RECIPIENTS = var.summary_recipients } : {}
           content {

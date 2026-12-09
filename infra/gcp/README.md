@@ -39,7 +39,7 @@ job (`deploy/weekly.sh`, the same steps the GitHub weekly workflow ran).
   in a local app pointed at the same `DATABASE_URL`. On regular (not recovery) runs it then sends the weekly summary
   email when `GMAIL_USER` is set: the app password comes from the Secret Manager secret `openbyma-gmail-app-password`
   (made by `bootstrap.sh` from a hidden prompt; only the job may read it), the sender and recipients from the
-  repository variables `GMAIL_USER` and `SUMMARY_RECIPIENTS`.
+  repository variables `GMAIL_USER` and `SUMMARY_RECIPIENTS`. Its links point at the app (`APP_URL`, set to the service's URL).
   Once `GCP_PROJECT_ID` is set, the GitHub `weekly.yml` workflow stops running.
 - **App database:** stays on Neon (free tier), reached over TLS. Its connection string lives in the Secret Manager
   secret `openbyma-database-url`, which `bootstrap.sh` creates and fills from a hidden prompt, so the value never passes
