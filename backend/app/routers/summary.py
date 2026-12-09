@@ -7,7 +7,7 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import db, holdings, market, models, strategies, summary, warehouse
+from app import alerts, db, holdings, market, models, strategies, summary, warehouse
 from app.config import get_settings
 
 router = fastapi.APIRouter(prefix="/summary", tags=["summary"])
@@ -70,7 +70,14 @@ def build(
     playbook = strategies.StrategyStore(session).all()
     incubations = strategies.IncubationStore(session).started()
     builder = summary.SummaryBuilder(
-        store, mapping, today, book, playbook, get_settings().app_url, incubations
+        store,
+        mapping,
+        today,
+        book,
+        playbook,
+        get_settings().app_url,
+        incubations,
+        alerts.for_email(session),
     )
     filled = builder.build(spec)
     return Preview(summary=filled, rendered=summary.render(filled))
@@ -133,6 +140,7 @@ def send(
     addresses = recipients()
     if mailer is None or not addresses:
         raise fastapi.HTTPException(409, "Set GMAIL_USER and GMAIL_APP_PASSWORD in .env")
+    alerts.run_checks(session, store, today)
     built = build(summary.TemplateStore(session).load(), session, store, today)
     mailer.send(built.rendered.subject, built.rendered.html, built.rendered.text, addresses)
     log.info("Sent the weekly summary to %s", ", ".join(addresses))

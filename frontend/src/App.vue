@@ -2,9 +2,22 @@
 import BrandWordmark from "@/components/BrandWordmark.vue";
 import ThemeToggle from "@/components/ThemeToggle.vue";
 import TickerSearch from "@/components/TickerSearch.vue";
+import { onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { api } from "@/lib/api/client";
 import { routes } from "@/router";
 
 const nav = routes.filter((r) => r.meta);
+const route = useRoute();
+const unseenAlerts = ref(0);
+
+async function loadUnseen() {
+  const { data } = await api.GET("/api/alerts/unseen");
+  unseenAlerts.value = data ?? 0;
+}
+
+onMounted(loadUnseen);
+watch(() => route.path, loadUnseen);
 </script>
 
 <template>
@@ -33,6 +46,12 @@ const nav = routes.filter((r) => r.meta);
           active-class="border-accent! font-semibold text-ink!"
         >
           {{ r.meta?.title }}
+          <span
+            v-if="r.path === '/alerts' && unseenAlerts"
+            class="ml-0.5 rounded-full bg-accent px-1.5 text-xs text-on-accent num"
+            :aria-label="`${unseenAlerts} new alerts`"
+            >{{ unseenAlerts }}</span
+          >
         </RouterLink>
       </nav>
     </header>

@@ -30,6 +30,14 @@
 {% for section in summary.sections %}
 <h2 style="font-size:16px;font-weight:600;margin:20px 0 4px;padding-top:12px;border-top:1px solid {{ colors.line }}">{{ section.title }}</h2>
 {% for note in section.notes %}<p style="{{ muted }};margin:2px 0">{{ note }}</p>{% endfor %}
+{% if section.alerts %}
+<ul style="font-size:13px;margin:4px 0;padding-left:18px">
+{% for event in section.alerts %}
+<li style="margin:2px 0">{% if event.market_date %}<span style="{{ muted }}">{{ event.market_date }}</span> {% endif %}{{ event.message }}</li>
+{% endfor %}
+</ul>
+{% if summary.app_url %}<p style="{{ muted }};margin:2px 0"><a style="color:{{ colors.accent }}" href="{{ summary.app_url }}/alerts">Manage alerts</a></p>{% endif %}
+{% endif %}
 {% if section.assets %}
 <table style="{{ table }}">
 <tr><th style="{{ thl }}">Asset</th><th style="{{ th }}">Close</th>{{ horizon_headers() }}<th style="{{ thl }}">Trend</th></tr>

@@ -8,6 +8,9 @@
 == {{ section.title }} ==
 {% for note in section.notes %}{{ note }}
 {% endfor %}
+{% for event in section.alerts %}
+- {% if event.market_date %}{{ event.market_date }} {% endif %}{{ event.message }}
+{% endfor %}
 {% for asset in section.assets %}
 {{ asset.symbol }} {{ asset.close | number }} {{ asset.currency }}: {% for value in asset.returns %}{{ summary.horizons[loop.index0] }}d {{ value | percent }}{% if not loop.last %}, {% endif %}{% endfor %}; trend {{ asset.trend }}
 {% endfor %}

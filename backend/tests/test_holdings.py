@@ -200,5 +200,5 @@ def test_saved_templates_get_the_new_sections(client: TestClient) -> None:
     spec["sections"] = [s for s in spec["sections"] if s["kind"] in ("overview", "notable")]
     client.put("/api/summary/template", json=spec)
     kinds = [s["kind"] for s in client.get("/api/summary/template").json()["sections"]]
-    assert kinds[:4] == ["allocation", "positions", "overview", "notable"]
+    assert kinds[:5] == ["alerts", "allocation", "positions", "overview", "notable"]
     assert {"discipline", "strategies", "spreads"} <= set(kinds)

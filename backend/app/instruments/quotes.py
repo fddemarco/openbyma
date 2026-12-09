@@ -1,0 +1,191 @@
+"""Latest prices, trend and indicator signal counts of one instrument, read through the
+warehouse: BYMA daily candles (pesos) or Yahoo candles (dollars)."""
+
+import statistics
+from collections.abc import Sequence
+from typing import Literal
+
+import pendulum
+import pydantic
+from pydantic_extra_types import pendulum_dt
+
+from app import models, warehouse
+
+TABLES = {models.Market.byma: ("byma", "candles"), models.Market.us: ("yahoo", "candles")}
+CURRENCIES = {models.Market.byma: "ARS", models.Market.us: "USD"}
+SIGNALS = ("analytics", "indicators")
+SIGNAL_COLUMNS = ("signals_positive", "signals_neutral", "signals_negative")
+SIGNAL_SETTLEMENT = "24HS"
+SMA_SHORT = 50
+SMA_LONG = 200
+RISING_LAG = 20
+HIGH_WINDOW = 250
+HISTORY = HIGH_WINDOW + RISING_LAG
+HORIZONS = (5, 21, 63, 252)
+
+Trend = Literal["up", "down", "mixed"]
+
+
+class Close(pydantic.BaseModel):
+    trade_date: pendulum_dt.Date
+    close: float
+
+
+class SignalCounts(pydantic.BaseModel):
+    signals_positive: int | None = None
+    signals_neutral: int | None = None
+    signals_negative: int | None = None
+
+
+class HorizonReturn(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    days: int = pydantic.Field(description="Trading days back")
+    value: float | None
+
+
+class Snapshot(pydantic.BaseModel):
+    """An instrument on its latest traded day."""
+
+    model_config = models.READ_CONFIG
+
+    symbol: str
+    market: models.Market
+    currency: str
+    trade_date: pendulum_dt.Date
+    close: float
+    daily_return: float | None = None
+    returns: list[HorizonReturn] = pydantic.Field(default_factory=list)
+    trend: Trend | None = pydantic.Field(
+        None, description="up: close above the 50-day average, above the 200-day; down: reverse"
+    )
+    above_long_average: bool | None = None
+    long_average_rising: bool | None = pydantic.Field(
+        None, description="200-day average higher than 20 trading days earlier"
+    )
+    from_high: float | None = pydantic.Field(None, description="Close / 250-day high - 1")
+    signals_positive: int | None = None
+    signals_neutral: int | None = None
+    signals_negative: int | None = None
+
+
+def trend_of(closes: Sequence[float]) -> Trend | None:
+    """The summary's trend rule on closes ordered newest first."""
+    if len(closes) < SMA_LONG:
+        return None
+    short = statistics.fmean(closes[:SMA_SHORT])
+    long = statistics.fmean(closes[:SMA_LONG])
+    if closes[0] > short > long:
+        return "up"
+    if closes[0] < short < long:
+        return "down"
+    return "mixed"
+
+
+def growth(newest_first: Sequence[float], days: int) -> float | None:
+    if len(newest_first) <= days or not newest_first[days]:
+        return None
+    return newest_first[0] / newest_first[days] - 1
+
+
+def snapshot_of(symbol: str, market: models.Market, newest_first: Sequence[Close]) -> Snapshot:
+    closes = [row.close for row in newest_first]
+    latest = newest_first[0]
+    found = Snapshot(
+        symbol=symbol,
+        market=market,
+        currency=CURRENCIES[market],
+        trade_date=latest.trade_date,
+        close=latest.close,
+        trend=trend_of(closes),
+        returns=[
+            HorizonReturn(
+                days=days, value=closes[0] / closes[days] - 1 if len(closes) > days else None
+            )
+            for days in HORIZONS
+        ],
+    )
+    if len(closes) > 1 and closes[1]:
+        found.daily_return = closes[0] / closes[1] - 1
+    if len(closes) >= SMA_LONG:
+        long_average = statistics.fmean(closes[:SMA_LONG])
+        found.above_long_average = closes[0] > long_average
+        if len(closes) >= SMA_LONG + RISING_LAG:
+            earlier = statistics.fmean(closes[RISING_LAG : RISING_LAG + SMA_LONG])
+            found.long_average_rising = long_average > earlier
+    found.from_high = closes[0] / max(closes[:HIGH_WINDOW]) - 1
+    return found
+
+
+class Quotes:
+    """Reads closes and signal counts; caches which tables and columns exist."""
+
+    def __init__(self, store: warehouse.Warehouse) -> None:
+        self.store = store
+        self.present: dict[tuple[str, str], bool] = {}
+        self.signal_columns: bool | None = None
+
+    def has(self, table: tuple[str, str]) -> bool:
+        if table not in self.present:
+            self.present[table] = table[1] in self.store.tables(table[0])
+        return self.present[table]
+
+    def has_signals(self) -> bool:
+        if self.signal_columns is None:
+            self.signal_columns = self.has(SIGNALS) and set(SIGNAL_COLUMNS) <= set(
+                self.store.frame(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = :schema AND table_name = :table",
+                    schema=SIGNALS[0],
+                    table=SIGNALS[1],
+                )["column_name"].to_list()
+            )
+        return self.signal_columns
+
+    def closes(
+        self,
+        symbol: str,
+        market: models.Market,
+        since: pendulum.Date | None = None,
+        limit: int = HISTORY,
+    ) -> list[Close]:
+        """Closes newest first: the last ``limit``, or all since ``since``."""
+        table = TABLES[market]
+        if not self.has(table):
+            return []
+        resolution = "resolution = 'D' AND " if market is models.Market.byma else ""
+        since_filter = "AND trade_date >= :since " if since else ""
+        params: dict[str, object] = {"symbol": symbol}
+        if since:
+            params["since"] = since
+        else:
+            params["limit"] = limit
+        return self.store.rows(
+            Close,
+            f"SELECT trade_date, close FROM {warehouse.quote(*table)} "
+            f"WHERE {resolution}symbol = :symbol AND close > 0 {since_filter}"
+            f"ORDER BY trade_date DESC{'' if since else ' LIMIT :limit'}",
+            **params,
+        )
+
+    def signals(self, symbol: str) -> SignalCounts:
+        if not self.has_signals():
+            return SignalCounts()
+        rows = self.store.rows(
+            SignalCounts,
+            f"SELECT {', '.join(SIGNAL_COLUMNS)} FROM {warehouse.quote(*SIGNALS)} "
+            "WHERE symbol = :symbol AND settlement = :settlement "
+            "ORDER BY trade_date DESC LIMIT 1",
+            symbol=symbol,
+            settlement=SIGNAL_SETTLEMENT,
+        )
+        return rows[0] if rows else SignalCounts()
+
+    def snapshot(self, symbol: str, market: models.Market) -> Snapshot | None:
+        rows = self.closes(symbol, market)
+        if not rows:
+            return None
+        found = snapshot_of(symbol, market, rows)
+        if market is models.Market.byma:
+            found = found.model_copy(update=self.signals(symbol).model_dump())
+        return found

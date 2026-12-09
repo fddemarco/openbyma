@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import InfoTip from "@/components/InfoTip.vue";
+import InstrumentSummaryPanel from "@/components/InstrumentSummaryPanel.vue";
 import PriceChart from "@/components/PriceChart.vue";
 import SourceCompare from "@/components/SourceCompare.vue";
 import SignedChange from "@/components/SignedChange.vue";
@@ -40,6 +41,15 @@ const error = ref<string | null>(null);
 const loading = ref(false);
 
 const symbol = computed(() => String(route.params.symbol ?? ""));
+const market = computed(() => (route.query.market === "us" ? "us" : undefined));
+type Tab = "chart" | "summary";
+const tab = computed<Tab>(() =>
+  route.query.tab === "summary" || market.value === "us" ? "summary" : "chart",
+);
+
+function selectTab(next: Tab) {
+  router.replace({ query: { ...route.query, tab: next === "chart" ? undefined : next } });
+}
 const settlement = computed(() => String(route.query.settlement ?? "24HS"));
 const overlayIds = computed(() => parseList(route.query.overlays, DEFAULT_OVERLAYS));
 const paneIds = computed(() => parseList(route.query.panes, DEFAULT_PANES));
@@ -135,7 +145,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
       >
       <h1 class="text-xl font-semibold">{{ symbol }}</h1>
       <span class="text-sm text-ink-2">
-        {{ settlement }}
+        <template v-if="market !== 'us'">{{ settlement }}</template>
         <template v-if="ticker?.currency"> · {{ ticker.currency }}</template>
         <template v-if="ticker?.panel"> · {{ ticker.panel }}</template>
       </span>
@@ -161,109 +171,132 @@ watch([targetMethod, confidence, asOf], loadTargets);
       </template>
     </div>
 
-    <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
-    <p v-else-if="loading && !ticker" class="text-sm text-ink-2">Loading&#x2026;</p>
-
-    <div v-if="ticker" class="grid gap-4 lg:grid-cols-[1fr_20rem]">
-      <section class="card min-w-0 space-y-3">
-        <details class="text-sm" open>
-          <summary class="cursor-pointer font-semibold text-ink">Indicators on the chart</summary>
-          <div class="mt-2 space-y-2">
-            <fieldset>
-              <legend class="text-xs font-semibold text-ink-2 uppercase">On the price</legend>
-              <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                <label
-                  v-for="study in overlayChoices"
-                  :key="study.id"
-                  class="inline-flex items-center gap-1"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="overlayIds.includes(study.id)"
-                    @change="toggle('overlays', study.id)"
-                  />
-                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]">{{
-                    study.label
-                  }}</InfoTip>
-                  <template v-else>{{ study.label }}</template>
-                </label>
-                <label class="inline-flex items-center gap-1">
-                  <input type="checkbox" :checked="showPatterns" @change="togglePatterns" />
-                  Candlestick patterns (▲ / ▼)
-                </label>
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend class="text-xs font-semibold text-ink-2 uppercase">Panes below</legend>
-              <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                <label
-                  v-for="study in paneChoices"
-                  :key="study.id"
-                  class="inline-flex items-center gap-1"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="paneIds.includes(study.id)"
-                    @change="toggle('panes', study.id)"
-                  />
-                  <InfoTip v-if="study.columns[0]" :info="study.columns[0]">{{
-                    study.label
-                  }}</InfoTip>
-                  <template v-else>{{ study.label }}</template>
-                </label>
-              </div>
-            </fieldset>
-          </div>
-        </details>
-        <PriceChart
-          :bars="ticker.bars"
-          :overlays="selectedOverlays"
-          :panes="selectedPanes"
-          :show-patterns="showPatterns"
-          :color-slots="colorSlots"
-          :targets="targets"
-        />
-        <p class="text-xs text-ink-2">
-          {{ ticker.bars.length }} traded bars, {{ firstDate }} → {{ latest?.trade_date }}. Scroll
-          to zoom, drag to pan. Days without trades are left out. Dashed lines ahead of the analysis
-          date are the buy, expected and sell targets.
-        </p>
-        <TargetsPanel
-          :targets="targets"
-          :error="targetsError"
-          :method="targetMethod"
-          :confidence="confidence"
-          :as-of="asOf || (latest?.trade_date ?? '')"
-          :first-date="firstDate"
-          :last-date="latest?.trade_date ?? null"
-          @change="changeTargets"
-        />
-      </section>
-
-      <aside class="card space-y-4 text-sm lg:max-h-[80rem] lg:overflow-y-auto">
-        <h2 class="font-semibold">Latest readings</h2>
-        <section v-for="[family, infos] in families" :key="family">
-          <h3 class="mb-1 text-xs font-semibold text-ink-2 uppercase">
-            {{ FAMILY_LABELS[family] }}
-          </h3>
-          <dl class="divide-y divide-line-soft">
-            <div
-              v-for="info in infos"
-              :key="info.column"
-              class="flex items-start justify-between gap-2 py-1"
-            >
-              <dt class="flex items-center gap-1 text-ink-2">
-                <InfoTip :info="info" />
-              </dt>
-              <dd class="text-right num break-words text-ink">
-                {{ latest ? formatValue(valueOf(latest, info.column), info) : "—" }}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      </aside>
+    <div class="flex gap-1" role="tablist" aria-label="Ticker views">
+      <button
+        v-for="(label, key) in { chart: 'Chart and indicators', summary: 'Summary' }"
+        :key="key"
+        role="tab"
+        :aria-selected="tab === key"
+        :class="['btn', tab === key ? 'btn-primary' : '']"
+        :disabled="key === 'chart' && market === 'us'"
+        @click="selectTab(key)"
+      >
+        {{ label }}
+      </button>
     </div>
 
-    <SourceCompare :symbol="symbol" />
+    <InstrumentSummaryPanel
+      v-if="tab === 'summary'"
+      :symbol="symbol"
+      :market="market"
+      :targets="targets"
+    />
+
+    <template v-else>
+      <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
+      <p v-else-if="loading && !ticker" class="text-sm text-ink-2">Loading&#x2026;</p>
+
+      <div v-if="ticker" class="grid gap-4 lg:grid-cols-[1fr_20rem]">
+        <section class="card min-w-0 space-y-3">
+          <details class="text-sm" open>
+            <summary class="cursor-pointer font-semibold text-ink">Indicators on the chart</summary>
+            <div class="mt-2 space-y-2">
+              <fieldset>
+                <legend class="text-xs font-semibold text-ink-2 uppercase">On the price</legend>
+                <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  <label
+                    v-for="study in overlayChoices"
+                    :key="study.id"
+                    class="inline-flex items-center gap-1"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="overlayIds.includes(study.id)"
+                      @change="toggle('overlays', study.id)"
+                    />
+                    <InfoTip v-if="study.columns[0]" :info="study.columns[0]">{{
+                      study.label
+                    }}</InfoTip>
+                    <template v-else>{{ study.label }}</template>
+                  </label>
+                  <label class="inline-flex items-center gap-1">
+                    <input type="checkbox" :checked="showPatterns" @change="togglePatterns" />
+                    Candlestick patterns (▲ / ▼)
+                  </label>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend class="text-xs font-semibold text-ink-2 uppercase">Panes below</legend>
+                <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  <label
+                    v-for="study in paneChoices"
+                    :key="study.id"
+                    class="inline-flex items-center gap-1"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="paneIds.includes(study.id)"
+                      @change="toggle('panes', study.id)"
+                    />
+                    <InfoTip v-if="study.columns[0]" :info="study.columns[0]">{{
+                      study.label
+                    }}</InfoTip>
+                    <template v-else>{{ study.label }}</template>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+          </details>
+          <PriceChart
+            :bars="ticker.bars"
+            :overlays="selectedOverlays"
+            :panes="selectedPanes"
+            :show-patterns="showPatterns"
+            :color-slots="colorSlots"
+            :targets="targets"
+          />
+          <p class="text-xs text-ink-2">
+            {{ ticker.bars.length }} traded bars, {{ firstDate }} → {{ latest?.trade_date }}. Scroll
+            to zoom, drag to pan. Days without trades are left out. Dashed lines ahead of the
+            analysis date are the buy, expected and sell targets.
+          </p>
+          <TargetsPanel
+            :targets="targets"
+            :error="targetsError"
+            :method="targetMethod"
+            :confidence="confidence"
+            :as-of="asOf || (latest?.trade_date ?? '')"
+            :first-date="firstDate"
+            :last-date="latest?.trade_date ?? null"
+            @change="changeTargets"
+          />
+        </section>
+
+        <aside class="card space-y-4 text-sm lg:max-h-[80rem] lg:overflow-y-auto">
+          <h2 class="font-semibold">Latest readings</h2>
+          <section v-for="[family, infos] in families" :key="family">
+            <h3 class="mb-1 text-xs font-semibold text-ink-2 uppercase">
+              {{ FAMILY_LABELS[family] }}
+            </h3>
+            <dl class="divide-y divide-line-soft">
+              <div
+                v-for="info in infos"
+                :key="info.column"
+                class="flex items-start justify-between gap-2 py-1"
+              >
+                <dt class="flex items-center gap-1 text-ink-2">
+                  <InfoTip :info="info" />
+                </dt>
+                <dd class="text-right num break-words text-ink">
+                  {{ latest ? formatValue(valueOf(latest, info.column), info) : "—" }}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </aside>
+      </div>
+
+      <SourceCompare :symbol="symbol" />
+    </template>
   </div>
 </template>
