@@ -13,10 +13,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; runs on main always finish.
+# One CI run at a time across the whole repository: a new run, on any pull request or on main,
+# cancels the one in progress. Re-run a cancelled pull request's checks from its Checks tab.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
 
 jobs:
   backend:
@@ -44,7 +45,7 @@ jobs:
       - name: pyrefly
         run: uv run pyrefly check
       - name: pytest with coverage
-        run: uv run pytest --cov --cov-report=term --cov-report=xml --cov-report=json
+        run: uv run pytest -n auto --cov --cov-report=term --cov-report=xml --cov-report=json
       - name: Coverage summary
         if: always() && hashFiles('backend/coverage.json') != ''
         run: |

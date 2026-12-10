@@ -31,14 +31,14 @@ dev-web: ## Run the Vite dev server (proxies /api to the API)
 
 test: test-api test-web ## Run all tests
 
-test-api:
-	cd backend && uv run pytest
+test-api: ## Backend tests, in parallel (one worker per CPU)
+	cd backend && uv run pytest -n auto
 
 test-web:
 	cd frontend && pnpm test
 
 coverage: ## Run both test suites with coverage reports
-	cd backend && uv run pytest --cov --cov-report=term --cov-report=xml
+	cd backend && uv run pytest -n auto --cov --cov-report=term --cov-report=xml
 	cd frontend && pnpm test:coverage
 
 test-live: ## Smoke-test the live BYMA API (network)

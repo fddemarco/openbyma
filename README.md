@@ -288,7 +288,7 @@ Bugs, missing features and verification tasks are tracked in [`TODO.md`](TODO.md
 ## Development
 ```bash
 make help           # all targets
-make test           # pytest + vitest (offline; BYMA HTTP is mocked)
+make test           # pytest (parallel) + vitest (offline; BYMA HTTP is mocked)
 make test-live      # BYMA live API smoke test (network)
 make coverage       # both test suites with coverage reports (backend/coverage.xml, frontend/coverage/)
 make lint           # ruff, pyrefly, vue-tsc, prettier
@@ -303,7 +303,7 @@ make clean          # wipe local data (SQLite, DuckDB, dlt state, trackio runs)
 
 **Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
 
-**Continuous integration.** `.github/workflows/ci.yml` runs on every pull request and push to `main`: ruff (lint and format), pyrefly and pytest with coverage for the backend; prettier, vue-tsc, vitest with coverage and a production build for the frontend; and a check that `frontend/src/lib/api/schema.d.ts` matches `make gen-api`. Each run's summary shows the coverage totals, and the reports are kept as artifacts for 14 days. On `main` the totals are written to the `badges` branch, which the coverage badges above read.
+**Continuous integration.** `.github/workflows/ci.yml` runs on every pull request and push to `main`: ruff (lint and format), pyrefly and pytest with coverage for the backend; prettier, vue-tsc, vitest with coverage and a production build for the frontend; and a check that `frontend/src/lib/api/schema.d.ts` matches `make gen-api`. Only one run of each check workflow goes at a time across the repository: a new run, on any pull request or on `main`, cancels the one in progress. Each run's summary shows the coverage totals, and the reports are kept as artifacts for 14 days. On `main` the totals are written to the `badges` branch, which the coverage badges above read.
 
 **Conventions.** The rules for new code (types, Protocol-based dependency inversion, package interfaces, pydantic over dicts, pendulum for dates, portable SQL through the warehouse layer, polars over pandas, typer for CLIs, naming and comments) are in `CLAUDE.md` under "Engineering conventions". `backend/CLAUDE.md` and `frontend/CLAUDE.md` cover each side; Claude Code skills live in `.claude/skills/`.
 

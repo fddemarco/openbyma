@@ -1,30 +1,19 @@
+import pathlib
 from collections.abc import Iterator
 
 import pytest
-import responses
 from fastapi import testclient
 
-from tests import byma_fixtures, pipeline_helpers
+from tests import app_runner, pipeline_helpers
 
 
 @pytest.fixture
-def built(client: testclient.TestClient) -> Iterator[testclient.TestClient]:
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
-        fake = byma_fixtures.FakeByma(mock)
-        fake.daily = pipeline_helpers.synthetic_daily(150)
-        candles = pipeline_helpers.create_pipeline(
-            client,
-            "byma_candles",
-            "byma",
-            {"symbols": ["GGAL"], "include_indices": ["M"], "start_date": "2026-01-01", "delay": 0},
-        )
-        assert pipeline_helpers.run_pipeline(client, candles)["status"] == "success"
-        assert client.post("/api/transform/run").json()["success"]
-        pipeline = pipeline_helpers.create_pipeline(
-            client, "indicators", "analytics", {"benchmark": "M"}
-        )
-        run = pipeline_helpers.run_pipeline(client, pipeline)
-        assert run["status"] == "success", run
+def built(
+    snapshots: app_runner.Snapshots, tmp_path: pathlib.Path
+) -> Iterator[testclient.TestClient]:
+    with snapshots.client(
+        "ticker-indicators", pipeline_helpers.build_ticker_indicators, tmp_path
+    ) as client:
         yield client
 
 
