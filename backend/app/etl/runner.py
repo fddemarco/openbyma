@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 import traceback
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 import dlt
 import pendulum
@@ -29,6 +29,9 @@ _run_lock = threading.Lock()
 # so a run still pending or running after this was left behind by a killed process.
 STALE_AFTER = pendulum.duration(hours=3)
 STALE_ERROR = "Stopped before finishing: the process running it was killed or timed out"
+
+# Called with the pipeline after a run that loaded data (success or partial).
+AfterRun = Callable[[Pipeline], None]
 
 
 @contextlib.contextmanager
@@ -91,13 +94,16 @@ def create_run(
     return run
 
 
-def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
+def execute_run(
+    run_id: int, refresh: TRefreshMode | None = None, after: AfterRun | None = None
+) -> None:
     """Run in a background thread: load data into DuckDB and update the Run row.
 
     ``refresh`` is passed to dlt (e.g. ``"drop_sources"`` for a full reload).
     Runs are serialized (DuckDB has a single writer); a queued run stays
     ``pending`` until the previous one finishes. WARNING logs emitted under
-    ``app`` during the run are stored on ``Run.warnings``.
+    ``app`` during the run are stored on ``Run.warnings``. ``after`` runs once the run
+    has loaded data (the alert check), still holding the run lock.
     """
     with _run_lock, Session(get_engine()) as session:
         run = session.get(Run, run_id)
@@ -168,3 +174,5 @@ def execute_run(run_id: int, refresh: TRefreshMode | None = None) -> None:
             time.monotonic() - started,
             len(run.warnings),
         )
+        if after is not None and run.status in (RunStatus.success, RunStatus.partial):
+            after(pipeline)

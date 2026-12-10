@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.etl import RECOVERABLE, SOURCES, create_run, execute_run
+from app.etl import RECOVERABLE, SOURCES, AfterRun, create_run, execute_run
 from app.models import (
     DateRange,
     Pipeline,
@@ -16,6 +16,7 @@ from app.models import (
     RunRead,
     require_id,
 )
+from app.routers.alerts import get_after_run
 
 router = APIRouter(prefix="/pipelines", tags=["pipelines"])
 log = logging.getLogger(__name__)
@@ -95,14 +96,17 @@ def delete_pipeline(pipeline_id: int, session: Session = Depends(get_session)) -
 
 @router.post("/{pipeline_id}/run", status_code=202)
 def run_pipeline(
-    pipeline_id: int, background: BackgroundTasks, session: Session = Depends(get_session)
+    pipeline_id: int,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+    after: AfterRun = Depends(get_after_run),
 ) -> RunRead:
     pipeline = _get_or_404(session, pipeline_id)
     if not pipeline.enabled:
         raise HTTPException(409, "Pipeline is disabled")
     run = create_run(session, pipeline)
     log.info("Queued run %s for pipeline %s %r", run.id, pipeline.id, pipeline.name)
-    background.add_task(execute_run, require_id(run))
+    background.add_task(execute_run, require_id(run), after=after)
     return RunRead.model_validate(run)
 
 

@@ -105,6 +105,27 @@ def recovery_range(start: str | None, end: str | None) -> DateRange | None:
     return DateRange(start=date.fromisoformat(start), end=date.fromisoformat(end) if end else None)
 
 
+def configured_notifiers() -> list[alerts.Notifier]:
+    """Email (GMAIL_USER, GMAIL_APP_PASSWORD), Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)."""
+    settings = get_settings()
+    mailer = (
+        summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
+        if settings.gmail_user and settings.gmail_app_password
+        else None
+    )
+    return alerts.configured(
+        mailer,
+        summary.recipients_from(settings.gmail_user, settings.summary_recipients),
+        settings.telegram_bot_token,
+        settings.telegram_chat_id,
+        settings.app_url,
+    )
+
+
+def new_session() -> Session:
+    return Session(get_engine())
+
+
 def load(
     source: str,
     params: dict[str, Any],
@@ -127,7 +148,11 @@ def load(
         typer.echo(f"Pipeline {pipeline.name!r} (id {pipeline.id}) params={pipeline.params}")
         run_id = require_id(create_run(session, pipeline, current_trigger(), recover))
 
-    execute_run(run_id, refresh="drop_sources" if full_refresh else None)
+    # BYMA and indicators loads are followed by the alert check (sent where configured).
+    after = alerts.AfterLoadCheck(
+        new_session, warehouse.get_warehouse, market.NYSE.today, configured_notifiers()
+    )
+    execute_run(run_id, refresh="drop_sources" if full_refresh else None, after=after)
 
     with Session(get_engine()) as session:
         run = session.get(Run, run_id)
@@ -266,25 +291,26 @@ def indicators(
 @cli.command("alerts")
 def check_alerts(
     send: Annotated[
-        bool, typer.Option(help="Email the alerts that fire (GMAIL_USER, GMAIL_APP_PASSWORD).")
+        bool,
+        typer.Option(
+            help="Send the alerts that fire by email (GMAIL_USER, GMAIL_APP_PASSWORD) "
+            "and Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)."
+        ),
     ] = False,
     verbose: Verbose = False,
 ) -> None:
     """Check the alert rules (edited on the Alerts page) against the loaded data."""
     setup_logging(verbose)
     init_db()
-    settings = get_settings()
     with Session(get_engine()) as session:
         rules = alerts.AlertStore(session).rules()
         fired = alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
     for event in fired:
         typer.echo(event.message)
     typer.echo(f"{len(fired)} alerts fired from {sum(rule.enabled for rule in rules)} rules")
-    recipients = summary.recipients_from(settings.gmail_user, settings.summary_recipients)
-    if send and fired and settings.gmail_user and settings.gmail_app_password:
-        mailer = summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
-        sent = alerts.send(fired, rules, mailer, recipients, settings.app_url)
-        typer.echo(f"emailed {sent} alerts to {', '.join(recipients)}")
+    if send and fired:
+        sent, delivered = alerts.send(fired, rules, configured_notifiers())
+        typer.echo(f"sent {sent} alerts by {', '.join(delivered) or 'no channel'}")
 
 
 @cli.command("summary")

@@ -46,13 +46,17 @@ app/
                    (risk-first metrics, benchmark, bootstrap, deflated Sharpe), Replayer (blends,
                    benchmark, trials), TrialStore (StrategyTrialRow: rule fingerprints tried),
                    IncubationStore + Incubator (live track from the save day), sweep.py (grids)
+  alerts/          alert rules on My instruments and saved strategies: AlertEvaluator, AlertStore,
+                   run_checks(); channels.py: Notifier protocol (EmailNotifier, TelegramNotifier),
+                   AfterLoadCheck (etl.execute_run's `after`: checks and sends after BYMA/indicators loads)
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
                    etl.exclusive()), DatasetHub protocol + GcsHub (gcp.py) / HuggingFaceHub,
                    WorkflowDispatcher: CloudRunJob (gcp.py) / GitHubActions (weekly.yml);
                    Google calls use REST (httpx) + a TokenSource (Application Default Credentials)
   routers/         one module per resource; each exposes `router` (indicators also serves
                    /indicators/{symbol}/targets; portfolio; search)
-  etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings)
+  etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings, `after`
+                   callback), expire_stale_runs (runs left running by a killed process -> failed)
     sources/       dlt source factories
       byma/        BYMA Open Data
         endpoints.py   Endpoint registry: path, method, Options header, default body

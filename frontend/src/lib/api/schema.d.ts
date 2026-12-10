@@ -1204,8 +1204,8 @@ export interface paths {
     put?: never;
     /**
      * Check
-     * @description Check every enabled rule against the loaded data now; with ``email``, also send the
-     *     alerts that fired (when Gmail is configured).
+     * @description Check every enabled rule against the loaded data now; with ``send``, also send the
+     *     alerts that fired through the configured channels (email, Telegram).
      */
     post: operations["check_api_alerts_check_post"];
     delete?: never;
@@ -1223,10 +1223,15 @@ export interface components {
       /** Fired */
       fired: components["schemas"]["AlertEventRead"][];
       /**
-       * Emailed
-       * @description Alerts sent by email now
+       * Sent
+       * @description Alerts sent now
        */
-      emailed: number;
+      sent: number;
+      /**
+       * Channels
+       * @description The channels that took them
+       */
+      channels: string[];
       /**
        * Rules
        * @description Enabled rules checked
@@ -1304,6 +1309,11 @@ export interface components {
       signals_available: boolean;
       /** Mail Configured */
       mail_configured: boolean;
+      /**
+       * Channels
+       * @description Where fired alerts can be sent (email, telegram), from the settings
+       */
+      channels: string[];
     };
     /** AlertRuleCreate */
     AlertRuleCreate: {
@@ -7211,7 +7221,7 @@ export interface operations {
   check_api_alerts_check_post: {
     parameters: {
       query?: {
-        email?: boolean;
+        send?: boolean;
       };
       header?: never;
       path?: never;

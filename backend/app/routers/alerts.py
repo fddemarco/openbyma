@@ -7,7 +7,7 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import alerts, db, instruments, market, models, strategies, summary, warehouse
+from app import alerts, db, etl, instruments, market, models, strategies, summary, warehouse
 from app.config import get_settings
 from app.routers import summary as summary_router
 
@@ -30,19 +30,48 @@ class AlertOptions(pydantic.BaseModel):
     strategies: list[StrategyChoice] = pydantic.Field(description="Saved strategies (incubated)")
     signals_available: bool
     mail_configured: bool
+    channels: list[str] = pydantic.Field(
+        description="Where fired alerts can be sent (email, telegram), from the settings"
+    )
 
 
 class AlertCheckResult(pydantic.BaseModel):
     model_config = models.READ_CONFIG
 
     fired: list[models.AlertEventRead]
-    emailed: int = pydantic.Field(description="Alerts sent by email now")
+    sent: int = pydantic.Field(description="Alerts sent now")
+    channels: list[str] = pydantic.Field(description="The channels that took them")
     rules: int = pydantic.Field(description="Enabled rules checked")
 
 
 def get_today() -> pendulum.Date:
     """Today in New York (strategy live tracks use Yahoo prices); tests override it."""
     return market.NYSE.today()
+
+
+def get_notifiers(
+    mailer: summary.Mailer | None = fastapi.Depends(summary_router.get_mailer),
+) -> list[alerts.Notifier]:
+    """Email and Telegram, as far as configured. Tests override it."""
+    settings = get_settings()
+    return alerts.configured(
+        mailer,
+        summary_router.recipients(),
+        settings.telegram_bot_token,
+        settings.telegram_chat_id,
+        settings.app_url,
+    )
+
+
+def new_session() -> sqlmodel.Session:
+    return sqlmodel.Session(db.get_engine())
+
+
+def get_after_run(
+    notifiers: list[alerts.Notifier] = fastapi.Depends(get_notifiers),
+) -> etl.AfterRun:
+    """The alert check run after each BYMA or indicators load."""
+    return alerts.AfterLoadCheck(new_session, warehouse.get_warehouse, get_today, notifiers)
 
 
 def find(session: sqlmodel.Session, rule_id: int) -> models.AlertRule:
@@ -67,6 +96,7 @@ def options(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     mailer: summary.Mailer | None = fastapi.Depends(summary_router.get_mailer),
+    notifiers: list[alerts.Notifier] = fastapi.Depends(get_notifiers),
 ) -> AlertOptions:
     return AlertOptions(
         conditions=alerts.CONDITIONS,
@@ -78,6 +108,7 @@ def options(
         ],
         signals_available=instruments.Quotes(store).has_signals(),
         mail_configured=mailer is not None,
+        channels=[notifier.channel() for notifier in notifiers],
     )
 
 
@@ -137,21 +168,18 @@ def mark_seen(
 
 @router.post("/check")
 def check(
-    email: bool = False,
+    send: bool = False,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
-    mailer: summary.Mailer | None = fastapi.Depends(summary_router.get_mailer),
+    notifiers: list[alerts.Notifier] = fastapi.Depends(get_notifiers),
 ) -> AlertCheckResult:
-    """Check every enabled rule against the loaded data now; with ``email``, also send the
-    alerts that fired (when Gmail is configured)."""
+    """Check every enabled rule against the loaded data now; with ``send``, also send the
+    alerts that fired through the configured channels (email, Telegram)."""
     rules = alerts.AlertStore(session).rules()
     fired = alerts.run_checks(session, store, today)
-    emailed = 0
-    if email and mailer is not None and fired:
-        emailed = alerts.send(
-            fired, rules, mailer, summary_router.recipients(), get_settings().app_url
-        )
-        log.info("Emailed %d alerts", emailed)
+    sent, delivered = alerts.send(fired, rules, notifiers) if send else (0, [])
+    if sent:
+        log.info("Sent %d alerts by %s", sent, ", ".join(delivered))
     enabled = sum(1 for rule in rules if rule.enabled)
-    return AlertCheckResult(fired=fired, emailed=emailed, rules=enabled)
+    return AlertCheckResult(fired=fired, sent=sent, channels=delivered, rules=enabled)

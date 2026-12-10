@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     gmail_user: str | None = None
     gmail_app_password: str | None = None
     summary_recipients: Annotated[list[str], NoDecode] = []
+    # Telegram bot that posts the alerts that fire (token from @BotFather) and the chat it
+    # posts to (your user id, or a group's id).
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
     # Public address of the web app; the weekly email links rules and strategies to it.
     app_url: str | None = None
 
