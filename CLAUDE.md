@@ -28,7 +28,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | Install deps, git hooks and Playwright's Chromium (project-local) | `make install` |
 | Run API (:8000) + UI (:5173) (from Claude Code: each through `.claude/bin/session-bound`, see `run-dev`) | `make dev` |
 | All tests | `make test` (`make test-api` / `make test-web`); with coverage: `make coverage` |
-| Lint + type check (ruff, ty, pyrefly, vue-tsc, prettier) | `make lint` |
+| Lint + type check (ruff, pyrefly, vue-tsc, prettier) | `make lint` |
 | Every pre-commit hook | `make precommit` |
 | Format | `make fmt` |
 | Regenerate TS API types | `make gen-api` |
@@ -58,7 +58,7 @@ The `byma-candles` pipeline (id 1) loads daily candles, index candles and instru
 These come from the project owner's review feedback; follow them in all new code.
 
 **Types**
-- Annotate every function argument and return value (ruff `ANN` enforces it). ty and pyrefly (strict preset) must pass.
+- Annotate every function argument and return value (ruff `ANN` enforces it). pyrefly (strict preset) must pass.
 - Never silence a checker with `# type: ignore`, `# pyrefly: ignore`, `# noqa` or `# fmt: skip`. Fix the code; when a library lacks types, add a stub under `backend/typings/` (see its README) or a `types-*` package.
 - Prefer pydantic models, then dataclasses, over untyped dicts. Plain dicts only at genuine JSON boundaries: request bodies, query params, pipeline `params`, and rows handed to dlt (`model.row()`).
 

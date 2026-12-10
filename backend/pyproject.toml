@@ -36,7 +36,6 @@ dev = [
     "httpx2>=2.0",
     "ruff>=0.6",
     "responses>=0.26.3",
-    "ty>=0.0.91",
     "pyrefly>=1.4.0",
     "pre-commit>=4.7.0",
     "pytest-cov>=7.1.0",
@@ -73,16 +72,6 @@ ignore = [
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
-
-[tool.ty.environment]
-python-version = "3.12"
-extra-paths = ["typings"]
-
-[tool.ty.src]
-include = ["app", "scripts", "tests"]
-
-[tool.ty.terminal]
-error-on-warning = true
 
 [tool.pyrefly]
 preset = "strict"

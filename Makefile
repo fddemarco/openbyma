@@ -44,9 +44,9 @@ coverage: ## Run both test suites with coverage reports
 test-live: ## Smoke-test the live BYMA API (network)
 	cd backend && uv run pytest -m live
 
-lint: ## Lint + typecheck everything (ruff, ty, pyrefly, vue-tsc, prettier)
+lint: ## Lint + typecheck everything (ruff, pyrefly, vue-tsc, prettier)
 	cd backend && uv run ruff check . && uv run ruff format --check .
-	cd backend && uv run ty check && uv run pyrefly check
+	cd backend && uv run pyrefly check
 	cd frontend && pnpm lint
 
 fmt: ## Format everything

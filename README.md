@@ -291,7 +291,7 @@ make help           # all targets
 make test           # pytest + vitest (offline; BYMA HTTP is mocked)
 make test-live      # BYMA live API smoke test (network)
 make coverage       # both test suites with coverage reports (backend/coverage.xml, frontend/coverage/)
-make lint           # ruff, ty, pyrefly, vue-tsc, prettier
+make lint           # ruff, pyrefly, vue-tsc, prettier
 make precommit      # every pre-commit hook on all files
 make gen-api        # regenerate frontend API types after backend changes
 make indicators     # rebuild analytics.indicators (API stopped; after dbt-build)
@@ -301,9 +301,9 @@ make clean          # wipe local data (SQLite, DuckDB, dlt state, trackio runs)
 
 **Browser automation.** `@playwright/test` and `@playwright/mcp` are frontend dev dependencies. `make install` downloads Chromium into `frontend/node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0`), so nothing is installed system-wide, and `.mcp.json` gives Claude Code a headless Playwright MCP server that uses it. `frontend/pnpm-workspace.yaml` overrides `@playwright/mcp`'s pinned alpha to the same `playwright` release so both share one browser; keep the versions in step when upgrading.
 
-**Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **ty** and **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
+**Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
 
-**Continuous integration.** `.github/workflows/ci.yml` runs on every pull request and push to `main`: ruff (lint and format), ty, pyrefly and pytest with coverage for the backend; prettier, vue-tsc, vitest with coverage and a production build for the frontend; and a check that `frontend/src/lib/api/schema.d.ts` matches `make gen-api`. Each run's summary shows the coverage totals, and the reports are kept as artifacts for 14 days. On `main` the totals are written to the `badges` branch, which the coverage badges above read.
+**Continuous integration.** `.github/workflows/ci.yml` runs on every pull request and push to `main`: ruff (lint and format), pyrefly and pytest with coverage for the backend; prettier, vue-tsc, vitest with coverage and a production build for the frontend; and a check that `frontend/src/lib/api/schema.d.ts` matches `make gen-api`. Each run's summary shows the coverage totals, and the reports are kept as artifacts for 14 days. On `main` the totals are written to the `badges` branch, which the coverage badges above read.
 
 **Conventions.** The rules for new code (types, Protocol-based dependency inversion, package interfaces, pydantic over dicts, pendulum for dates, portable SQL through the warehouse layer, polars over pandas, typer for CLIs, naming and comments) are in `CLAUDE.md` under "Engineering conventions". `backend/CLAUDE.md` and `frontend/CLAUDE.md` cover each side; Claude Code skills live in `.claude/skills/`.
 

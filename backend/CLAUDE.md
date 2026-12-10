@@ -76,7 +76,7 @@ scripts/
   load_byma.py       typer CLI: candles, yahoo (both with --recover-from/--recover-to), seed,
                      cedears-sync, indicators, summary (--send); runs record trigger cli (github inside Actions)
   sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
-typings/           local .pyi stubs for untyped dependencies (read by ty and pyrefly)
+typings/           local .pyi stubs for untyped dependencies (read by pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
                    BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
                    tests/fixtures/byma (MIT, keep the LICENSE file); `-m live` hits the real API
@@ -113,7 +113,7 @@ Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`
 ## Commands (from backend/)
 - `uv run pytest -q`, or `uv run pytest tests/test_etl.py -k name`; `uv run pytest -m live` for the live API
 - `uv run ruff check --fix . && uv run ruff format .`
-- `uv run ty check && uv run pyrefly check`
+- `uv run pyrefly check`
 - `uv add <pkg>` / `uv add --dev <pkg>`
 
 ## Reference for querying the BYMA API
