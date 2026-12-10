@@ -38,6 +38,13 @@ def test_transform_builds_byma_models(client: TestClient, api_mock: responses.Re
     bars = len(DAILY["t"])
     assert tables[("marts", "daily_returns")]["row_count"] == bars
     assert tables[("marts", "index_daily_returns")]["row_count"] == bars
+    # One ticker has no dollar lines: no rate yet, and the model's unit test passed.
+    assert tables[("marts", "dollar_rates")]["row_count"] == 0
+    unit_test = (
+        "unit_test.openbyma.dollar_rates."
+        "dollar_rates_take_the_median_of_pairs_that_traded_on_both_lines"
+    )
+    assert {"node": unit_test, "status": "pass"} in result["results"]
 
     preview = client.get("/api/data/tables/marts/daily_returns").json()
     names = [column["name"] for column in preview["columns"]]

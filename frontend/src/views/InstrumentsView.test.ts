@@ -42,6 +42,17 @@ it("lists holdings, sold and watched instruments with results and signals", asyn
   expect(within(screen.getByTestId("closed")).getByText("120 d")).toBeTruthy();
 });
 
+it("shows prices and the total held in dollars at the MEP rate", async () => {
+  await renderView();
+  const rate = screen.getByTestId("dollar-rate");
+  expect(rate.textContent).toContain("US$ 500");
+  expect(rate.textContent).toContain("1,500.00");
+  expect(rate.textContent).toContain("CCL 1,520.00");
+  const [ggal] = screen.getAllByTestId("usd-close");
+  expect(ggal!.textContent).toContain("US$ 5.00");
+  expect(ggal!.textContent).toContain("\u22120.3%");
+});
+
 it("filters by status and opens the Summary tab on click", async () => {
   const router = await renderView();
   await fireEvent.click(screen.getByRole("tab", { name: /Sold/ }));

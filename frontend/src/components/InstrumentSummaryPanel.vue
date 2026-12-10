@@ -169,6 +169,20 @@ watch(() => [props.symbol, props.market], load);
           </div>
           <p v-if="!summary.returns.length" class="text-ink-2">No prices loaded.</p>
         </dl>
+        <template v-if="summary.returns_usd.length">
+          <h4 class="mt-3 mb-2 text-xs font-semibold tracking-wide text-ink-2 uppercase">
+            <HelpTip
+              label="In dollars (MEP)"
+              definition="Each pesos close divided by the MEP dollar rate of its day. The rate is the median of pesos close / dollar (D line) close over every instrument that traded on both lines that day."
+            />
+          </h4>
+          <dl class="flex flex-wrap gap-6" data-testid="returns-usd">
+            <div v-for="item in summary.returns_usd" :key="item.days">
+              <dt class="text-xs text-ink-2">{{ item.days }} days</dt>
+              <dd><SignedChange :value="item.value" :text="formatPct(item.value)" /></dd>
+            </div>
+          </dl>
+        </template>
       </section>
 
       <section class="card space-y-3 text-sm" data-testid="position">

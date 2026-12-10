@@ -15,3 +15,40 @@ models:
         data_tests: [unique, not_null]
       - name: is_series_break
         data_tests: [not_null]
+  - name: dollar_rates
+    description: >-
+      MEP and CCL dollar rates per market date, implied by instruments that trade in pesos
+      and in dollars (median of pesos close / D-line close, and / C-line close).
+    columns:
+      - name: trade_date
+        data_tests: [unique, not_null]
+      - name: mep
+        description: Pesos per dollar (MEP); null when fewer than 3 pairs traded on both lines.
+      - name: ccl
+        description: Pesos per dollar (cable, CCL); null when fewer than 3 pairs traded.
+      - name: mep_pairs
+        description: Instruments that traded on both the pesos and the D line that day.
+      - name: ccl_pairs
+        description: Instruments that traded on both the pesos and the C line that day.
+
+unit_tests:
+  - name: dollar_rates_take_the_median_of_pairs_that_traded_on_both_lines
+    model: dollar_rates
+    given:
+      - input: ref('daily_returns')
+        rows:
+          - {symbol: AAPL, settlement: 24HS, trade_date: 2026-12-01, close: 30000}
+          - {symbol: AAPLD, settlement: 24HS, trade_date: 2026-12-01, close: 20}
+          - {symbol: AAPLC, settlement: 24HS, trade_date: 2026-12-01, close: 19.5}
+          - {symbol: KO, settlement: 24HS, trade_date: 2026-12-01, close: 18000}
+          - {symbol: KOD, settlement: 24HS, trade_date: 2026-12-01, close: 12}
+          - {symbol: GGAL, settlement: 24HS, trade_date: 2026-12-01, close: 7600}
+          - {symbol: GGALD, settlement: 24HS, trade_date: 2026-12-01, close: 5}
+          - {symbol: MSFT, settlement: 24HS, trade_date: 2026-12-01, close: 20000}
+          - {symbol: MSFTD, settlement: 24HS, trade_date: 2026-12-01, close: 2}
+          - {symbol: AAPL, settlement: 24HS, trade_date: 2026-12-02, close: 30000}
+          - {symbol: AAPLD, settlement: 24HS, trade_date: 2026-12-02, close: 20}
+          - {symbol: AAPL, settlement: CI, trade_date: 2026-12-01, close: 29000}
+    expect:
+      rows:
+        - {trade_date: 2026-12-01, mep: 1510, ccl: null, mep_pairs: 4, ccl_pairs: 0}

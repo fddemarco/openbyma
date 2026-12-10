@@ -5,10 +5,12 @@ from app.instruments.ledger import ClosedTrade, Ledger, Position, ResultPoint, h
 from app.instruments.quotes import (
     HORIZONS,
     Close,
+    DollarRate,
     HorizonReturn,
     Quotes,
     Snapshot,
     Trend,
+    in_dollars,
     snapshot_of,
     trend_of,
 )
@@ -27,6 +29,7 @@ __all__ = [
     "HORIZONS",
     "Close",
     "ClosedTrade",
+    "DollarRate",
     "CurrencyTotal",
     "HorizonReturn",
     "InstrumentLine",
@@ -42,6 +45,7 @@ __all__ = [
     "Trend",
     "WatchlistStore",
     "covers",
+    "in_dollars",
     "holding_history",
     "snapshot_of",
     "trend_of",

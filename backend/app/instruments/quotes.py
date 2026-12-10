@@ -14,6 +14,7 @@ from app import models, warehouse
 TABLES = {models.Market.byma: ("byma", "candles"), models.Market.us: ("yahoo", "candles")}
 CURRENCIES = {models.Market.byma: "ARS", models.Market.us: "USD"}
 SIGNALS = ("analytics", "indicators")
+DOLLAR_RATES = ("marts", "dollar_rates")
 SIGNAL_COLUMNS = ("signals_positive", "signals_neutral", "signals_negative")
 SIGNAL_SETTLEMENT = "24HS"
 SMA_SHORT = 50
@@ -29,6 +30,16 @@ Trend = Literal["up", "down", "mixed"]
 class Close(pydantic.BaseModel):
     trade_date: pendulum_dt.Date
     close: float
+
+
+class DollarRate(pydantic.BaseModel):
+    """Pesos per dollar on one market date (``marts.dollar_rates``)."""
+
+    model_config = models.READ_CONFIG
+
+    trade_date: pendulum_dt.Date
+    mep: float | None = None
+    ccl: float | None = None
 
 
 class SignalCounts(pydantic.BaseModel):
@@ -67,6 +78,14 @@ class Snapshot(pydantic.BaseModel):
     signals_positive: int | None = None
     signals_neutral: int | None = None
     signals_negative: int | None = None
+    close_usd: float | None = pydantic.Field(
+        None, description="A pesos close in dollars at the MEP rate of its day"
+    )
+    daily_return_usd: float | None = None
+    returns_usd: list[HorizonReturn] = pydantic.Field(
+        default_factory=list,
+        description="Returns in dollars: each close divided by the MEP rate of its day",
+    )
 
 
 def trend_of(closes: Sequence[float]) -> Trend | None:
@@ -88,6 +107,30 @@ def growth(newest_first: Sequence[float], days: int) -> float | None:
     return newest_first[0] / newest_first[days] - 1
 
 
+def in_dollars(newest_first: Sequence[Close], rates: Sequence[DollarRate]) -> list[Close]:
+    """Pesos closes divided by the MEP rate of their day, or of the latest day before it
+    with a rate (a holiday on one side, or too few pairs). Closes older than the first
+    rate are left out."""
+    known = sorted((rate.trade_date, rate.mep) for rate in rates if rate.mep)
+    converted: list[Close] = []
+    index, latest = 0, None
+    for row in reversed(newest_first):
+        while index < len(known) and known[index][0] <= row.trade_date:
+            latest = known[index][1]
+            index += 1
+        if latest is not None:
+            converted.append(Close(trade_date=row.trade_date, close=row.close / latest))
+    converted.reverse()
+    return converted
+
+
+def horizon_returns(closes: Sequence[float]) -> list[HorizonReturn]:
+    return [
+        HorizonReturn(days=days, value=closes[0] / closes[days] - 1 if len(closes) > days else None)
+        for days in HORIZONS
+    ]
+
+
 def snapshot_of(symbol: str, market: models.Market, newest_first: Sequence[Close]) -> Snapshot:
     closes = [row.close for row in newest_first]
     latest = newest_first[0]
@@ -98,12 +141,7 @@ def snapshot_of(symbol: str, market: models.Market, newest_first: Sequence[Close
         trade_date=latest.trade_date,
         close=latest.close,
         trend=trend_of(closes),
-        returns=[
-            HorizonReturn(
-                days=days, value=closes[0] / closes[days] - 1 if len(closes) > days else None
-            )
-            for days in HORIZONS
-        ],
+        returns=horizon_returns(closes),
     )
     if len(closes) > 1 and closes[1]:
         found.daily_return = closes[0] / closes[1] - 1
@@ -115,6 +153,20 @@ def snapshot_of(symbol: str, market: models.Market, newest_first: Sequence[Close
             found.long_average_rising = long_average > earlier
     found.from_high = closes[0] / max(closes[:HIGH_WINDOW]) - 1
     return found
+
+
+def with_dollars(found: Snapshot, dollars: Sequence[Close]) -> Snapshot:
+    """``found`` with its dollar close and returns, when its latest close has a rate."""
+    if not dollars or dollars[0].trade_date != found.trade_date:
+        return found
+    closes = [row.close for row in dollars]
+    return found.model_copy(
+        update={
+            "close_usd": closes[0],
+            "daily_return_usd": closes[0] / closes[1] - 1 if len(closes) > 1 else None,
+            "returns_usd": horizon_returns(closes),
+        }
+    )
 
 
 class Quotes:
@@ -188,4 +240,29 @@ class Quotes:
         found = snapshot_of(symbol, market, rows)
         if market is models.Market.byma:
             found = found.model_copy(update=self.signals(symbol).model_dump())
+            found = with_dollars(found, in_dollars(rows, self.dollar_rates(rows[-1].trade_date)))
         return found
+
+    def dollar_rates(self, since: pendulum.Date | None = None) -> list[DollarRate]:
+        """MEP and CCL rates oldest first, from a week before ``since`` (to carry one
+        forward into the first days)."""
+        if not self.has(DOLLAR_RATES):
+            return []
+        since_filter = "WHERE trade_date >= :since " if since else ""
+        params: dict[str, object] = {"since": since.subtract(days=7)} if since else {}
+        return self.store.rows(
+            DollarRate,
+            f"SELECT trade_date, mep, ccl FROM {warehouse.quote(*DOLLAR_RATES)} "
+            f"{since_filter}ORDER BY trade_date",
+            **params,
+        )
+
+    def latest_dollar_rate(self) -> DollarRate | None:
+        if not self.has(DOLLAR_RATES):
+            return None
+        rows = self.store.rows(
+            DollarRate,
+            f"SELECT trade_date, mep, ccl FROM {warehouse.quote(*DOLLAR_RATES)} "
+            "WHERE mep IS NOT NULL ORDER BY trade_date DESC LIMIT 1",
+        )
+        return rows[0] if rows else None

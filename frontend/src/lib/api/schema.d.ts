@@ -2206,6 +2206,21 @@ export interface components {
       /** Z Score */
       z_score: number;
     };
+    /**
+     * DollarRate
+     * @description Pesos per dollar on one market date (``marts.dollar_rates``).
+     */
+    DollarRate: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Mep */
+      mep: number | null;
+      /** Ccl */
+      ccl: number | null;
+    };
     /** DrawdownOdds */
     DrawdownOdds: {
       /**
@@ -2820,6 +2835,13 @@ export interface components {
       close: number | null;
       /** Daily Return */
       daily_return: number | null;
+      /**
+       * Close Usd
+       * @description A pesos close in dollars at that day's MEP rate
+       */
+      close_usd: number | null;
+      /** Daily Return Usd */
+      daily_return_usd: number | null;
       /** Trend */
       trend: ("up" | "down" | "mixed") | null;
       /** Above Long Average */
@@ -2847,6 +2869,11 @@ export interface components {
       held_since: string | null;
       /** Market Value */
       market_value: number | null;
+      /**
+       * Market Value Usd
+       * @description Market value in dollars (pesos lines at the MEP rate)
+       */
+      market_value_usd: number | null;
       /**
        * Unrealized
        * @description (close - average cost) x quantity
@@ -2891,6 +2918,11 @@ export interface components {
       watched_id: number | null;
       /** Returns */
       returns: components["schemas"]["HorizonReturn"][];
+      /**
+       * Returns Usd
+       * @description Pesos instruments only: returns in dollars (MEP)
+       */
+      returns_usd: components["schemas"]["HorizonReturn"][];
       /**
        * Thesis
        * @default
@@ -3204,6 +3236,13 @@ export interface components {
       instruments: components["schemas"]["InstrumentLine"][];
       /** Totals */
       totals: components["schemas"]["CurrencyTotal"][];
+      /** @description The latest MEP and CCL rates BYMA prices imply */
+      dollar_rate: components["schemas"]["DollarRate"] | null;
+      /**
+       * Market Value Usd
+       * @description Everything held, in dollars: pesos lines at the MEP rate of their close
+       */
+      market_value_usd: number | null;
       /**
        * Closed Trades
        * @description Newest first
