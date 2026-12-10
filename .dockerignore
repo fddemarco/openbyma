@@ -1,0 +1,13 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/dist
+transform/logs
+transform/target
+transform/dbt_packages
+data
+infra
+.git
+.env

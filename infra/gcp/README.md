@@ -1,0 +1,127 @@
+# infra/gcp: OpenBYMA on Google Cloud
+
+Terraform for the whole app on Google Cloud, applied by `.github/workflows/infra.yml` (dry run on a manual run; build,
+push and apply on a published release). `bootstrap.sh` is the one-time setup run in Cloud Shell. Nothing runs on your
+computer and there are no keys or secrets in GitHub: it signs in to Google with short-lived OIDC tokens.
+
+```
+browser --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma" (API + UI) --+
+                                                                           +--TLS--> Neon Postgres (app database)
+Cloud Scheduler (Sat 09:00 ART) --> Cloud Run job "openbyma-weekly" -------+
+                                    both read and write gs://<project>-openbyma-data (warehouse snapshot)
+```
+
+| File | What |
+|---|---|
+| `main.tf` | APIs, the database URL secret (read, not managed), the snapshot bucket, the image registry |
+| `app.tf` | Service accounts and their grants, the Cloud Run service behind IAP, the weekly job and its schedule |
+| `budget.tf` | Monthly budget alert on the billing account |
+| `bootstrap.sh` | One time, in Cloud Shell: state bucket, the Neon URL secret, deployer service account, GitHub trust, hardening |
+| `iap-oauth.sh` | One time, in Cloud Shell after the first deploy: the Google sign-in client IAP uses |
+| `tests/` | Offline plan tests with mocked providers: `make infra-check` (or `terraform init -backend=false && terraform test`) |
+
+The image is built from `deploy/Dockerfile`: one image for both the service (uvicorn, serving the built UI too) and the
+job (`deploy/weekly.sh`, the same steps the GitHub weekly workflow ran).
+
+## How it works
+
+- **App:** Cloud Run service `openbyma`, at most one instance (DuckDB has one writer, and the warehouse lives in the
+  instance's in-memory disk). It scales to zero; on start it restores the warehouse from the snapshot bucket, so the
+  first page after a pause waits for that. Pipelines, dbt and the Data sync buttons work as locally; a load started from
+  the UI changes only that instance's copy until you press **Push**. CPU stays allocated between requests
+  (`cpu_idle = false`) so pipelines running as background tasks aren't throttled.
+- **Sign-in:** IAP on the service. Only the accounts in `WEB_ALLOWED_EMAILS` get through; everyone else is turned away
+  by Google before the app starts.
+- **Weekly load:** Cloud Scheduler starts the `openbyma-weekly` job on Saturdays at 09:00 Buenos Aires time. It
+  restores the snapshot, loads BYMA and Yahoo, syncs the CEDEAR mapping, runs dbt and the indicators, and pushes the
+  snapshot back. The app's **Recover** button starts the same job with `SOURCES` / `RECOVER_FROM` / `RECOVER_TO`
+  overrides. Runs are recorded in Neon with trigger `github` (the weekly job), so they show on the Runs page, here and
+  in a local app pointed at the same `DATABASE_URL`. On regular (not recovery) runs it then sends the weekly summary
+  email when `GMAIL_USER` is set: the app password comes from the Secret Manager secret `openbyma-gmail-app-password`
+  (made by `bootstrap.sh` from a hidden prompt; only the job may read it), the sender and recipients from the
+  repository variables `GMAIL_USER` and `SUMMARY_RECIPIENTS`. Its links point at the app (`APP_URL`, set to the service's URL).
+  Once `GCP_PROJECT_ID` is set, the GitHub `weekly.yml` workflow stops running.
+- **App database:** stays on Neon (free tier), reached over TLS. Its connection string lives in the Secret Manager
+  secret `openbyma-database-url`, which `bootstrap.sh` creates and fills from a hidden prompt, so the value never passes
+  through Terraform, its state, a plan or GitHub. Only the app and the job may read it. To change it:
+  `printf '%s' "<new url>" | gcloud secrets versions add openbyma-database-url --data-file=-`, then redeploy (or wait for
+  the next instance: both read the `latest` version at start).
+- **Snapshot bucket:** private (public access prevention enforced), uniform access, versioned: each push keeps the
+  previous four snapshots as noncurrent versions.
+- **Identities:** the app, the job and the scheduler each have their own service account with only what they use
+  (bucket objects and the secret for the first two; the app may start the job with overrides; the scheduler may only
+  start it). The deployer may "act as" these three accounts and no others, and manages access to the one secret only.
+- **GitHub -> Google:** as in just-transit, Workload Identity Federation trusts only tokens from this repository (by
+  numeric id) and owner, from `infra.yml`, started by your account, from a release on a `v*` tag or a manual run on
+  `main`, on a protected ref. The `terraform-deployer` account has a fixed list of roles (no Owner or Editor). The state
+  lives in a private, versioned bucket.
+- **Budget alert:** emails you at 50%, 90% and 100% of `budget_amount_usd` (US$10 by default).
+
+**Cost.** Close to zero for one user: Cloud Run (service and weekly job), Scheduler (3 free jobs), Secret Manager (6 free
+secret versions), the registry (0.5 GB free) and a small bucket stay within or near their free tiers. Neon stays on its
+free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's instance keeps its CPU while it is up
+(`cpu_idle = false`), which counts against Cloud Run's free vCPU-seconds only while you use the app.
+
+## First-time setup
+
+1. **Project.** In the [Google Cloud console](https://console.cloud.google.com/projectcreate), create a project, e.g.
+   `openbyma`, linked to your billing account. Note its **project ID**.
+2. **Bootstrap.** In [Cloud Shell](https://shell.cloud.google.com/?show=terminal):
+   ```sh
+   git clone https://github.com/fddemarco/openbyma
+   PROJECT_ID=<project-id> REGION=us-east1 GITHUB_REPO=fddemarco/openbyma GITHUB_REPO_ID=1485153474 \
+     GITHUB_OWNER_ID=77105949 GITHUB_ACTOR_ID=77105949 openbyma/infra/gcp/bootstrap.sh
+   ```
+   It checks the ids against GitHub, asks once for the Neon connection string (the one in your `.env` /
+   `NEON_DATABASE_URL`) and the Gmail app password for the summary email (empty skips it; neither is echoed), then creates the state bucket, the secret, the deployer account and the GitHub
+   trust, disables the default compute account, and prints the repository variables.
+3. **Protect `main` and the release tags.** Settings -> Rules -> Rulesets: a branch ruleset for `main`, and a tag
+   ruleset for `v*` that restricts creations, updates and deletions, with Repository admin in the bypass list. Google
+   only accepts tokens from protected refs.
+4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
+   (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
+   `WEB_ALLOWED_EMAILS`, and for the summary email `GMAIL_USER` and optionally `SUMMARY_RECIPIENTS`). None is a
+   secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
+   Environments) to approve each deploy.
+5. **Dry run.** Actions -> **infra** -> Run workflow. The summary shows the plan.
+6. **Deploy.** Publish a release on a new `v*` tag. The run builds and pushes the image and applies in a few minutes;
+   the summary shows the app's URL. If the first apply fails on a permission that was
+   just granted, re-run the job: IAM changes take a minute to spread.
+7. **Sign-in client (once).** In Cloud Shell: `PROJECT_ID=<project-id> REGION=us-east1 openbyma/infra/gcp/iap-oauth.sh`,
+   and follow it (External consent screen in Testing with your emails as test users, a Web application OAuth client).
+8. **Move the data over (once).**
+   - Snapshot, from your laptop with the old `.env` (`HF_DATASET`, `HF_TOKEN`) and `gcloud auth application-default login`:
+     `make pull-data`, then `GCS_BUCKET=<project-id>-openbyma-data make push-data` (GCS wins over Hugging Face when
+     both are set).
+   - App database: nothing to move. Pipelines, runs and the manual CEDEAR mappings stay in Neon.
+   - Then retire the old setup: the `NEON_DATABASE_URL`, `HF_TOKEN`, `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets
+     and the `HF_DATASET` variable in GitHub (`GMAIL_USER` moves to a variable), and the Hugging Face dataset. Keep
+     the Neon project.
+9. **Check.** Open the URL and sign in; run the job once with `gcloud run jobs execute openbyma-weekly --region
+   us-east1` and watch it on the Runs page.
+
+**Updates.** Merge to `main` and publish a release. **Users:** edit `WEB_ALLOWED_EMAILS` (authoritative), add the address
+as a test user on the consent screen, and publish a release. **Logs:** Cloud Run -> openbyma (or the job) -> Logs.
+
+**Turning it off.** `terraform destroy` (from Cloud Shell, with `backend.hcl` and `terraform.tfvars` from the
+examples) removes everything Terraform made except the snapshot bucket's objects (`force_destroy = false`: empty it
+first if you mean it). The Neon database is untouched. Or shut the project down (IAM & Admin -> Settings -> Shut down).
+
+**Locking it down in an emergency.** `gcloud iam service-accounts disable terraform-deployer@<project-id>.iam.gserviceaccount.com`
+cuts GitHub off from Google at once. Re-enable it only after checking the trust condition
+(`gcloud iam workload-identity-pools providers describe github --location=global --workload-identity-pool=github
+--format='value(attributeCondition)'`) and the rulesets.
+
+## Security review of the pattern (from just-transit)
+
+Adopted as is: keyless CI (WIF with repository id, owner id, actor id, workflow, event and protected-ref checks), a
+private versioned state bucket, actions pinned by SHA, sensitive variables (billing account, emails) kept out of plans
+that a public repository's run summaries show, plans redone in the apply job instead of uploaded as artifacts, IAP in
+front of the only public endpoint, the default network and default compute account removed, a required-reviewer
+environment for applies, and offline checks (fmt, validate, mocked plan tests, Checkov) on PRs.
+
+Changed here: the deployer gets no project-wide `iam.serviceAccountUser`; Terraform grants it per service account.
+No Compute roles at all (no VMs or networks here), and no project-wide Secret Manager role: the deployer administers
+the one database secret, and its value is entered in Cloud Shell, never in Terraform or GitHub. Note that
+`iam.serviceAccountAdmin` could still grant the deployer more "act as"; the GitHub trust condition and the `gcp`
+environment approval remain the real boundary.

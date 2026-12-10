@@ -8,6 +8,10 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 
 - [ ] **Runs stuck in `running`:** a process killed mid-run (Ctrl+C, a GitHub job timeout) leaves its run `running` forever. With runs in Neon, the workflow's timeouts make this more likely. Mark stale `running` runs as failed on startup or before a new run of the same pipeline.
 
+## Verification
+
+- [ ] **First Google Cloud deploy:** `infra/gcp` passed offline checks only (mocked plan tests, Checkov). Follow `infra/gcp/README.md`, then check: sign-in through IAP, the startup restore from GCS within the 240 s startup probe, a pipeline run from the UI, the Recover button starting the Cloud Run job, and the Saturday schedule. Watch the app's memory (2 GiB) with a full warehouse.
+
 ## Missing features
 
 - [ ] **CEDEAR B-class tickers:** the mapping lists second lines such as `AAPLB`, `ABNBB`, `ABTB` next to `AAPL`, `ABNB`, `ABT` (same US ticker, no ratio). Find out what they are on BYMA (a different CEDEAR program or class) and either estimate their ratio the same way or skip them in the sync.

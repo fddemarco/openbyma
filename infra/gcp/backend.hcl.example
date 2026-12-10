@@ -1,0 +1,3 @@
+# Copy to backend.hcl (git-ignored), then: terraform init -backend-config=backend.hcl
+bucket = "openbyma-123456-tfstate"
+prefix = "openbyma"

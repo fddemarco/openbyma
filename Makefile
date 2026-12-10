@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync seed pull-data push-data indicators trackio
+.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -85,3 +85,6 @@ trackio: ## Serve the trackio dashboard of portfolio experiments (http://localho
 
 clean: ## Delete local data (SQLite, DuckDB, dlt state)
 	rm -rf data
+
+infra-check: ## Terraform fmt, validate and offline plan tests for infra/gcp (needs terraform >= 1.9)
+	cd infra/gcp && terraform fmt -check -recursive && terraform init -backend=false -lockfile=readonly >/dev/null && terraform validate && terraform test

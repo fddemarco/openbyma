@@ -1,11 +1,13 @@
 import logging
+import pathlib
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+import fastapi
+from fastapi import APIRouter, FastAPI, responses, staticfiles
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import warehouse
+from app import storage, warehouse
 from app.config import get_settings
 from app.db import init_db
 from app.logs import configure_logging
@@ -36,6 +38,8 @@ log = logging.getLogger(__name__)
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
     init_db()
+    if get_settings().restore_on_startup:
+        storage.get_snapshot().restore()
     log.info("API started (data dir %s)", get_settings().data_dir)
     yield
     warehouse.close()
@@ -72,7 +76,26 @@ def create_app() -> FastAPI:
     ):
         api.include_router(module.router)
     app.include_router(api)
+    static_dir = get_settings().static_dir
+    if static_dir is not None:
+        mount_frontend(app, static_dir)
     return app
+
+
+def mount_frontend(app: FastAPI, static_dir: pathlib.Path) -> None:
+    """Serve the built UI; other paths get index.html so the Vue router handles them."""
+    index = static_dir / "index.html"
+    app.mount("/assets", staticfiles.StaticFiles(directory=static_dir / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str) -> responses.FileResponse:
+        if path.startswith("api/"):
+            raise fastapi.HTTPException(404, "Not Found")
+        candidate = (static_dir / path).resolve()
+        inside = candidate.is_relative_to(static_dir.resolve())
+        return responses.FileResponse(
+            candidate if path and inside and candidate.is_file() else index
+        )
 
 
 app = create_app()

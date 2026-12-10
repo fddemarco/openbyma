@@ -18,8 +18,19 @@ class Settings(BaseSettings):
     # Where `make trackio` serves the experiment dashboard; the Portfolio page links to it.
     trackio_url: str = "http://localhost:7860"
     # App state (pipelines, runs, CEDEAR mapping). Unset: SQLite in DATA_DIR. In production a
-    # Neon Postgres URL, shared by the local app and the weekly GitHub workflow.
+    # Neon Postgres URL, shared by the local app, the Cloud Run app and the weekly job.
     database_url: str | None = None
+    # Private GCS bucket (and object prefix) that holds the warehouse tables as Parquet. Wins
+    # over HF_DATASET when both are set.
+    gcs_bucket: str | None = None
+    gcs_prefix: str = "snapshot"
+    # The weekly Cloud Run job the app starts for recovery runs:
+    # projects/<project>/locations/<region>/jobs/<job>. Wins over GITHUB_DISPATCH_TOKEN.
+    weekly_job: str | None = None
+    # On Cloud Run: the built frontend served at /, and the snapshot restored at startup
+    # (the container's disk starts empty).
+    static_dir: Path | None = None
+    restore_on_startup: bool = False
     # Private Hugging Face dataset that holds the warehouse tables as Parquet.
     hf_dataset: str | None = None
     hf_token: str | None = None
@@ -52,7 +63,7 @@ class Settings(BaseSettings):
         return self.data_dir / "app.sqlite"
 
     def app_database_url(self) -> str:
-        """SQLAlchemy URL of the app database (Neon's ``postgresql://`` gets the psycopg driver)."""
+        """SQLAlchemy URL of the app database (``postgresql://`` gets the psycopg driver)."""
         if not self.database_url:
             return f"sqlite:///{self.sqlite_path()}"
         for prefix in ("postgresql://", "postgres://"):
@@ -61,7 +72,7 @@ class Settings(BaseSettings):
         return self.database_url
 
     def snapshot_dir(self) -> Path:
-        """Local copy of the Hugging Face dataset (Parquet per table)."""
+        """Local copy of the published snapshot (Parquet per table)."""
         return self.data_dir / "snapshot"
 
     def duckdb_path(self) -> Path:

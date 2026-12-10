@@ -91,7 +91,10 @@ def setup_logging(verbose: bool) -> None:
 
 
 def current_trigger() -> RunTrigger:
-    return RunTrigger.github if os.environ.get("GITHUB_ACTIONS") == "true" else RunTrigger.cli
+    # Cloud Run sets CLOUD_RUN_JOB in its jobs: the weekly job there records runs like the
+    # GitHub workflow it replaces.
+    weekly = os.environ.get("GITHUB_ACTIONS") == "true" or bool(os.environ.get("CLOUD_RUN_JOB"))
+    return RunTrigger.github if weekly else RunTrigger.cli
 
 
 def recovery_range(start: str | None, end: str | None) -> DateRange | None:
