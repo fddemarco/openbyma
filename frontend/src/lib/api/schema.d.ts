@@ -1650,7 +1650,7 @@ export interface components {
       rebalances: number;
       /**
        * Turnover
-       * @description Traded amount per year / portfolio value
+       * @description One-way: what was sold (= what was bought) per year / portfolio value
        */
       turnover: number;
       /**
@@ -3126,7 +3126,7 @@ export interface components {
       trend_window?: number | null;
       /**
        * Cost Rate
-       * @description Cost of each trade as a fraction of the amount traded
+       * @description Cost of each trade, buys and sells alike, as a fraction of the amount traded
        * @default 0.006
        */
       cost_rate?: number;
@@ -3244,7 +3244,7 @@ export interface components {
       trend_window: number | null;
       /**
        * Cost Rate
-       * @description Cost of each trade as a fraction of the amount traded
+       * @description Cost of each trade, buys and sells alike, as a fraction of the amount traded
        * @default 0.006
        */
       cost_rate: number;
