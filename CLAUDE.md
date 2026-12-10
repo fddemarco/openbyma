@@ -76,7 +76,7 @@ These come from the project owner's review feedback; follow them in all new code
   - an `__init__.py` re-exporting its own submodules' names to form the package interface.
 - `as` only for the standard aliases (`np`, `npt` for `numpy.typing`, `pl`, `pa`) or to resolve a clash (`from app import models as app_models`). When a variable would shadow a module, rename the variable (`store: warehouse.Warehouse`).
 - Absolute imports only; ruff `TID252` bans relative ones.
-- Code written before this rule (most routers, the BYMA source) still uses `from module import Name`. Convert a module when you change it substantially, and write new modules in this style.
+- Every module under `backend/app` and `backend/scripts` follows this rule. Some older tests still use `from module import Name`: convert a test file when you change it substantially, and write new ones in this style.
 
 **Data**
 - Dates and times: pendulum for every computation (now, timezones, parsing, arithmetic). Internal pydantic models use `pydantic_extra_types.pendulum_dt` types. Stdlib `date`/`datetime` appear only at boundaries (SQLModel tables, API schemas and params, DuckDB results) and are converted with `app.market.as_date` / `MarketClock.market_date_of`.

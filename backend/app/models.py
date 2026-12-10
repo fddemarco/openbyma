@@ -1,36 +1,38 @@
-from datetime import date, datetime
-from enum import StrEnum
+import datetime
+import enum
 from typing import Any, Protocol
 
 import pendulum
-from pydantic import ConfigDict
-from sqlmodel import JSON, Column, Field, SQLModel
-from sqlmodel._compat import SQLModelConfig
+import pydantic
+import sqlmodel
+from sqlmodel import _compat
 
 
-def utcnow() -> datetime:
+def utcnow() -> datetime.datetime:
     # Stored through SQLAlchemy, hence the stdlib annotation; the value is a pendulum DateTime.
     return pendulum.now("UTC")
 
 
-class PipelineBase(SQLModel):
-    name: str = Field(index=True, unique=True)
-    source: str = Field(description="Key in app.etl.registry.SOURCES")
-    dataset: str = Field(default="raw", description="DuckDB schema to load into")
+class PipelineBase(sqlmodel.SQLModel):
+    name: str = sqlmodel.Field(index=True, unique=True)
+    source: str = sqlmodel.Field(description="Key in app.etl.registry.SOURCES")
+    dataset: str = sqlmodel.Field(default="raw", description="DuckDB schema to load into")
     enabled: bool = True
-    params: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    params: dict[str, Any] = sqlmodel.Field(
+        default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
+    )
 
 
 class Pipeline(PipelineBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    created_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
 class PipelineCreate(PipelineBase):
     pass
 
 
-class PipelineUpdate(SQLModel):
+class PipelineUpdate(sqlmodel.SQLModel):
     name: str | None = None
     source: str | None = None
     dataset: str | None = None
@@ -41,8 +43,8 @@ class PipelineUpdate(SQLModel):
 # Fields with defaults are always present in responses, so the OpenAPI schema marks
 # them required (non-optional TS types). SQLModel types `model_config` as its own
 # TypedDict, only importable from sqlmodel._compat.
-READ_CONFIG = ConfigDict(json_schema_serialization_defaults_required=True)
-SQLMODEL_READ_CONFIG = SQLModelConfig(json_schema_serialization_defaults_required=True)
+READ_CONFIG = pydantic.ConfigDict(json_schema_serialization_defaults_required=True)
+SQLMODEL_READ_CONFIG = _compat.SQLModelConfig(json_schema_serialization_defaults_required=True)
 
 
 class HasId(Protocol):
@@ -62,10 +64,10 @@ class PipelineRead(PipelineBase):
     model_config = SQLMODEL_READ_CONFIG
 
     id: int
-    created_at: datetime
+    created_at: datetime.datetime
 
 
-class RunStatus(StrEnum):
+class RunStatus(enum.StrEnum):
     pending = "pending"
     running = "running"
     success = "success"
@@ -74,41 +76,43 @@ class RunStatus(StrEnum):
     failed = "failed"
 
 
-class DateRange(SQLModel):
+class DateRange(sqlmodel.SQLModel):
     """Inclusive market-date range (request body of recovery runs)."""
 
-    start: date
-    end: date | None = None
+    start: datetime.date
+    end: datetime.date | None = None
 
 
-class RunTrigger(StrEnum):
+class RunTrigger(enum.StrEnum):
     app = "app"  # the Run button or the API
     cli = "cli"  # make byma-candles, make yahoo, ...
     github = "github"  # the weekly workflow (scheduled or started by hand)
     schedule = "schedule"  # the API's daily chain (DAILY_RUN_AT, or Run now on Pipelines)
 
 
-class RunBase(SQLModel):
-    pipeline_id: int = Field(foreign_key="pipeline.id", index=True)
+class RunBase(sqlmodel.SQLModel):
+    pipeline_id: int = sqlmodel.Field(foreign_key="pipeline.id", index=True)
     status: RunStatus = RunStatus.pending
-    trigger: RunTrigger = Field(default=RunTrigger.app, sa_column_kwargs={"server_default": "app"})
-    recover_from: date | None = Field(
+    trigger: RunTrigger = sqlmodel.Field(
+        default=RunTrigger.app, sa_column_kwargs={"server_default": "app"}
+    )
+    recover_from: datetime.date | None = sqlmodel.Field(
         default=None, description="Recovery run: reload this market-date range, cursors untouched"
     )
-    recover_to: date | None = None
-    started_at: datetime = Field(default_factory=utcnow)
-    finished_at: datetime | None = None
+    recover_to: datetime.date | None = None
+    started_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
+    finished_at: datetime.datetime | None = None
     rows_loaded: int | None = None
     error: str | None = None
-    warnings: list[str] = Field(
+    warnings: list[str] = sqlmodel.Field(
         default_factory=list,
-        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        sa_column=sqlmodel.Column(sqlmodel.JSON, nullable=False, server_default="[]"),
         description="WARNING log messages emitted during the run",
     )
 
 
 class Run(RunBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
 
 
 class RunRead(RunBase):
@@ -117,30 +121,34 @@ class RunRead(RunBase):
     id: int
 
 
-class MappingOrigin(StrEnum):
+class MappingOrigin(enum.StrEnum):
     auto = "auto"  # from BYMA's security profile (or guessed), refreshed by every sync
     manual = "manual"  # edited by the user, never overwritten
 
 
-class CedearMappingBase(SQLModel):
-    us_symbol: str = Field(description="Yahoo ticker of the underlying, e.g. BRK-B")
-    ratio: float | None = Field(
+class CedearMappingBase(sqlmodel.SQLModel):
+    us_symbol: str = sqlmodel.Field(description="Yahoo ticker of the underlying, e.g. BRK-B")
+    ratio: float | None = sqlmodel.Field(
         default=None,
         description="CEDEARs per underlying share (20 means 20 CEDEARs = 1 share)",
     )
-    ratio_estimated: bool = Field(
+    ratio_estimated: bool = sqlmodel.Field(
         default=False,
         description="The ratio was inferred from prices (US close / CEDEAR USD close)",
     )
 
 
 class CedearMapping(CedearMappingBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    byma_symbol: str = Field(index=True, unique=True, description="CEDEAR ticker (pesos line)")
-    name: str | None = Field(default=None, description="Underlying company, from BYMA")
-    exchange: str | None = Field(default=None, description="Underlying's market, from BYMA")
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    byma_symbol: str = sqlmodel.Field(
+        index=True, unique=True, description="CEDEAR ticker (pesos line)"
+    )
+    name: str | None = sqlmodel.Field(default=None, description="Underlying company, from BYMA")
+    exchange: str | None = sqlmodel.Field(
+        default=None, description="Underlying's market, from BYMA"
+    )
     origin: MappingOrigin = MappingOrigin.auto
-    updated_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
 class CedearMappingUpdate(CedearMappingBase):
@@ -154,54 +162,58 @@ class CedearMappingRead(CedearMappingBase):
     name: str | None
     exchange: str | None
     origin: MappingOrigin
-    updated_at: datetime
+    updated_at: datetime.datetime
 
 
-class SummaryTemplateRow(SQLModel, table=True):
+class SummaryTemplateRow(sqlmodel.SQLModel, table=True):
     """The weekly summary template edited in the web app (one row, JSON of
     ``app.summary.Template``), so the local app and the weekly job share it."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    template: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
-    updated_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    template: dict[str, Any] = sqlmodel.Field(
+        default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
+    )
+    updated_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
-class Currency(StrEnum):
+class Currency(enum.StrEnum):
     ARS = "ARS"
     USD = "USD"
 
 
-class HoldingKind(StrEnum):
+class HoldingKind(enum.StrEnum):
     byma = "byma"  # priced in pesos on BYMA: an Argentine stock or a CEDEAR
     us = "us"  # a US ticker priced by Yahoo, in dollars
     cash = "cash"  # quantity is the amount, in ``currency``
     other = "other"  # bonds, funds...: priced by hand (``manual_price``)
 
 
-class HoldingBase(SQLModel):
-    symbol: str = Field(description="BYMA ticker (GGAL, AAPL), Yahoo ticker, or a label")
+class HoldingBase(sqlmodel.SQLModel):
+    symbol: str = sqlmodel.Field(description="BYMA ticker (GGAL, AAPL), Yahoo ticker, or a label")
     kind: HoldingKind = HoldingKind.byma
-    sleeve: str = Field(description="Key of a sleeve of the target mix")
-    quantity: float = Field(gt=0)
-    currency: Currency = Field(
+    sleeve: str = sqlmodel.Field(description="Key of a sleeve of the target mix")
+    quantity: float = sqlmodel.Field(gt=0)
+    currency: Currency = sqlmodel.Field(
         default=Currency.ARS,
         description="Of prices and cash; BYMA holdings are in pesos, US ones in dollars",
     )
-    cost_price: float | None = Field(default=None, ge=0, description="Price paid per unit")
-    bought_on: date | None = None
-    manual_price: float | None = Field(
+    cost_price: float | None = sqlmodel.Field(default=None, ge=0, description="Price paid per unit")
+    bought_on: datetime.date | None = None
+    manual_price: float | None = sqlmodel.Field(
         default=None, ge=0, description="Overrides the market price (bonds, funds)"
     )
-    sector: str | None = Field(default=None, description="Overrides Yahoo's sector")
-    target_price: float | None = Field(
+    sector: str | None = sqlmodel.Field(default=None, description="Overrides Yahoo's sector")
+    target_price: float | None = sqlmodel.Field(
         default=None, ge=0, description="Your own price target: reaching it prompts a review"
     )
-    thesis: str = Field(default="", description="Why you hold it, repeated in target reviews")
+    thesis: str = sqlmodel.Field(
+        default="", description="Why you hold it, repeated in target reviews"
+    )
 
 
 class Holding(HoldingBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    updated_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    updated_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
 class HoldingCreate(HoldingBase):
@@ -212,30 +224,34 @@ class HoldingRead(HoldingBase):
     model_config = SQLMODEL_READ_CONFIG
 
     id: int
-    updated_at: datetime
+    updated_at: datetime.datetime
 
 
-class TradeSide(StrEnum):
+class TradeSide(enum.StrEnum):
     buy = "buy"
     sell = "sell"
 
 
-class TradeBase(SQLModel):
-    trade_date: date
+class TradeBase(sqlmodel.SQLModel):
+    trade_date: datetime.date
     symbol: str
     side: TradeSide
-    quantity: float = Field(gt=0)
-    price: float = Field(ge=0)
+    quantity: float = sqlmodel.Field(gt=0)
+    price: float = sqlmodel.Field(ge=0)
     currency: Currency = Currency.ARS
-    fees: float = Field(default=0, ge=0, description="Commission, market fees and VAT paid")
-    cost_price: float | None = Field(
+    fees: float = sqlmodel.Field(
+        default=0, ge=0, description="Commission, market fees and VAT paid"
+    )
+    cost_price: float | None = sqlmodel.Field(
         default=None, ge=0, description="Sells: average price paid, for the realized result"
     )
-    bought_on: date | None = Field(default=None, description="Sells: when the lot was bought")
+    bought_on: datetime.date | None = sqlmodel.Field(
+        default=None, description="Sells: when the lot was bought"
+    )
 
 
 class Trade(TradeBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
 
 
 class TradeCreate(TradeBase):
@@ -248,51 +264,57 @@ class TradeRead(TradeBase):
     id: int
 
 
-class PortfolioPolicyRow(SQLModel, table=True):
+class PortfolioPolicyRow(sqlmodel.SQLModel, table=True):
     """The investment policy (target mix, bands, caps; one row, JSON of
     ``app.holdings.Policy``), shared by the local app and the weekly job."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    policy: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
-    updated_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    policy: dict[str, Any] = sqlmodel.Field(
+        default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
+    )
+    updated_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
-class StrategyRow(SQLModel, table=True):
+class StrategyRow(sqlmodel.SQLModel, table=True):
     """A strategy the user defined (JSON of ``app.strategies.InvestmentStrategy``)."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    key: str = Field(index=True, unique=True)
-    strategy: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
-    updated_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    key: str = sqlmodel.Field(index=True, unique=True)
+    strategy: dict[str, Any] = sqlmodel.Field(
+        default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
+    )
+    updated_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
-class StrategyTrialRow(SQLModel, table=True):
+class StrategyTrialRow(sqlmodel.SQLModel, table=True):
     """A distinct set of strategy rules that was backtested (for the deflated Sharpe ratio)."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    fingerprint: str = Field(index=True, unique=True)
-    created_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    fingerprint: str = sqlmodel.Field(index=True, unique=True)
+    created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
-class StrategyIncubationRow(SQLModel, table=True):
+class StrategyIncubationRow(sqlmodel.SQLModel, table=True):
     """When a custom strategy's current rules were saved: its live track starts that day."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    key: str = Field(index=True, unique=True)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    key: str = sqlmodel.Field(index=True, unique=True)
     fingerprint: str
-    started_on: date
+    started_on: datetime.date
     # A holdings strategy's starting weights (asset -> dollar value) on started_on, so the
     # live track replays the holdings of that day, not today's.
-    weights: dict[str, float] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    weights: dict[str, float] | None = sqlmodel.Field(
+        default=None, sa_column=sqlmodel.Column(sqlmodel.JSON, nullable=True)
+    )
 
 
-class Market(StrEnum):
+class Market(enum.StrEnum):
     byma = "byma"  # BYMA candles, in pesos (stocks and CEDEARs)
     us = "us"  # Yahoo candles, in dollars
 
 
-class WatchedInstrumentBase(SQLModel):
-    symbol: str = Field(description="BYMA or Yahoo ticker")
+class WatchedInstrumentBase(sqlmodel.SQLModel):
+    symbol: str = sqlmodel.Field(description="BYMA or Yahoo ticker")
     market: Market = Market.byma
     note: str = ""
 
@@ -300,8 +322,8 @@ class WatchedInstrumentBase(SQLModel):
 class WatchedInstrument(WatchedInstrumentBase, table=True):
     """An instrument tracked on My instruments without holding or trading it."""
 
-    id: int | None = Field(default=None, primary_key=True)
-    added_at: datetime = Field(default_factory=utcnow)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    added_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
 class WatchedInstrumentCreate(WatchedInstrumentBase):
@@ -312,10 +334,10 @@ class WatchedInstrumentRead(WatchedInstrumentBase):
     model_config = SQLMODEL_READ_CONFIG
 
     id: int
-    added_at: datetime
+    added_at: datetime.datetime
 
 
-class AlertCondition(StrEnum):
+class AlertCondition(enum.StrEnum):
     price_above = "price_above"
     price_below = "price_below"
     move_up = "move_up"
@@ -337,29 +359,31 @@ class AlertCondition(StrEnum):
     strategy_failed = "strategy_failed"
 
 
-class AlertRuleBase(SQLModel):
-    name: str = Field(default="", description="Shown in the app and the email; blank: generated")
+class AlertRuleBase(sqlmodel.SQLModel):
+    name: str = sqlmodel.Field(
+        default="", description="Shown in the app and the email; blank: generated"
+    )
     condition: AlertCondition
-    symbol: str | None = Field(
+    symbol: str | None = sqlmodel.Field(
         default=None, description="One instrument; null: every instrument on My instruments"
     )
     market: Market = Market.byma
-    strategy_key: str | None = Field(default=None, description="For strategy_failed")
-    value: float | None = Field(
+    strategy_key: str | None = sqlmodel.Field(default=None, description="For strategy_failed")
+    value: float | None = sqlmodel.Field(
         default=None, description="Price, fraction (0.05 = 5%) or count, depending on condition"
     )
-    email: bool = Field(default=True, description="Also listed in the weekly email")
+    email: bool = sqlmodel.Field(default=True, description="Also listed in the weekly email")
     enabled: bool = True
-    origin: str = Field(default="manual", description="Where the alert was added from")
+    origin: str = sqlmodel.Field(default="manual", description="Where the alert was added from")
 
 
 class AlertRule(AlertRuleBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    created_at: datetime = Field(default_factory=utcnow)
-    checked_at: datetime | None = None
-    holding: list[str] = Field(
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
+    checked_at: datetime.datetime | None = None
+    holding: list[str] = sqlmodel.Field(
         default_factory=list,
-        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        sa_column=sqlmodel.Column(sqlmodel.JSON, nullable=False, server_default="[]"),
         description="Symbols whose condition held at the last check (alerts fire on entry)",
     )
 
@@ -372,29 +396,33 @@ class AlertRuleRead(AlertRuleBase):
     model_config = SQLMODEL_READ_CONFIG
 
     id: int
-    created_at: datetime
-    checked_at: datetime | None
+    created_at: datetime.datetime
+    checked_at: datetime.datetime | None
     holding: list[str]
 
 
-class AlertEventBase(SQLModel):
-    rule_id: int = Field(index=True)
+class AlertEventBase(sqlmodel.SQLModel):
+    rule_id: int = sqlmodel.Field(index=True)
     rule_name: str
     condition: AlertCondition
-    symbol: str = Field(index=True, description="Instrument, or the strategy key")
-    market_date: date | None = Field(default=None, description="Date of the data that fired it")
-    observed: float | None = Field(default=None, description="The value that crossed the rule")
+    symbol: str = sqlmodel.Field(index=True, description="Instrument, or the strategy key")
+    market_date: datetime.date | None = sqlmodel.Field(
+        default=None, description="Date of the data that fired it"
+    )
+    observed: float | None = sqlmodel.Field(
+        default=None, description="The value that crossed the rule"
+    )
     message: str
     seen: bool = False
 
 
 class AlertEvent(AlertEventBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    created_at: datetime = Field(default_factory=utcnow, index=True)
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow, index=True)
 
 
 class AlertEventRead(AlertEventBase):
     model_config = SQLMODEL_READ_CONFIG
 
     id: int
-    created_at: datetime
+    created_at: datetime.datetime

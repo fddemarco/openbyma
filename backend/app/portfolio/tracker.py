@@ -2,8 +2,8 @@
 
 import logging
 import os
+import pathlib
 import threading
-from pathlib import Path
 from typing import Protocol
 
 import pendulum
@@ -35,7 +35,7 @@ class TrackioTracker:
     the equity curve is logged step by step so the dashboard can compare strategies.
     """
 
-    def __init__(self, directory: Path, dashboard_url: str, project: str = PROJECT) -> None:
+    def __init__(self, directory: pathlib.Path, dashboard_url: str, project: str = PROJECT) -> None:
         self.directory = directory
         self.dashboard_url = dashboard_url
         self.project = project

@@ -25,7 +25,7 @@ None open.
 - [ ] **Incubation for predefined strategies:** only saved custom strategies get a live track. Consider a fixed start date for the predefined ones (the day this app first saw them) so the email can report their live record too.
 - [ ] **Sweep more than one rule at once** (a small 2-D grid shown as a heatmap with Vega-Lite), and a sweep over the replay start year.
 - [ ] **Endpoint discovery script** (optional, from the original plan): download the website's `main.*.js`, extract endpoints and `Options` values, and diff them against `endpoints.py`.
-- [ ] **Convert older modules to Google-style imports:** the BYMA source, `app/etl` and the data, health, pipelines, runs and transform routers are done. Still on `from module import Name`: `app/main.py`, `app/db.py`, `app/models.py`, `app/config.py`, `app/logs.py`, `scripts/load_byma.py` and some tests. Convert them when they are next changed.
+- [ ] **Convert the older tests to Google-style imports:** every module under `app/` and `scripts/` is converted. Still on `from module import Name`: `tests/app_runner.py`, `conftest.py`, `pipeline_helpers.py` and the BYMA, GCP, sync, logs, portfolio, indicators-API and signals-API tests. Convert them when they are next changed.
 
 ## Verification
 

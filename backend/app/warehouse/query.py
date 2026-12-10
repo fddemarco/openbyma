@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from typing import Protocol
 
 import polars as pl
+import pydantic
 import sqlglot
-from pydantic import BaseModel
 from sqlglot import exp
 
 QUERY_DIALECT = "postgres"
@@ -30,7 +30,9 @@ class Warehouse(Protocol):
 
     def frame(self, query: str, **params: object) -> pl.DataFrame: ...
 
-    def rows[M: BaseModel](self, model: type[M], query: str, **params: object) -> list[M]: ...
+    def rows[M: pydantic.BaseModel](
+        self, model: type[M], query: str, **params: object
+    ) -> list[M]: ...
 
     def tables(self, schema: str) -> set[str]: ...
 
@@ -54,7 +56,7 @@ class SQLWarehouse:
     def frame(self, query: str, **params: object) -> pl.DataFrame:
         return self.engine.fetch(transpile(query, self.engine.dialect), params)
 
-    def rows[M: BaseModel](self, model: type[M], query: str, **params: object) -> list[M]:
+    def rows[M: pydantic.BaseModel](self, model: type[M], query: str, **params: object) -> list[M]:
         """Each result row validated into ``model``; columns map to fields by name."""
         frame = self.frame(query, **params)
         return [model.model_validate(row) for row in frame.iter_rows(named=True)]

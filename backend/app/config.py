@@ -1,18 +1,20 @@
-from functools import lru_cache
-from pathlib import Path
+import functools
+import pathlib
 from typing import Annotated
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+import pydantic
+import pydantic_settings
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = pathlib.Path(__file__).resolve().parent.parent
 PROJECT_DIR = BACKEND_DIR.parent
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=PROJECT_DIR / ".env", extra="ignore")
+class Settings(pydantic_settings.BaseSettings):
+    model_config = pydantic_settings.SettingsConfigDict(
+        env_file=PROJECT_DIR / ".env", extra="ignore"
+    )
 
-    data_dir: Path = PROJECT_DIR / "data"
+    data_dir: pathlib.Path = PROJECT_DIR / "data"
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
     # Where `make trackio` serves the experiment dashboard; the Portfolio page links to it.
@@ -29,7 +31,7 @@ class Settings(BaseSettings):
     weekly_job: str | None = None
     # On Cloud Run: the built frontend served at /, and the snapshot restored at startup
     # (the container's disk starts empty).
-    static_dir: Path | None = None
+    static_dir: pathlib.Path | None = None
     restore_on_startup: bool = False
     # Private Hugging Face dataset that holds the warehouse tables as Parquet.
     hf_dataset: str | None = None
@@ -43,7 +45,7 @@ class Settings(BaseSettings):
     # password). Recipients (comma-separated) default to the account itself.
     gmail_user: str | None = None
     gmail_app_password: str | None = None
-    summary_recipients: Annotated[list[str], NoDecode] = []
+    summary_recipients: Annotated[list[str], pydantic_settings.NoDecode] = []
     # Telegram bot that posts the alerts that fire (token from @BotFather) and the chat it
     # posts to (your user id, or a group's id).
     telegram_bot_token: str | None = None
@@ -54,7 +56,7 @@ class Settings(BaseSettings):
     # days, as HH:MM in Buenos Aires (e.g. 18:30, after the 17:00 close). Empty: never.
     daily_run_at: str | None = None
 
-    @field_validator("daily_run_at")
+    @pydantic.field_validator("daily_run_at")
     @classmethod
     def _check_time(cls, value: str | None) -> str | None:
         if value is None or not value.strip():
@@ -64,19 +66,19 @@ class Settings(BaseSettings):
             raise ValueError(f"DAILY_RUN_AT must be HH:MM, got {value!r}")
         return f"{int(hours):02d}:{int(minutes):02d}"
 
-    @field_validator("data_dir")
+    @pydantic.field_validator("data_dir")
     @classmethod
-    def _resolve_relative_to_project(cls, value: Path) -> Path:
+    def _resolve_relative_to_project(cls, value: pathlib.Path) -> pathlib.Path:
         return value if value.is_absolute() else (PROJECT_DIR / value).resolve()
 
-    @field_validator("summary_recipients", mode="before")
+    @pydantic.field_validator("summary_recipients", mode="before")
     @classmethod
     def _split_addresses(cls, value: object) -> object:
         if isinstance(value, str):
             return [address.strip() for address in value.split(",") if address.strip()]
         return value
 
-    def sqlite_path(self) -> Path:
+    def sqlite_path(self) -> pathlib.Path:
         return self.data_dir / "app.sqlite"
 
     def app_database_url(self) -> str:
@@ -88,18 +90,18 @@ class Settings(BaseSettings):
                 return "postgresql+psycopg://" + self.database_url.removeprefix(prefix)
         return self.database_url
 
-    def snapshot_dir(self) -> Path:
+    def snapshot_dir(self) -> pathlib.Path:
         """Local copy of the published snapshot (Parquet per table)."""
         return self.data_dir / "snapshot"
 
-    def duckdb_path(self) -> Path:
+    def duckdb_path(self) -> pathlib.Path:
         return self.data_dir / "warehouse.duckdb"
 
-    def trackio_dir(self) -> Path:
+    def trackio_dir(self) -> pathlib.Path:
         return self.data_dir / "trackio"
 
 
-@lru_cache
+@functools.lru_cache
 def get_settings() -> Settings:
     settings = Settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)

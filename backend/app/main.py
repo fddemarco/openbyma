@@ -1,17 +1,14 @@
+import contextlib
 import logging
 import pathlib
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 
 import fastapi
 import sqlmodel
-from fastapi import APIRouter, FastAPI, responses, staticfiles
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import responses, staticfiles
+from fastapi.middleware import cors
 
-from app import etl, storage, warehouse
-from app.config import get_settings
-from app.db import get_engine, init_db
-from app.logs import configure_logging
+from app import config, db, etl, logs, storage, warehouse
 from app.routers import (
     alerts,
     calendar,
@@ -36,15 +33,15 @@ from app.routers import (
 log = logging.getLogger(__name__)
 
 
-@asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    configure_logging()
-    init_db()
-    with sqlmodel.Session(get_engine()) as session:
+@contextlib.asynccontextmanager
+async def lifespan(_: fastapi.FastAPI) -> AsyncGenerator[None]:
+    logs.configure_logging()
+    db.init_db()
+    with sqlmodel.Session(db.get_engine()) as session:
         etl.expire_stale_runs(session)
-    if get_settings().restore_on_startup:
+    if config.get_settings().restore_on_startup:
         storage.get_snapshot().restore()
-    log.info("API started (data dir %s)", get_settings().data_dir)
+    log.info("API started (data dir %s)", config.get_settings().data_dir)
     scheduler = schedule.get_scheduler()
     scheduler.start()
     yield
@@ -52,16 +49,16 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     warehouse.close()
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(title="OpenBYMA", lifespan=lifespan)
+def create_app() -> fastapi.FastAPI:
+    app = fastapi.FastAPI(title="OpenBYMA", lifespan=lifespan)
     app.add_middleware(
-        CORSMiddleware,
-        allow_origins=get_settings().cors_origins,
+        cors.CORSMiddleware,
+        allow_origins=config.get_settings().cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
-    api = APIRouter(prefix="/api")
+    api = fastapi.APIRouter(prefix="/api")
     for module in (
         health,
         pipelines,
@@ -84,13 +81,13 @@ def create_app() -> FastAPI:
     ):
         api.include_router(module.router)
     app.include_router(api)
-    static_dir = get_settings().static_dir
+    static_dir = config.get_settings().static_dir
     if static_dir is not None:
         mount_frontend(app, static_dir)
     return app
 
 
-def mount_frontend(app: FastAPI, static_dir: pathlib.Path) -> None:
+def mount_frontend(app: fastapi.FastAPI, static_dir: pathlib.Path) -> None:
     """Serve the built UI; other paths get index.html so the Vue router handles them."""
     index = static_dir / "index.html"
     app.mount("/assets", staticfiles.StaticFiles(directory=static_dir / "assets"), name="assets")

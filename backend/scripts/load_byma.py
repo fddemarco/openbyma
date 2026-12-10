@@ -12,23 +12,32 @@ writer process per file.
     uv run python -m scripts.load_byma summary --send
 """
 
+import datetime
 import logging
 import os
-from datetime import date
-from pathlib import Path
+import pathlib
 from typing import Annotated, Any
 
+import pydantic
+import sqlmodel
 import typer
-from pydantic import BaseModel
-from sqlmodel import Session, select
 
-from app import alerts, cedears, db, holdings, market, schedule, strategies, summary, warehouse
-from app.config import get_settings
-from app.db import get_engine, init_db
-from app.etl import create_run, execute_run
+from app import (
+    alerts,
+    cedears,
+    config,
+    db,
+    etl,
+    holdings,
+    logs,
+    market,
+    models,
+    schedule,
+    strategies,
+    summary,
+    warehouse,
+)
 from app.etl.sources import byma
-from app.logs import configure_logging
-from app.models import CedearMapping, DateRange, Pipeline, Run, RunStatus, RunTrigger, require_id
 
 cli = typer.Typer(help=__doc__, no_args_is_help=True, add_completion=False)
 
@@ -39,7 +48,7 @@ def main() -> None:
     pass
 
 
-class CandleParams(BaseModel):
+class CandleParams(pydantic.BaseModel):
     """Source arguments set from the CLI; unset ones keep the pipeline's saved value."""
 
     symbols: list[str] | None = None
@@ -86,28 +95,31 @@ Indices = Annotated[
 
 
 def setup_logging(verbose: bool) -> None:
-    configure_logging("DEBUG" if verbose else None)
+    logs.configure_logging("DEBUG" if verbose else None)
     logging.getLogger().setLevel(logging.INFO)
 
 
-def current_trigger() -> RunTrigger:
+def current_trigger() -> models.RunTrigger:
     # Cloud Run sets CLOUD_RUN_JOB in its jobs: the weekly job there records runs like the
     # GitHub workflow it replaces.
     weekly = os.environ.get("GITHUB_ACTIONS") == "true" or bool(os.environ.get("CLOUD_RUN_JOB"))
-    return RunTrigger.github if weekly else RunTrigger.cli
+    return models.RunTrigger.github if weekly else models.RunTrigger.cli
 
 
-def recovery_range(start: str | None, end: str | None) -> DateRange | None:
+def recovery_range(start: str | None, end: str | None) -> models.DateRange | None:
     if start is None:
         if end is not None:
             raise typer.BadParameter("--recover-to needs --recover-from")
         return None
-    return DateRange(start=date.fromisoformat(start), end=date.fromisoformat(end) if end else None)
+    return models.DateRange(
+        start=datetime.date.fromisoformat(start),
+        end=datetime.date.fromisoformat(end) if end else None,
+    )
 
 
 def configured_notifiers() -> list[alerts.Notifier]:
     """Email (GMAIL_USER, GMAIL_APP_PASSWORD), Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)."""
-    settings = get_settings()
+    settings = config.get_settings()
     mailer = (
         summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
         if settings.gmail_user and settings.gmail_app_password
@@ -122,8 +134,8 @@ def configured_notifiers() -> list[alerts.Notifier]:
     )
 
 
-def new_session() -> Session:
-    return Session(get_engine())
+def new_session() -> sqlmodel.Session:
+    return sqlmodel.Session(db.get_engine())
 
 
 def load(
@@ -131,40 +143,42 @@ def load(
     params: dict[str, Any],
     dataset: str,
     full_refresh: bool,
-    recover: DateRange | None = None,
+    recover: models.DateRange | None = None,
 ) -> None:
     """Upsert the pipeline row for ``source``, run it, and report the outcome."""
-    init_db()
+    db.init_db()
     name = source.replace("_", "-")
-    with Session(get_engine()) as session:
-        pipeline = session.exec(select(Pipeline).where(Pipeline.name == name)).first()
+    with sqlmodel.Session(db.get_engine()) as session:
+        pipeline = session.exec(
+            sqlmodel.select(models.Pipeline).where(models.Pipeline.name == name)
+        ).first()
         if pipeline is None:
-            pipeline = Pipeline(name=name, source=source, dataset=dataset)
+            pipeline = models.Pipeline(name=name, source=source, dataset=dataset)
         pipeline.params = {**(pipeline.params or {}), **params}
         pipeline.dataset = dataset
         session.add(pipeline)
         session.commit()
         session.refresh(pipeline)
         typer.echo(f"Pipeline {pipeline.name!r} (id {pipeline.id}) params={pipeline.params}")
-        run_id = require_id(create_run(session, pipeline, current_trigger(), recover))
+        run_id = models.require_id(etl.create_run(session, pipeline, current_trigger(), recover))
 
     # BYMA and indicators loads are followed by the alert check (sent where configured).
     after = alerts.AfterLoadCheck(
         new_session, warehouse.get_warehouse, market.NYSE.today, configured_notifiers()
     )
-    execute_run(run_id, refresh="drop_sources" if full_refresh else None, after=after)
+    etl.execute_run(run_id, refresh="drop_sources" if full_refresh else None, after=after)
 
-    with Session(get_engine()) as session:
-        run = session.get(Run, run_id)
+    with sqlmodel.Session(db.get_engine()) as session:
+        run = session.get(models.Run, run_id)
     if run is None:
         typer.echo(f"Run {run_id} disappeared", err=True)
         raise typer.Exit(1)
     typer.echo(f"Run {run.id}: {run.status} rows_loaded={run.rows_loaded}")
     for warning in run.warnings:
         typer.echo(f"  warning: {warning}")
-    if run.status == RunStatus.partial:
+    if run.status == models.RunStatus.partial:
         typer.echo("Partial run: some data was not loaded (see the warnings); run it again.")
-    elif run.status != RunStatus.success:
+    elif run.status != models.RunStatus.success:
         typer.echo(run.error, err=True)
         raise typer.Exit(1)
 
@@ -204,7 +218,7 @@ def candles(
     )
 
 
-class YahooParams(BaseModel):
+class YahooParams(pydantic.BaseModel):
     """Yahoo source arguments set from the CLI; unset ones keep the pipeline's saved value."""
 
     top: int | None = None
@@ -252,10 +266,10 @@ def yahoo(
 @cli.command()
 def seed() -> None:
     """Create the default pipelines (byma-candles, yahoo-market, indicators) that are missing."""
-    init_db()
-    with Session(get_engine()) as session:
+    db.init_db()
+    with sqlmodel.Session(db.get_engine()) as session:
         db.seed_pipelines(session)
-        names = [pipeline.name for pipeline in session.exec(select(Pipeline)).all()]
+        names = [pipeline.name for pipeline in session.exec(sqlmodel.select(models.Pipeline)).all()]
     typer.echo(f"Pipelines: {', '.join(sorted(names))}")
 
 
@@ -263,8 +277,8 @@ def seed() -> None:
 def cedears_sync(verbose: Verbose = False) -> None:
     """Map every listed CEDEAR to its US ticker and infer ratios (manual edits are kept)."""
     setup_logging(verbose)
-    init_db()
-    with Session(get_engine()) as session:
+    db.init_db()
+    with sqlmodel.Session(db.get_engine()) as session:
         lookup = byma.BymaClient().security_profile
         report = cedears.CedearMapper(warehouse.get_warehouse(), session, lookup).sync()
     typer.echo(
@@ -296,7 +310,7 @@ def daily(
     """The daily chain after the close: BYMA candles, dbt build, then indicators and the alert
     check. For cron or Cloud Scheduler; the API runs it itself when DAILY_RUN_AT is set."""
     setup_logging(verbose)
-    init_db()
+    db.init_db()
     today = market.BYMA.today()
     if not force and not market.BYMA.is_trading_day(today):
         typer.echo(f"{today} is not a BYMA trading day: nothing to load (--force runs anyway).")
@@ -324,8 +338,8 @@ def check_alerts(
 ) -> None:
     """Check the alert rules (edited on the Alerts page) against the loaded data."""
     setup_logging(verbose)
-    init_db()
-    with Session(get_engine()) as session:
+    db.init_db()
+    with sqlmodel.Session(db.get_engine()) as session:
         rules = alerts.AlertStore(session).rules()
         fired = alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
     for event in fired:
@@ -339,18 +353,20 @@ def check_alerts(
 @cli.command("summary")
 def weekly_summary(
     send: Annotated[bool, typer.Option(help="Email it (GMAIL_USER, GMAIL_APP_PASSWORD).")] = False,
-    out: Annotated[Path | None, typer.Option(help="Also write the HTML to this file.")] = None,
+    out: Annotated[
+        pathlib.Path | None, typer.Option(help="Also write the HTML to this file.")
+    ] = None,
     verbose: Verbose = False,
 ) -> None:
     """Fill the saved summary template (edited on the Summary page) and print or send it."""
     setup_logging(verbose)
-    init_db()
-    settings = get_settings()
-    with Session(get_engine()) as session:
+    db.init_db()
+    settings = config.get_settings()
+    with sqlmodel.Session(db.get_engine()) as session:
         if send:
             alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
         spec = summary.TemplateStore(session).load()
-        mapping = list(session.exec(select(CedearMapping)).all())
+        mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
         book = holdings.load_book(session)
         playbook = strategies.StrategyStore(session).all()
         incubations = strategies.IncubationStore(session).started()

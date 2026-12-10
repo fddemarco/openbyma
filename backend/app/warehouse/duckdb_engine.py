@@ -5,15 +5,15 @@ this process (API reads, dlt loads, dbt runs) must go through this connection;
 never call ``duckdb.connect()`` on the warehouse elsewhere.
 """
 
+import contextlib
 import pathlib
 import threading
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
 
 import duckdb
 import polars as pl
 
-from app.config import get_settings
+from app import config
 
 _lock = threading.Lock()
 _connection: duckdb.DuckDBPyConnection | None = None
@@ -24,11 +24,11 @@ def get_connection() -> duckdb.DuckDBPyConnection:
     global _connection
     with _lock:
         if _connection is None:
-            _connection = duckdb.connect(str(get_settings().duckdb_path()))
+            _connection = duckdb.connect(str(config.get_settings().duckdb_path()))
         return _connection
 
 
-@contextmanager
+@contextlib.contextmanager
 def cursor() -> Generator[duckdb.DuckDBPyConnection]:
     """A cursor on the shared connection; cursors are not thread-safe, connections are."""
     duck_cursor = get_connection().cursor()

@@ -7,10 +7,11 @@ from typing import Any
 
 import pytest
 import responses
+import sqlmodel
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from app import db, models
+from app import db
 from app.logs import (
     INCOMPLETE,
     MAX_RUN_WARNINGS,
@@ -203,7 +204,7 @@ def test_add_missing_columns_refuses_not_null_without_default(tmp_path: Path) ->
 
 
 def test_enum_statements_add_every_value_of_native_enums() -> None:
-    statements = db.enum_statements(models.SQLModel.metadata)
+    statements = db.enum_statements(sqlmodel.SQLModel.metadata)
     assert "ALTER TYPE \"alertcondition\" ADD VALUE IF NOT EXISTS 'volume_spike'" in statements
     assert "ALTER TYPE \"market\" ADD VALUE IF NOT EXISTS 'us'" in statements
 
