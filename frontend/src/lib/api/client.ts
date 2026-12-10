@@ -84,6 +84,21 @@ export type Incubation = Schemas["Incubation"];
 export type SweepResult = Schemas["SweepResult"];
 export type SweepPoint = Schemas["SweepPoint"];
 export type SweepParameter = Schemas["SweepRequest"]["parameter"];
+export type AlertCondition = Schemas["AlertCondition"];
+export type AlertRule = Schemas["AlertRuleRead"];
+export type AlertRuleCreate = Schemas["AlertRuleCreate"];
+export type AlertEvent = Schemas["AlertEventRead"];
+export type AlertOptions = Schemas["AlertOptions"];
+export type AlertConditionInfo = Schemas["ConditionInfo"];
+export type AlertPreset = Schemas["Preset"];
+export type AlertCheck = Schemas["AlertCheckResult"];
+export type Market = Schemas["Market"];
+export type InstrumentLine = Schemas["InstrumentLine"];
+export type InstrumentsOverview = Schemas["Overview"];
+export type InstrumentSummary = Schemas["InstrumentSummary"];
+export type ResultPoint = Schemas["ResultPoint"];
+export type ClosedTrade = Schemas["ClosedTrade"];
+export type CurrencyTotal = Schemas["CurrencyTotal"];
 
 /** Pull a readable message out of a FastAPI error body. */
 export function errorMessage(error: unknown): string {

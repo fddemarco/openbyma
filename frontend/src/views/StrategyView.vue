@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import AddAlert from "@/components/AddAlert.vue";
 import DrawdownChart from "@/components/DrawdownChart.vue";
 import HelpTip from "@/components/HelpTip.vue";
 import IncubationPanel from "@/components/IncubationPanel.vue";
@@ -176,6 +177,13 @@ onBeforeUnmount(() => clearTimeout(timer));
               Duplicate and edit
             </RouterLink>
             <template v-else>
+              <AddAlert
+                v-if="detail"
+                :strategy-key="detail.strategy.key"
+                :strategy-name="detail.strategy.name"
+                origin="strategy"
+                button-label="Alert if it fails"
+              />
               <button class="btn" @click="edit">Edit</button>
               <button class="btn btn-danger" :disabled="busy" @click="remove">Delete</button>
             </template>

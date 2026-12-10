@@ -134,6 +134,9 @@ class SectionReport(pydantic.BaseModel):
     incubations: list[strategies.Incubation] = pydantic.Field(
         default_factory=list, description="Live tracks of the saved strategies"
     )
+    alerts: list[models.AlertEventRead] = pydantic.Field(
+        default_factory=list, description="Alerts that fired in the last week"
+    )
 
 
 class Summary(pydantic.BaseModel):

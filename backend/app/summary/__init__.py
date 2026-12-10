@@ -3,7 +3,15 @@
 
 from app.summary.builder import SummaryBuilder
 from app.summary.mail import GmailMailer, Mailer, recipients_from
-from app.summary.render import PALETTE, EmailPalette, Rendered, arrow, render, tone
+from app.summary.render import (
+    PALETTE,
+    WORDS_PER_MINUTE,
+    EmailPalette,
+    Rendered,
+    arrow,
+    render,
+    tone,
+)
 from app.summary.report import (
     AssetGroup,
     AssetLine,
@@ -33,6 +41,7 @@ from app.summary.template import (
 
 __all__ = [
     "PALETTE",
+    "WORDS_PER_MINUTE",
     "EmailPalette",
     "arrow",
     "tone",

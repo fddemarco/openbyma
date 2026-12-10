@@ -999,10 +999,405 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/instruments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Overview */
+    get: operations["overview_api_instruments_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/instruments/watch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Watch
+     * @description Add an instrument to My instruments (or update its note).
+     */
+    post: operations["watch_api_instruments_watch_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/instruments/watch/{watched_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Unwatch */
+    delete: operations["unwatch_api_instruments_watch__watched_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/instruments/{symbol}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Instrument Summary
+     * @description The Summary tab: latest readings, position, results over time, trades and alerts.
+     *     Alerts of the last year.
+     */
+    get: operations["instrument_summary_api_instruments__symbol__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Options */
+    get: operations["options_api_alerts_options_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Rules */
+    get: operations["list_rules_api_alerts_rules_get"];
+    put?: never;
+    /** Create Rule */
+    post: operations["create_rule_api_alerts_rules_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/rules/{rule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update Rule */
+    put: operations["update_rule_api_alerts_rules__rule_id__put"];
+    post?: never;
+    /** Delete Rule */
+    delete: operations["delete_rule_api_alerts_rules__rule_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Events
+     * @description Alerts that fired, newest first.
+     */
+    get: operations["list_events_api_alerts_events_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/unseen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Unseen
+     * @description How many fired alerts are not marked seen (the nav badge).
+     */
+    get: operations["unseen_api_alerts_unseen_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/events/seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mark Seen
+     * @description Mark these alerts seen, or all of them without a body.
+     */
+    post: operations["mark_seen_api_alerts_events_seen_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/alerts/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check
+     * @description Check every enabled rule against the loaded data now; with ``email``, also send the
+     *     alerts that fired (when Gmail is configured).
+     */
+    post: operations["check_api_alerts_check_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** AlertCheckResult */
+    AlertCheckResult: {
+      /** Fired */
+      fired: components["schemas"]["AlertEventRead"][];
+      /**
+       * Emailed
+       * @description Alerts sent by email now
+       */
+      emailed: number;
+      /**
+       * Rules
+       * @description Enabled rules checked
+       */
+      rules: number;
+    };
+    /**
+     * AlertCondition
+     * @enum {string}
+     */
+    AlertCondition:
+      | "price_above"
+      | "price_below"
+      | "move_up"
+      | "move_down"
+      | "trend_up"
+      | "trend_down"
+      | "strong_trend"
+      | "below_cost"
+      | "above_cost"
+      | "target_hit"
+      | "signals_negative"
+      | "signals_mostly_positive"
+      | "signals_mostly_negative"
+      | "strategy_failed";
+    /** AlertEventRead */
+    AlertEventRead: {
+      /** Rule Id */
+      rule_id: number;
+      /** Rule Name */
+      rule_name: string;
+      condition: components["schemas"]["AlertCondition"];
+      /**
+       * Symbol
+       * @description Instrument, or the strategy key
+       */
+      symbol: string;
+      /**
+       * Market Date
+       * @description Date of the data that fired it
+       */
+      market_date: string | null;
+      /**
+       * Observed
+       * @description The value that crossed the rule
+       */
+      observed: number | null;
+      /** Message */
+      message: string;
+      /**
+       * Seen
+       * @default false
+       */
+      seen: boolean;
+      /** Id */
+      id: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** AlertOptions */
+    AlertOptions: {
+      /** Conditions */
+      conditions: components["schemas"]["ConditionInfo"][];
+      /** Presets */
+      presets: components["schemas"]["Preset"][];
+      /**
+       * Strategies
+       * @description Saved strategies (incubated)
+       */
+      strategies: components["schemas"]["StrategyChoice"][];
+      /** Signals Available */
+      signals_available: boolean;
+      /** Mail Configured */
+      mail_configured: boolean;
+    };
+    /** AlertRuleCreate */
+    AlertRuleCreate: {
+      /**
+       * Name
+       * @description Shown in the app and the email; blank: generated
+       * @default
+       */
+      name?: string;
+      condition: components["schemas"]["AlertCondition"];
+      /**
+       * Symbol
+       * @description One instrument; null: every instrument on My instruments
+       */
+      symbol?: string | null;
+      /** @default byma */
+      market?: components["schemas"]["Market"];
+      /**
+       * Strategy Key
+       * @description For strategy_failed
+       */
+      strategy_key?: string | null;
+      /**
+       * Value
+       * @description Price, fraction (0.05 = 5%) or count, depending on condition
+       */
+      value?: number | null;
+      /**
+       * Email
+       * @description Also listed in the weekly email
+       * @default true
+       */
+      email?: boolean;
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled?: boolean;
+      /**
+       * Origin
+       * @description Where the alert was added from
+       * @default manual
+       */
+      origin?: string;
+    };
+    /** AlertRuleRead */
+    AlertRuleRead: {
+      /**
+       * Name
+       * @description Shown in the app and the email; blank: generated
+       * @default
+       */
+      name: string;
+      condition: components["schemas"]["AlertCondition"];
+      /**
+       * Symbol
+       * @description One instrument; null: every instrument on My instruments
+       */
+      symbol: string | null;
+      /** @default byma */
+      market: components["schemas"]["Market"];
+      /**
+       * Strategy Key
+       * @description For strategy_failed
+       */
+      strategy_key: string | null;
+      /**
+       * Value
+       * @description Price, fraction (0.05 = 5%) or count, depending on condition
+       */
+      value: number | null;
+      /**
+       * Email
+       * @description Also listed in the weekly email
+       * @default true
+       */
+      email: boolean;
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+      /**
+       * Origin
+       * @description Where the alert was added from
+       * @default manual
+       */
+      origin: string;
+      /** Id */
+      id: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Checked At */
+      checked_at: string | null;
+      /** Holding */
+      holding: string[];
+    };
     /**
      * Allocation
      * @description Drift from the target mix, concentration and the review calendar.
@@ -1302,6 +1697,44 @@ export interface components {
        */
       passed: boolean | null;
     };
+    /**
+     * ClosedTrade
+     * @description A sell and what it realized.
+     */
+    ClosedTrade: {
+      /** Symbol */
+      symbol: string;
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Quantity */
+      quantity: number;
+      /** Price */
+      price: number;
+      /**
+       * Cost Price
+       * @description Average cost of the units sold
+       */
+      cost_price: number;
+      /**
+       * Gain
+       * @description (price - cost) x quantity - fees
+       */
+      gain: number;
+      /**
+       * Gain Return
+       * @description Gain / cost of the units sold
+       */
+      gain_return: number | null;
+      currency: components["schemas"]["Currency"];
+      /**
+       * Held Days
+       * @description Since the first buy of the lot
+       */
+      held_days: number | null;
+    };
     /** Column */
     Column: {
       /** Name */
@@ -1352,6 +1785,39 @@ export interface components {
       key: string;
       /** Weight */
       weight: number;
+    };
+    /** ConditionInfo */
+    ConditionInfo: {
+      condition: components["schemas"]["AlertCondition"];
+      /** Label */
+      label: string;
+      /** Description */
+      description: string;
+      /**
+       * Scope
+       * @default instrument
+       * @enum {string}
+       */
+      scope: "instrument" | "strategy";
+      /**
+       * Unit
+       * @description Of the rule's value; null: no value
+       */
+      unit: ("price" | "fraction" | "count") | null;
+      /** Default */
+      default: number | null;
+      /**
+       * Needs Position
+       * @description Only fires on held instruments
+       * @default false
+       */
+      needs_position: boolean;
+      /**
+       * Needs Signals
+       * @description Needs the positive / neutral / negative indicator counts
+       * @default false
+       */
+      needs_signals: boolean;
     };
     /**
      * Confidence
@@ -1589,6 +2055,24 @@ export interface components {
      * @enum {string}
      */
     Currency: "ARS" | "USD";
+    /** CurrencyTotal */
+    CurrencyTotal: {
+      /** Currency */
+      currency: string;
+      /**
+       * Cost
+       * @description Average cost of what is held
+       */
+      cost: number;
+      /** Market Value */
+      market_value: number;
+      /** Unrealized */
+      unrealized: number;
+      /** Realized */
+      realized: number;
+      /** Result */
+      result: number;
+    };
     /** CurvePoint */
     CurvePoint: {
       /**
@@ -1921,6 +2405,16 @@ export interface components {
       neutral: number;
       /** Negative */
       negative: number;
+    };
+    /** HorizonReturn */
+    HorizonReturn: {
+      /**
+       * Days
+       * @description Trading days back
+       */
+      days: number;
+      /** Value */
+      value: number | null;
     };
     /** Incubation */
     Incubation: {
@@ -2258,6 +2752,129 @@ export interface components {
        */
       percent: boolean;
     };
+    /**
+     * InstrumentLine
+     * @description One row of My instruments.
+     */
+    InstrumentLine: {
+      /** Symbol */
+      symbol: string;
+      market: components["schemas"]["Market"];
+      /** Name */
+      name: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "held" | "closed" | "watching";
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /** Currency */
+      currency: string;
+      /**
+       * Trade Date
+       * @description Of the latest close
+       */
+      trade_date: string | null;
+      /** Close */
+      close: number | null;
+      /** Daily Return */
+      daily_return: number | null;
+      /** Trend */
+      trend: ("up" | "down" | "mixed") | null;
+      /** Above Long Average */
+      above_long_average: boolean | null;
+      /** Long Average Rising */
+      long_average_rising: boolean | null;
+      /** From High */
+      from_high: number | null;
+      /** Signals Positive */
+      signals_positive: number | null;
+      /** Signals Neutral */
+      signals_neutral: number | null;
+      /** Signals Negative */
+      signals_negative: number | null;
+      /**
+       * Quantity
+       * @default 0
+       */
+      quantity: number;
+      /** Average Cost */
+      average_cost: number | null;
+      /** Target Price */
+      target_price: number | null;
+      /** Held Since */
+      held_since: string | null;
+      /** Market Value */
+      market_value: number | null;
+      /**
+       * Unrealized
+       * @description (close - average cost) x quantity
+       */
+      unrealized: number | null;
+      /** Unrealized Return */
+      unrealized_return: number | null;
+      /**
+       * Realized
+       * @description Gains realized by sells
+       * @default 0
+       */
+      realized: number;
+      /**
+       * Result
+       * @description Realized + unrealized
+       */
+      result: number | null;
+      /**
+       * Alert Rules
+       * @description Enabled alerts that cover the instrument
+       * @default 0
+       */
+      alert_rules: number;
+      last_alert: components["schemas"]["AlertEventRead"] | null;
+    };
+    /**
+     * InstrumentSummary
+     * @description The Summary tab of one instrument.
+     */
+    InstrumentSummary: {
+      line: components["schemas"]["InstrumentLine"];
+      /**
+       * Tracked
+       * @description On My instruments
+       */
+      tracked: boolean;
+      /**
+       * Watched Id
+       * @description Watchlist row, to remove it
+       */
+      watched_id: number | null;
+      /** Returns */
+      returns: components["schemas"]["HorizonReturn"][];
+      /**
+       * Thesis
+       * @default
+       */
+      thesis: string;
+      /**
+       * History
+       * @description Result day by day
+       */
+      history: components["schemas"]["ResultPoint"][];
+      /** Trades */
+      trades: components["schemas"]["TradeRead"][];
+      /** Closed Trades */
+      closed_trades: components["schemas"]["ClosedTrade"][];
+      /** Rules */
+      rules: components["schemas"]["AlertRuleRead"][];
+      /** Events */
+      events: components["schemas"]["AlertEventRead"][];
+      /** Signals Available */
+      signals_available: boolean;
+    };
     /** InvestmentStrategy */
     "InvestmentStrategy-Input": {
       /**
@@ -2506,6 +3123,11 @@ export interface components {
      */
     MappingOrigin: "auto" | "manual";
     /**
+     * Market
+     * @enum {string}
+     */
+    Market: "byma" | "us";
+    /**
      * Method
      * @enum {string}
      */
@@ -2531,6 +3153,25 @@ export interface components {
       calmar: number | null;
       /** Total Return */
       total_return: number | null;
+    };
+    /** Overview */
+    Overview: {
+      /** As Of */
+      as_of: string | null;
+      /**
+       * Signals Available
+       * @description analytics.indicators has the positive / neutral / negative counts
+       */
+      signals_available: boolean;
+      /** Instruments */
+      instruments: components["schemas"]["InstrumentLine"][];
+      /** Totals */
+      totals: components["schemas"]["CurrencyTotal"][];
+      /**
+       * Closed Trades
+       * @description Newest first
+       */
+      closed_trades: components["schemas"]["ClosedTrade"][];
     };
     /**
      * Pane
@@ -2904,6 +3545,26 @@ export interface components {
        */
       dividend_tax_usd: number | null;
     };
+    /**
+     * Preset
+     * @description A ready-made alert: one click adds it for one instrument or all of My instruments.
+     */
+    Preset: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Description */
+      description: string;
+      condition: components["schemas"]["AlertCondition"];
+      /** Value */
+      value: number | null;
+      /**
+       * Source
+       * @description The rule of the app it comes from
+       */
+      source: string;
+    };
     /** Preview */
     Preview: {
       summary: components["schemas"]["Summary"];
@@ -3010,6 +3671,36 @@ export interface components {
        * @description Reading time at 200 words per minute
        */
       minutes: number;
+    };
+    /** ResultPoint */
+    ResultPoint: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Quantity */
+      quantity: number;
+      /**
+       * Value
+       * @description Quantity x close
+       */
+      value: number;
+      /**
+       * Cost
+       * @description Average cost of the units held
+       */
+      cost: number;
+      /**
+       * Realized
+       * @description Gains realized up to the day
+       */
+      realized: number;
+      /**
+       * Result
+       * @description Realized + value - cost
+       */
+      result: number;
     };
     /** Review */
     Review: {
@@ -3220,7 +3911,8 @@ export interface components {
       | "positions"
       | "discipline"
       | "strategies"
-      | "trends";
+      | "trends"
+      | "alerts";
     /**
      * SectionReport
      * @description One section as filled in; only the field of its kind is set.
@@ -3260,6 +3952,11 @@ export interface components {
        * @description Live tracks of the saved strategies
        */
       incubations: components["schemas"]["Incubation"][];
+      /**
+       * Alerts
+       * @description Alerts that fired in the last week
+       */
+      alerts: components["schemas"]["AlertEventRead"][];
     };
     /** SendResult */
     SendResult: {
@@ -3601,6 +4298,13 @@ export interface components {
        * @description Return of each month (detail pages only)
        */
       monthly: components["schemas"]["PeriodReturn"][];
+    };
+    /** StrategyChoice */
+    StrategyChoice: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
     };
     /** StrategyComparison */
     StrategyComparison: {
@@ -4189,6 +4893,43 @@ export interface components {
      * @enum {string}
      */
     VolatilityRegime: "low" | "normal" | "high";
+    /** WatchedInstrumentCreate */
+    WatchedInstrumentCreate: {
+      /**
+       * Symbol
+       * @description BYMA or Yahoo ticker
+       */
+      symbol: string;
+      /** @default byma */
+      market?: components["schemas"]["Market"];
+      /**
+       * Note
+       * @default
+       */
+      note?: string;
+    };
+    /** WatchedInstrumentRead */
+    WatchedInstrumentRead: {
+      /**
+       * Symbol
+       * @description BYMA or Yahoo ticker
+       */
+      symbol: string;
+      /** @default byma */
+      market: components["schemas"]["Market"];
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /** Id */
+      id: number;
+      /**
+       * Added At
+       * Format: date-time
+       */
+      added_at: string;
+    };
     /** Weight */
     Weight: {
       /** Symbol */
@@ -6109,6 +6850,371 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  overview_api_instruments_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Overview"];
+        };
+      };
+    };
+  };
+  watch_api_instruments_watch_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WatchedInstrumentCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WatchedInstrumentRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unwatch_api_instruments_watch__watched_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        watched_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  instrument_summary_api_instruments__symbol__get: {
+    parameters: {
+      query?: {
+        market?: components["schemas"]["Market"] | null;
+      };
+      header?: never;
+      path: {
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstrumentSummary"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  options_api_alerts_options_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertOptions"];
+        };
+      };
+    };
+  };
+  list_rules_api_alerts_rules_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRuleRead"][];
+        };
+      };
+    };
+  };
+  create_rule_api_alerts_rules_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AlertRuleCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRuleRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_rule_api_alerts_rules__rule_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        rule_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AlertRuleCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertRuleRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_rule_api_alerts_rules__rule_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        rule_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_events_api_alerts_events_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertEventRead"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unseen_api_alerts_unseen_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": number;
+        };
+      };
+    };
+  };
+  mark_seen_api_alerts_events_seen_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": number[] | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  check_api_alerts_check_post: {
+    parameters: {
+      query?: {
+        email?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertCheckResult"];
         };
       };
       /** @description Validation Error */

@@ -26,6 +26,7 @@ class SectionKind(enum.StrEnum):
     discipline = "discipline"
     strategies = "strategies"
     trends = "trends"
+    alerts = "alerts"
 
 
 PORTFOLIO_KINDS = (SectionKind.allocation, SectionKind.positions, SectionKind.discipline)
@@ -213,6 +214,7 @@ DEFAULT_PROFILES = [
 ]
 
 DEFAULT_SECTIONS = [
+    Section(kind=SectionKind.alerts, title="Your alerts this week", limit=15),
     Section(kind=SectionKind.allocation, title="Your allocation", limit=10),
     Section(kind=SectionKind.positions, title="Your holdings", limit=15),
     Section(kind=SectionKind.overview, title="Markets at a glance", limit=10),

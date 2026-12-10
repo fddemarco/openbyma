@@ -280,3 +280,112 @@ class StrategyIncubationRow(SQLModel, table=True):
     key: str = Field(index=True, unique=True)
     fingerprint: str
     started_on: date
+
+
+class Market(StrEnum):
+    byma = "byma"  # BYMA candles, in pesos (stocks and CEDEARs)
+    us = "us"  # Yahoo candles, in dollars
+
+
+class WatchedInstrumentBase(SQLModel):
+    symbol: str = Field(description="BYMA or Yahoo ticker")
+    market: Market = Market.byma
+    note: str = ""
+
+
+class WatchedInstrument(WatchedInstrumentBase, table=True):
+    """An instrument tracked on My instruments without holding or trading it."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    added_at: datetime = Field(default_factory=utcnow)
+
+
+class WatchedInstrumentCreate(WatchedInstrumentBase):
+    pass
+
+
+class WatchedInstrumentRead(WatchedInstrumentBase):
+    model_config = SQLMODEL_READ_CONFIG
+
+    id: int
+    added_at: datetime
+
+
+class AlertCondition(StrEnum):
+    price_above = "price_above"
+    price_below = "price_below"
+    move_up = "move_up"
+    move_down = "move_down"
+    trend_up = "trend_up"
+    trend_down = "trend_down"
+    strong_trend = "strong_trend"
+    below_cost = "below_cost"
+    above_cost = "above_cost"
+    target_hit = "target_hit"
+    signals_negative = "signals_negative"
+    signals_mostly_positive = "signals_mostly_positive"
+    signals_mostly_negative = "signals_mostly_negative"
+    strategy_failed = "strategy_failed"
+
+
+class AlertRuleBase(SQLModel):
+    name: str = Field(default="", description="Shown in the app and the email; blank: generated")
+    condition: AlertCondition
+    symbol: str | None = Field(
+        default=None, description="One instrument; null: every instrument on My instruments"
+    )
+    market: Market = Market.byma
+    strategy_key: str | None = Field(default=None, description="For strategy_failed")
+    value: float | None = Field(
+        default=None, description="Price, fraction (0.05 = 5%) or count, depending on condition"
+    )
+    email: bool = Field(default=True, description="Also listed in the weekly email")
+    enabled: bool = True
+    origin: str = Field(default="manual", description="Where the alert was added from")
+
+
+class AlertRule(AlertRuleBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    checked_at: datetime | None = None
+    holding: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+        description="Symbols whose condition held at the last check (alerts fire on entry)",
+    )
+
+
+class AlertRuleCreate(AlertRuleBase):
+    pass
+
+
+class AlertRuleRead(AlertRuleBase):
+    model_config = SQLMODEL_READ_CONFIG
+
+    id: int
+    created_at: datetime
+    checked_at: datetime | None
+    holding: list[str]
+
+
+class AlertEventBase(SQLModel):
+    rule_id: int = Field(index=True)
+    rule_name: str
+    condition: AlertCondition
+    symbol: str = Field(index=True, description="Instrument, or the strategy key")
+    market_date: date | None = Field(default=None, description="Date of the data that fired it")
+    observed: float | None = Field(default=None, description="The value that crossed the rule")
+    message: str
+    seen: bool = False
+
+
+class AlertEvent(AlertEventBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class AlertEventRead(AlertEventBase):
+    model_config = SQLMODEL_READ_CONFIG
+
+    id: int
+    created_at: datetime

@@ -87,6 +87,7 @@ class SummaryBuilder:
         playbook: Sequence[strategies.InvestmentStrategy] = strategies.BUILTIN,
         app_url: str | None = None,
         incubations: Mapping[str, pendulum.Date] | None = None,
+        alert_events: Sequence[models.AlertEventRead] = (),
     ) -> None:
         self.store = store
         self.mapping = mapping
@@ -95,6 +96,7 @@ class SummaryBuilder:
         self.playbook = playbook
         self.app_url = app_url.rstrip("/") if app_url else None
         self.incubations = dict(incubations or {})
+        self.alert_events = list(alert_events)
 
     def build(self, spec: template.Template) -> report.Summary:
         criteria = spec.criteria
@@ -110,6 +112,12 @@ class SummaryBuilder:
             if not section.enabled:
                 continue
             filled = report.SectionReport(kind=section.kind, title=section.title)
+            if section.kind is template.SectionKind.alerts:
+                filled.alerts = self.alert_events[: section.limit]
+                if not filled.alerts:
+                    filled.notes.append("No alert fired this week.")
+                sections.append(filled)
+                continue
             if section.kind in (*template.PORTFOLIO_KINDS, template.SectionKind.strategies):
                 review = review or self.review(criteria)
                 if section.kind is template.SectionKind.strategies:

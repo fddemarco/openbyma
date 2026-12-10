@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api } from "@/lib/api/client";
 import { CATALOG, TARGETS, bar } from "@/test/indicatorData";
+import { ALERT_OPTIONS, instrumentSummary } from "@/test/instrumentData";
 import TickerView from "@/views/TickerView.vue";
 
 const chart = vi.hoisted(() => ({
@@ -45,6 +46,8 @@ beforeEach(() => {
   vi.mocked(api.GET).mockImplementation((async (path: string) => {
     if (path === "/api/indicators/catalog") return { data: CATALOG };
     if (path === "/api/indicators/{symbol}/targets") return { data: TARGETS };
+    if (path === "/api/instruments/{symbol}") return { data: instrumentSummary() };
+    if (path === "/api/alerts/options") return { data: ALERT_OPTIONS };
     return {
       data: {
         symbol: "GGAL",
@@ -116,4 +119,23 @@ it("asks for targets with the method, confidence and date in the URL", async () 
       params: { query: { method: "atr", confidence: 0.9, as_of: "2026-10-01" } },
     });
   });
+});
+
+it("shows the Summary tab with results, signals and alerts", async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/indicators/:symbol", component: TickerView }],
+  });
+  await router.push("/indicators/GGAL?tab=summary");
+  render(TickerView, { global: { plugins: [router] } });
+  expect(await screen.findByText("My results")).toBeTruthy();
+  expect(screen.queryByText("Latest readings")).toBeNull();
+  expect(screen.getByLabelText("5 positive, 2 neutral, 1 negative indicators")).toBeTruthy();
+  expect(screen.getByText(/Thesis: Banks rerate/)).toBeTruthy();
+  expect(screen.getByText("holds now")).toBeTruthy();
+  expect(screen.getByText(/Alert at the sell target/)).toBeTruthy();
+  // The result chart: the result line, then the realized line.
+  expect(seriesKinds()).toEqual(["Line", "Line"]);
+  await fireEvent.click(screen.getByRole("tab", { name: "Chart and indicators" }));
+  expect(await screen.findByText("Latest readings")).toBeTruthy();
 });

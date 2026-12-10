@@ -8,6 +8,7 @@ writer process per file.
     uv run python -m scripts.load_byma yahoo --top 500 --budget-minutes 30
     uv run python -m scripts.load_byma cedears-sync
     uv run python -m scripts.load_byma indicators
+    uv run python -m scripts.load_byma alerts --send
     uv run python -m scripts.load_byma summary --send
 """
 
@@ -21,7 +22,7 @@ import typer
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from app import cedears, db, holdings, market, strategies, summary, warehouse
+from app import alerts, cedears, db, holdings, market, strategies, summary, warehouse
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.etl import create_run, execute_run
@@ -259,6 +260,30 @@ def indicators(
     load("indicators", {"benchmark": benchmark}, dataset, full_refresh=False)
 
 
+@cli.command("alerts")
+def check_alerts(
+    send: Annotated[
+        bool, typer.Option(help="Email the alerts that fire (GMAIL_USER, GMAIL_APP_PASSWORD).")
+    ] = False,
+    verbose: Verbose = False,
+) -> None:
+    """Check the alert rules (edited on the Alerts page) against the loaded data."""
+    setup_logging(verbose)
+    init_db()
+    settings = get_settings()
+    with Session(get_engine()) as session:
+        rules = alerts.AlertStore(session).rules()
+        fired = alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
+    for event in fired:
+        typer.echo(event.message)
+    typer.echo(f"{len(fired)} alerts fired from {sum(rule.enabled for rule in rules)} rules")
+    recipients = summary.recipients_from(settings.gmail_user, settings.summary_recipients)
+    if send and fired and settings.gmail_user and settings.gmail_app_password:
+        mailer = summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
+        sent = alerts.send(fired, rules, mailer, recipients, settings.app_url)
+        typer.echo(f"emailed {sent} alerts to {', '.join(recipients)}")
+
+
 @cli.command("summary")
 def weekly_summary(
     send: Annotated[bool, typer.Option(help="Email it (GMAIL_USER, GMAIL_APP_PASSWORD).")] = False,
@@ -270,11 +295,14 @@ def weekly_summary(
     init_db()
     settings = get_settings()
     with Session(get_engine()) as session:
+        if send:
+            alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
         spec = summary.TemplateStore(session).load()
         mapping = list(session.exec(select(CedearMapping)).all())
         book = holdings.load_book(session)
         playbook = strategies.StrategyStore(session).all()
         incubations = strategies.IncubationStore(session).started()
+        alert_events = alerts.for_email(session)
     filled = summary.SummaryBuilder(
         warehouse.get_warehouse(),
         mapping,
@@ -283,6 +311,7 @@ def weekly_summary(
         playbook,
         settings.app_url,
         incubations,
+        alert_events,
     )
     rendered = summary.render(filled.build(spec))
     if out:

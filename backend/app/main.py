@@ -10,12 +10,14 @@ from app.config import get_settings
 from app.db import init_db
 from app.logs import configure_logging
 from app.routers import (
+    alerts,
     calendar,
     cedears,
     data,
     health,
     holdings,
     indicators,
+    instruments,
     pipelines,
     portfolio,
     runs,
@@ -65,6 +67,8 @@ def create_app() -> FastAPI:
         holdings,
         strategies,
         sync,
+        instruments,
+        alerts,
     ):
         api.include_router(module.router)
     app.include_router(api)

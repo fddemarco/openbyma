@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import AddAlert from "@/components/AddAlert.vue";
 import {
   api,
   errorMessage,
@@ -10,6 +11,7 @@ import {
 import {
   NOTABLE_RANKS,
   NUMBER_FIELDS,
+  SECTION_ALERTS,
   SECTION_HELP,
   THRESHOLD_FIELDS,
   moveItem,
@@ -250,7 +252,18 @@ onMounted(load);
                   &darr;
                 </button>
               </div>
-              <p class="mt-1 text-xs text-ink-2">{{ SECTION_HELP[section.kind] }}</p>
+              <div class="mt-1 flex items-start gap-2">
+                <p class="flex-1 text-xs text-ink-2">{{ SECTION_HELP[section.kind] }}</p>
+                <AddAlert
+                  v-if="SECTION_ALERTS[section.kind]"
+                  origin="summary"
+                  small
+                  :preset-keys="
+                    SECTION_ALERTS[section.kind]?.length ? SECTION_ALERTS[section.kind] : undefined
+                  "
+                  button-label="Alert me"
+                />
+              </div>
             </li>
           </ol>
         </div>

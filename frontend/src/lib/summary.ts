@@ -2,6 +2,8 @@
 import type { SummaryCriteria, SummarySection } from "@/lib/api/client";
 
 export const SECTION_HELP: Record<SummarySection["kind"], string> = {
+  alerts:
+    "Alerts that fired in the last week, from the rules on the Alerts page that are set to show in the email. The weekly send checks every rule first.",
   overview: "Benchmarks (index, sector and metal ETFs) and the Merval over each horizon.",
   notable:
     "The liquid stocks that stand out by the chosen criterion; stocks that move together are shown as one group.",
@@ -22,6 +24,16 @@ export const SECTION_HELP: Record<SummarySection["kind"], string> = {
     "Every strategy replayed on your holdings over the last years, risk first (drawdown, volatility, then return and the gap to the benchmark), plus the live track of each strategy you saved and whether it broke its failure rule.",
   trends:
     "Liquid stocks above a rising 200-day average and near their 250-day high, nearest first. Context for a watchlist: the 52-week-high effect is real but small and noisy, so this is not a buy list.",
+};
+
+/** One-click alerts that follow a section's rule, offered next to the section. */
+export const SECTION_ALERTS: Partial<Record<SummarySection["kind"], string[]>> = {
+  alerts: [],
+  overview: ["trend_down"],
+  notable: ["big_fall"],
+  trends: ["strong_trend"],
+  positions: ["target_hit", "below_cost"],
+  discipline: ["below_cost"],
 };
 
 type ThresholdKey = keyof SummaryCriteria["portfolio"];

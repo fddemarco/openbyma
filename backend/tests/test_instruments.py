@@ -1,0 +1,181 @@
+from typing import Any
+
+import pendulum
+import pytest
+from fastapi.testclient import TestClient
+
+from app import instruments, models
+from tests import portfolio_fixtures
+
+DAYS = portfolio_fixtures.trading_days()
+
+
+@pytest.fixture
+def seeded(client: TestClient) -> TestClient:
+    return portfolio_fixtures.prepare(client)
+
+
+def post(client: TestClient, path: str, **fields: object) -> dict[str, Any]:
+    response = client.post(path, json=fields)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def trade(
+    day: pendulum.Date,
+    side: str,
+    quantity: float,
+    price: float,
+    fees: float = 0,
+    cost_price: float | None = None,
+) -> models.TradeRead:
+    return models.TradeRead(
+        id=int(price),
+        trade_date=day,
+        symbol="GGAL",
+        side=models.TradeSide(side),
+        quantity=quantity,
+        price=price,
+        fees=fees,
+        cost_price=cost_price,
+    )
+
+
+def test_ledger_uses_the_average_cost() -> None:
+    day = pendulum.date(2026, 3, 2)
+    book = instruments.Ledger(
+        "GGAL",
+        [
+            trade(day, "buy", 10, 100, fees=10),
+            trade(day.add(days=1), "buy", 10, 200),
+            trade(day.add(days=30), "sell", 5, 300, fees=5),
+        ],
+    )
+    position = book.position()
+    # Cost 3010 for 20 units: 150.5 each; selling 5 at 300 realizes 5 x 149.5 - 5.
+    assert position.quantity == 15
+    assert position.average_cost() == pytest.approx(150.5)
+    assert position.realized == pytest.approx(742.5)
+    (closed,) = book.closed()
+    assert closed.held_days == 30
+    assert closed.gain_return == pytest.approx(742.5 / (5 * 150.5))
+
+
+def test_ledger_takes_the_cost_saved_on_a_sell() -> None:
+    day = pendulum.date(2026, 3, 2)
+    book = instruments.Ledger("GGAL", [trade(day, "sell", 2, 120, cost_price=100)])
+    assert book.position().realized == pytest.approx(40)
+    assert book.position().quantity == 0
+
+
+def test_ledger_history_marks_to_the_closes() -> None:
+    day = pendulum.date(2026, 3, 2)
+    book = instruments.Ledger(
+        "GGAL", [trade(day, "buy", 10, 100), trade(day.add(days=2), "sell", 10, 130)]
+    )
+    closes = [
+        instruments.Close(trade_date=day.subtract(days=1), close=90),
+        instruments.Close(trade_date=day, close=110),
+        instruments.Close(trade_date=day.add(days=1), close=120),
+        instruments.Close(trade_date=day.add(days=2), close=130),
+    ]
+    points = book.history(closes)
+    assert [point.result for point in points] == [100, 200, 300]
+    assert points[-1].quantity == 0 and points[-1].realized == 300
+
+
+def test_trend_and_strong_trend_follow_the_summary_rules() -> None:
+    rising = [instruments.Close(trade_date=DAYS[-1], close=300 - i) for i in range(260)]
+    found = instruments.snapshot_of("X", models.Market.byma, rising)
+    assert found.trend == "up"
+    assert found.above_long_average and found.long_average_rising
+    assert found.from_high == 0
+    assert found.returns[0].days == 5 and found.returns[0].value == pytest.approx(300 / 295 - 1)
+    assert found.returns[-1].value == pytest.approx(300 / 48 - 1)
+    short = instruments.snapshot_of("X", models.Market.byma, rising[:30])
+    assert short.trend is None and short.long_average_rising is None
+    assert short.returns[-1].value is None
+    assert instruments.trend_of([1.0] * 10) is None
+
+
+def fill(client: TestClient) -> None:
+    post(
+        client,
+        "/api/holdings",
+        symbol="GGAL",
+        kind="byma",
+        sleeve="local_stocks",
+        quantity=100,
+        cost_price=6000,
+        bought_on=DAYS[100].isoformat(),
+        target_price=7000,
+    )
+    post(
+        client,
+        "/api/holdings/trades",
+        trade_date=DAYS[50].isoformat(),
+        symbol="AAPL",
+        side="buy",
+        quantity=10,
+        price=10_000,
+    )
+    post(
+        client,
+        "/api/holdings/trades",
+        trade_date=DAYS[250].isoformat(),
+        symbol="AAPL",
+        side="sell",
+        quantity=10,
+        price=15_000,
+        fees=100,
+    )
+    post(client, "/api/instruments/watch", symbol=" spy ", market="us", note="core ETF")
+
+
+def test_my_instruments_list_holdings_trades_and_the_watchlist(seeded: TestClient) -> None:
+    fill(seeded)
+    body = seeded.get("/api/instruments").json()
+    lines = {line["symbol"]: line for line in body["instruments"]}
+    assert list(lines) == ["GGAL", "AAPL", "SPY"]
+    ggal, aapl, spy = lines["GGAL"], lines["AAPL"], lines["SPY"]
+    assert ggal["status"] == "held" and ggal["trend"] == "up"
+    assert ggal["close"] == pytest.approx(7500)
+    assert ggal["unrealized"] == pytest.approx(150_000)
+    assert ggal["unrealized_return"] == pytest.approx(0.25)
+    assert aapl["status"] == "closed" and aapl["realized"] == pytest.approx(49_900)
+    assert aapl["market_value"] is None
+    assert spy["status"] == "watching" and spy["currency"] == "USD" and spy["note"] == "core ETF"
+    assert body["signals_available"] is False and ggal["signals_positive"] is None
+    (ars,) = [total for total in body["totals"] if total["currency"] == "ARS"]
+    assert ars["result"] == pytest.approx(199_900)
+    assert body["closed_trades"][0]["symbol"] == "AAPL"
+
+
+def test_summary_tab_has_the_history_and_trades(seeded: TestClient) -> None:
+    fill(seeded)
+    body = seeded.get("/api/instruments/aapl").json()
+    assert body["tracked"] is True and body["line"]["status"] == "closed"
+    assert len(body["trades"]) == 2 and body["closed_trades"][0]["gain"] == pytest.approx(49_900)
+    history = body["history"]
+    assert history[0]["trade_date"] == DAYS[50].isoformat()
+    assert history[-1]["quantity"] == 0 and history[-1]["result"] == pytest.approx(49_900)
+    assert [item["days"] for item in body["returns"]] == list(instruments.HORIZONS)
+    held = seeded.get("/api/instruments/GGAL").json()
+    assert held["history"][0]["trade_date"] == DAYS[100].isoformat()
+    assert held["history"][-1]["result"] == pytest.approx(150_000)
+
+
+def test_summary_of_an_untracked_instrument(seeded: TestClient) -> None:
+    body = seeded.get("/api/instruments/TLT", params={"market": "us"}).json()
+    assert body["tracked"] is False and body["watched_id"] is None
+    assert body["line"]["close"] is not None and body["history"] == []
+
+
+def test_watchlist_add_update_and_remove(seeded: TestClient) -> None:
+    first = post(seeded, "/api/instruments/watch", symbol="ggal")
+    again = post(seeded, "/api/instruments/watch", symbol="GGAL", note="bank")
+    assert again["id"] == first["id"] and again["note"] == "bank"
+    assert seeded.post("/api/instruments/watch", json={"symbol": " "}).status_code == 422
+    assert seeded.delete(f"/api/instruments/watch/{first['id']}").status_code == 204
+    assert seeded.delete(f"/api/instruments/watch/{first['id']}").status_code == 404
+    assert seeded.get("/api/instruments").json()["instruments"] == []
