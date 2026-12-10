@@ -1,6 +1,7 @@
 """My instruments: holdings, traded and watched instruments, their results and alerts."""
 
 import fastapi
+import pydantic
 import sqlmodel
 
 from app import alerts, db, instruments, models, warehouse
@@ -10,12 +11,38 @@ router = fastapi.APIRouter(prefix="/instruments", tags=["instruments"])
 HISTORY_DAYS = 365
 
 
+class TrackedSymbol(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    symbol: str
+    market: models.Market
+    held: bool = pydantic.Field(description="A holding (watched ones may also be held)")
+    watched_id: int | None = pydantic.Field(description="Watchlist row, to remove it")
+
+
 @router.get("")
 def overview(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
 ) -> instruments.Overview:
     return alerts.tracker_for(session, store).overview()
+
+
+@router.get("/tracked")
+def tracked(
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+) -> list[TrackedSymbol]:
+    """The symbols on My instruments, without prices (for watch buttons and filters)."""
+    return [
+        TrackedSymbol(
+            symbol=item.symbol,
+            market=item.market,
+            held=item.holding is not None,
+            watched_id=item.watched.id if item.watched else None,
+        )
+        for item in alerts.tracker_for(session, store).tracked()
+    ]
 
 
 @router.post("/watch", status_code=201)

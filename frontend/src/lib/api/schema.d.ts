@@ -1022,6 +1022,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/instruments/tracked": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Tracked
+     * @description The symbols on My instruments, without prices (for watch buttons and filters).
+     */
+    get: operations["tracked_api_instruments_tracked_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/instruments/watch": {
     parameters: {
       query?: never;
@@ -4712,6 +4732,22 @@ export interface components {
       /** Bars */
       bars: components["schemas"]["IndicatorBar"][];
     };
+    /** TrackedSymbol */
+    TrackedSymbol: {
+      /** Symbol */
+      symbol: string;
+      market: components["schemas"]["Market"];
+      /**
+       * Held
+       * @description A holding (watched ones may also be held)
+       */
+      held: boolean;
+      /**
+       * Watched Id
+       * @description Watchlist row, to remove it
+       */
+      watched_id: number | null;
+    };
     /** TradeCreate */
     TradeCreate: {
       /**
@@ -6900,6 +6936,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Overview"];
+        };
+      };
+    };
+  };
+  tracked_api_instruments_tracked_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackedSymbol"][];
         };
       };
     };

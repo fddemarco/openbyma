@@ -48,6 +48,7 @@ export type TargetSet = Schemas["TargetSet"];
 export type Target = Schemas["Target"];
 export type TargetMethod = Schemas["Method"];
 export type SearchResult = Schemas["SearchResult"];
+export type TrackedSymbol = Schemas["TrackedSymbol"];
 export type Strategy = Schemas["Strategy"];
 export type StrategyInfo = Schemas["StrategyInfo"];
 export type UniverseFilter = Schemas["UniverseFilter"];

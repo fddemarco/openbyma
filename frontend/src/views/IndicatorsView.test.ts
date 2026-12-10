@@ -2,12 +2,13 @@ import { fireEvent, render, screen, within } from "@testing-library/vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api } from "@/lib/api/client";
+import { resetWatchlist } from "@/lib/watchlist";
 import { CATALOG, bar } from "@/test/indicatorData";
 import IndicatorsView from "@/views/IndicatorsView.vue";
 
 vi.mock("@/lib/api/client", async (original) => ({
   ...(await original<typeof import("@/lib/api/client")>()),
-  api: { GET: vi.fn() },
+  api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
 }));
 
 const rows = [
@@ -16,8 +17,14 @@ const rows = [
 ];
 
 beforeEach(() => {
-  vi.mocked(api.GET).mockImplementation((async (path: string) =>
-    path === "/api/indicators/catalog" ? { data: CATALOG } : { data: rows }) as never);
+  resetWatchlist();
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/api/indicators/catalog") return { data: CATALOG };
+    if (path === "/api/instruments/tracked")
+      return { data: [{ symbol: "GGAL", market: "byma", held: true, watched_id: null }] };
+    return { data: rows };
+  }) as never);
+  vi.mocked(api.POST).mockResolvedValue({ data: {} } as never);
 });
 
 async function renderView(query = "", expected = "GGAL") {
@@ -70,4 +77,18 @@ it("explains every indicator column from its name", async () => {
   expect(screen.getByRole("dialog", { name: /RSI 14/ }).textContent).toContain(
     "Above 70 overbought.",
   );
+});
+
+it("filters to My instruments and watches a ticker from the table", async () => {
+  const router = await renderView();
+  await fireEvent.click(screen.getByLabelText("My instruments only"));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.mine).toBe("1"));
+  await vi.waitFor(() => expect(tickers()).toEqual(["GGAL"]));
+  await fireEvent.click(screen.getByLabelText("My instruments only"));
+  await vi.waitFor(() => expect(tickers()).toEqual(["YPFD", "GGAL"]));
+
+  await fireEvent.click(screen.getByRole("button", { name: "Watch YPFD" }));
+  expect(api.POST).toHaveBeenCalledWith("/api/instruments/watch", {
+    body: { symbol: "YPFD", market: "byma", note: "" },
+  });
 });

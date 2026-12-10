@@ -2,10 +2,12 @@
 import { computed, ref, useId, watch } from "vue";
 import { useRouter } from "vue-router";
 import { api, type SearchResult } from "@/lib/api/client";
+import { useWatchlist } from "@/lib/watchlist";
 
 const DEBOUNCE_MS = 150;
 
 const router = useRouter();
+const watchlist = useWatchlist();
 const query = ref("");
 const results = ref<SearchResult[]>([]);
 const open = ref(false);
@@ -46,6 +48,11 @@ function choose(result: SearchResult | undefined) {
   router.push({ path: `/indicators/${result.symbol}`, query: { settlement: result.settlement } });
 }
 
+function toggleActive() {
+  const result = results.value[active.value];
+  if (result) watchlist.toggle(result.symbol);
+}
+
 function move(step: number) {
   if (!results.value.length) return;
   open.value = true;
@@ -55,7 +62,7 @@ function move(step: number) {
 function describe(result: SearchResult): string {
   return [result.name, result.local_symbol && `local ${result.local_symbol}`, result.panel]
     .filter(Boolean)
-    .join(" · ");
+    .join(" \u00b7 ");
 }
 </script>
 
@@ -77,6 +84,7 @@ function describe(result: SearchResult): string {
       @keydown.down.prevent="move(1)"
       @keydown.up.prevent="move(-1)"
       @keydown.enter.prevent="choose(results[active])"
+      @keydown.alt.w.prevent="toggleActive"
       @keydown.escape="open = false"
       @blur="open = false"
       @focus="open = results.length > 0"
@@ -103,12 +111,34 @@ function describe(result: SearchResult): string {
           <span class="font-semibold">{{ result.symbol }}</span>
           <span class="ml-2 text-xs text-ink-2">{{ describe(result) }}</span>
         </span>
-        <span
-          class="text-xs"
-          :class="result.has_indicators ? 'text-ink-2' : 'text-ink-3'"
-          :title="result.has_indicators ? 'Indicators available' : 'No indicators yet (no candles)'"
-          >{{ result.has_indicators ? "◆ indicators" : "◇ no data" }}</span
-        >
+        <span class="flex items-baseline gap-2">
+          <span
+            class="text-xs"
+            :class="result.has_indicators ? 'text-ink-2' : 'text-ink-3'"
+            :title="
+              result.has_indicators ? 'Indicators available' : 'No indicators yet (no candles)'
+            "
+            >{{ result.has_indicators ? "\u25c6 indicators" : "\u25c7 no data" }}</span
+          >
+          <button
+            type="button"
+            tabindex="-1"
+            :class="
+              watchlist.isWatched(result.symbol) ? 'text-accent' : 'text-ink-3 hover:text-ink'
+            "
+            :aria-pressed="watchlist.isWatched(result.symbol)"
+            :aria-label="`Watch ${result.symbol}`"
+            :title="
+              watchlist.isWatched(result.symbol)
+                ? 'On My instruments: click to stop watching'
+                : 'Watch on My instruments (Alt+W in the search box)'
+            "
+            @mousedown.prevent.stop="watchlist.toggle(result.symbol)"
+          >
+            <template v-if="watchlist.isWatched(result.symbol)">&#x2605;</template>
+            <template v-else>&#x2606;</template>
+          </button>
+        </span>
       </li>
     </ul>
   </div>
