@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web coverage test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
+.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web coverage test-live lint fmt gen-api build clean dbt-build byma-candles daily yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -65,6 +65,9 @@ dbt-build: ## Run dbt build directly (stop `make dev-api` first: DuckDB is singl
 
 byma-candles: ## Load BYMA candles (stop dev-api first), e.g. ARGS="--symbols GGAL --resolution D,5"
 	cd backend && uv run python -m scripts.load_byma candles $(ARGS)
+
+daily: ## The daily chain: BYMA candles, dbt build, indicators (stop dev-api first; skips non-trading days)
+	cd backend && uv run python -m scripts.load_byma daily $(ARGS)
 
 yahoo: ## Load Yahoo US candles, fundamentals and earnings (stop dev-api first), e.g. ARGS="--top 100"
 	cd backend && uv run python -m scripts.load_byma yahoo $(ARGS)

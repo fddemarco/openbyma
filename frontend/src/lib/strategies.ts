@@ -122,7 +122,8 @@ export const MORE_METRICS = [
     key: "turnover",
     signed: false,
     label: "Turnover / year",
-    definition: "Amount traded per year as a share of the portfolio.",
+    definition:
+      "One-way: what was sold (which equals what was bought) per year, as a share of the portfolio. Switching everything from one asset to another once a year is 100%.",
     percent: true,
   },
 ] as const satisfies readonly MetricInfo[];

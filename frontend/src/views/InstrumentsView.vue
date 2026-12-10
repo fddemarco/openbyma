@@ -36,6 +36,18 @@ const newNote = ref("");
 const lines = computed(() =>
   filterLines(overview.value?.instruments ?? [], status.value, query.value),
 );
+const totalCards = computed(() => {
+  const found = overview.value;
+  if (!found) return [];
+  const cards = found.totals.map((total) => ({
+    key: total.currency,
+    title: total.currency === "USD" ? "In dollars" : "In pesos",
+    total,
+  }));
+  if (found.total_usd && cards.length > 1)
+    cards.unshift({ key: "all", title: "Everything, in dollars", total: found.total_usd });
+  return cards;
+});
 const counts = computed(() => {
   const all = overview.value?.instruments ?? [];
   return {
@@ -89,10 +101,20 @@ onMounted(load);
 
     <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
 
-    <div v-if="overview?.totals.length" class="grid gap-3 md:grid-cols-2" data-testid="totals">
-      <section v-for="total in overview.totals" :key="total.currency" class="card text-sm">
+    <div v-if="totalCards.length" class="grid grid-cols-2 gap-3" data-testid="totals">
+      <section
+        v-for="{ key, title, total } in totalCards"
+        :key="key"
+        class="card text-sm"
+        :class="key === 'all' ? 'col-span-2' : ''"
+      >
         <h2 class="text-xs font-semibold tracking-wide text-ink-2 uppercase">
-          In {{ total.currency === "USD" ? "dollars" : "pesos" }}
+          <HelpTip
+            v-if="key === 'all'"
+            :label="title"
+            definition="Pesos and dollar lines together. Each trade and holding cost is converted at the MEP rate of its own day, and what you hold at the latest MEP, so a result in dollars leaves out the peso's fall."
+          />
+          <template v-else>{{ title }}</template>
         </h2>
         <dl class="mt-2 grid grid-cols-4 gap-2">
           <div>
@@ -191,7 +213,12 @@ onMounted(load);
               <th class="text-right">Held at cost</th>
               <th class="text-right">Unrealized</th>
               <th class="text-right">Realized</th>
-              <th class="text-right">Result</th>
+              <th class="text-right">
+                <HelpTip
+                  label="Result"
+                  definition="Realized + unrealized, in the instrument's currency. Below, for pesos lines: the result in dollars, each trade at the MEP rate of its day."
+                />
+              </th>
               <th>Alerts</th>
             </tr>
           </thead>
@@ -274,6 +301,16 @@ onMounted(load);
                   :value="line.result"
                   :text="line.status === 'watching' ? '-' : formatMoney(line.result, line.currency)"
                 />
+                <p
+                  v-if="line.currency !== 'USD' && line.result_usd !== null"
+                  class="text-xs"
+                  data-testid="usd-result"
+                >
+                  <SignedChange
+                    :value="line.result_usd"
+                    :text="formatMoney(line.result_usd, 'USD')"
+                  />
+                </p>
               </td>
               <td class="text-xs" @click.stop>
                 <div class="flex items-center gap-2">
@@ -379,6 +416,9 @@ onMounted(load);
             </td>
             <td class="text-right">
               <SignedChange :value="trade.gain" :text="formatMoney(trade.gain, trade.currency)" />
+              <p v-if="trade.currency !== 'USD' && trade.gain_usd !== null" class="text-xs">
+                <SignedChange :value="trade.gain_usd" :text="formatMoney(trade.gain_usd, 'USD')" />
+              </p>
             </td>
             <td class="text-right">
               <SignedChange :value="trade.gain_return" :text="formatPct(trade.gain_return)" />

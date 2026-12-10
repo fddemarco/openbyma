@@ -7,6 +7,7 @@ from app.strategies.backtest import (
     MIN_DAYS,
     Backtester,
     CurvePoint,
+    Prices,
     StrategyBacktest,
     Targets,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "AssetWeight",
     "BacktestMetrics",
     "Backtester",
+    "Prices",
     "Band",
     "ComponentWeight",
     "Confidence",

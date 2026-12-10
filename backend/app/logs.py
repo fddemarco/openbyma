@@ -7,14 +7,14 @@ from the ``app`` loggers while a pipeline runs, so they can be stored on the
 logging with ``extra=INCOMPLETE``; the run is then stored as ``partial``.
 """
 
+import contextlib
+import dataclasses
 import logging
 import logging.handlers
 from collections.abc import Generator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
 from typing import override
 
-from app.config import get_settings
+from app import config
 
 FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 APP_LOGGER = "app"
@@ -29,7 +29,7 @@ INCOMPLETE = {"incomplete": True}
 
 def configure_logging(level: str | None = None) -> None:
     """Idempotent: safe to call from the app factory, the CLI and tests."""
-    settings = get_settings()
+    settings = config.get_settings()
     app_logger = logging.getLogger(APP_LOGGER)
     app_logger.setLevel((level or settings.log_level).upper())
     for handler in list(app_logger.handlers):
@@ -83,15 +83,15 @@ class WarningCollector(logging.Handler):
         return messages
 
 
-@dataclass
+@dataclasses.dataclass
 class RunLog:
     """What a run logged: its WARNING+ messages and whether data was left out."""
 
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[str] = dataclasses.field(default_factory=list)
     incomplete: bool = False
 
 
-@contextmanager
+@contextlib.contextmanager
 def capture_warnings() -> Generator[RunLog]:
     """Collect WARNING+ messages logged under ``app`` (from any thread).
 

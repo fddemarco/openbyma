@@ -4,6 +4,7 @@ import {
   conditionsFor,
   formatRuleValue,
   inputToValue,
+  unitSuffix,
   isDuplicate,
   presetsFor,
   ruleBody,
@@ -81,6 +82,17 @@ it("shows fractions as percent and reads them back", () => {
   expect(inputToValue(SIGNALS, "3")).toBeNull();
   expect(formatRuleValue(FRACTION, 0.25)).toBe("25%");
   expect(formatRuleValue(PRICE, 7000)).toBe("7,000.00");
+});
+
+it("words volume multiples and moving-average lengths", () => {
+  const spike = info({ condition: "volume_spike", unit: "multiple", default: 3 });
+  const average = info({ condition: "below_average", unit: "days", default: 200 });
+  expect(unitSuffix(spike)).toBe("x average volume");
+  expect(formatRuleValue(spike, 2.5)).toBe("2.5x");
+  expect(valueToInput(spike, 3)).toBe("3");
+  expect(unitSuffix(average)).toBe("days");
+  expect(formatRuleValue(average, 200)).toBe("200 days");
+  expect(inputToValue(average, "50")).toBe(50);
 });
 
 it("offers only the conditions that fit the target and the data", () => {

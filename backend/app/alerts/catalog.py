@@ -8,10 +8,13 @@ import pydantic
 from app import models
 
 Condition = models.AlertCondition
-Unit = Literal["price", "fraction", "count"]
+Unit = Literal["price", "fraction", "count", "multiple", "days"]
 Scope = Literal["instrument", "strategy"]
 
 STRONG_TREND_FROM_HIGH = 0.25
+VOLUME_SPIKE = 3.0
+CROSS_SHORT = 50
+CROSS_LONG = 200
 
 
 class ConditionInfo(pydantic.BaseModel):
@@ -144,6 +147,52 @@ CONDITIONS = [
         needs_signals=True,
     ),
     ConditionInfo(
+        condition=Condition.volume_spike,
+        label="Volume spike of at least",
+        description=(
+            "The latest session traded this many times the average volume of the 20 sessions "
+            "before it: news or a large holder moving. Check what happened before acting."
+        ),
+        unit="multiple",
+        default=VOLUME_SPIKE,
+    ),
+    ConditionInfo(
+        condition=Condition.above_average,
+        label="Closes above its moving average of",
+        description=(
+            "The close crosses above its simple average of this many days (10, 20, 50, 100, "
+            "150 or 200). On the first check it fires if the close is already above."
+        ),
+        unit="days",
+        default=CROSS_LONG,
+    ),
+    ConditionInfo(
+        condition=Condition.below_average,
+        label="Closes below its moving average of",
+        description=(
+            "The close crosses below its simple average of this many days (10, 20, 50, 100, "
+            "150 or 200). On the first check it fires if the close is already below."
+        ),
+        unit="days",
+        default=CROSS_LONG,
+    ),
+    ConditionInfo(
+        condition=Condition.golden_cross,
+        label="50-day average crosses above the 200-day",
+        description=(
+            "A golden cross. Slow by design: it confirms a trend months after it started. On "
+            "the first check it fires if the 50-day is already above."
+        ),
+    ),
+    ConditionInfo(
+        condition=Condition.death_cross,
+        label="50-day average crosses below the 200-day",
+        description=(
+            "A death cross: the trend has turned down for months. On the first check it fires "
+            "if the 50-day is already below."
+        ),
+    ),
+    ConditionInfo(
         condition=Condition.strategy_failed,
         label="Strategy fails its live check",
         description=(
@@ -196,6 +245,22 @@ PRESETS = [
         source="Portfolio rules: target reviews",
     ),
     Preset(
+        key="volume_spike",
+        label="Volume 3x the usual",
+        description="Tell me when a session trades three times its 20-session average volume.",
+        condition=Condition.volume_spike,
+        value=VOLUME_SPIKE,
+        source="Unusual volume",
+    ),
+    Preset(
+        key="below_200",
+        label="Falls below its 200-day average",
+        description="Tell me when the close crosses below its 200-day average.",
+        condition=Condition.below_average,
+        value=CROSS_LONG,
+        source="Weekly summary: trend (the long average)",
+    ),
+    Preset(
         key="signals_negative",
         label="Indicators mostly negative",
         description="Tell me when most of the decorrelated indicators read negative.",
@@ -213,6 +278,10 @@ def value_text(condition: models.AlertCondition, value: float | None) -> str:
         return f"{value * 100:.1f}%".replace(".0%", "%")
     if unit == "count":
         return f"{value:.0f}"
+    if unit == "multiple":
+        return f"{value:g}x"
+    if unit == "days":
+        return f"{value:.0f} days"
     return f"{value:,.2f}"
 
 

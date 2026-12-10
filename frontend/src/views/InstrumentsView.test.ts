@@ -53,6 +53,19 @@ it("shows prices and the total held in dollars at the MEP rate", async () => {
   expect(ggal!.textContent).toContain("\u22120.3%");
 });
 
+it("shows costs and results in dollars at the MEP of each trade's day", async () => {
+  await renderView();
+  const totals = screen.getByTestId("totals");
+  expect(within(totals).getByText("Everything, in dollars")).toBeTruthy();
+  expect(within(totals).getByText("US$ 1,600")).toBeTruthy();
+  const results = screen.getAllByTestId("usd-result");
+  expect(results.map((cell) => cell.textContent)).toEqual([
+    expect.stringContaining("US$ 50"),
+    expect.stringContaining("US$ 42"),
+  ]);
+  expect(within(screen.getByTestId("closed")).getByText("US$ 42")).toBeTruthy();
+});
+
 it("filters by status and opens the Summary tab on click", async () => {
   const router = await renderView();
   await fireEvent.click(screen.getByRole("tab", { name: /Sold/ }));

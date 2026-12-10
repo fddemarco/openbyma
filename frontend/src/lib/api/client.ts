@@ -8,6 +8,7 @@ export type Schemas = components["schemas"];
 export type Pipeline = Schemas["PipelineRead"];
 export type PipelineCreate = Schemas["PipelineCreate"];
 export type Run = Schemas["RunRead"];
+export type DailySchedule = Schemas["ScheduleRead"];
 export type RunStatus = Schemas["RunStatus"];
 export type Table = Schemas["Table"];
 export type TablePreview = Schemas["TablePreview"];

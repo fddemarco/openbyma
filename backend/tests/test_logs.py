@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 import responses
+import sqlmodel
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
@@ -200,3 +201,14 @@ def test_add_missing_columns_refuses_not_null_without_default(tmp_path: Path) ->
     )
     with pytest.raises(RuntimeError, match="make clean"):
         db.add_missing_columns(engine, metadata)
+
+
+def test_enum_statements_add_every_value_of_native_enums() -> None:
+    statements = db.enum_statements(sqlmodel.SQLModel.metadata)
+    assert "ALTER TYPE \"alertcondition\" ADD VALUE IF NOT EXISTS 'volume_spike'" in statements
+    assert "ALTER TYPE \"market\" ADD VALUE IF NOT EXISTS 'us'" in statements
+
+
+def test_enum_values_are_left_alone_on_sqlite(tmp_path: Path) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'x.sqlite'}")
+    db.add_missing_enum_values(engine)

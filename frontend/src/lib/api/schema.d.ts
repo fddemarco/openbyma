@@ -1235,6 +1235,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/schedule": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Status */
+    get: operations["status_api_schedule_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/schedule/run": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Now
+     * @description Run the chain now (any day), in the background; the Runs page shows each load.
+     */
+    post: operations["run_now_api_schedule_run_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1277,6 +1314,11 @@ export interface components {
       | "signals_negative"
       | "signals_mostly_positive"
       | "signals_mostly_negative"
+      | "volume_spike"
+      | "above_average"
+      | "below_average"
+      | "golden_cross"
+      | "death_cross"
       | "strategy_failed";
     /** AlertEventRead */
     AlertEventRead: {
@@ -1608,7 +1650,7 @@ export interface components {
       rebalances: number;
       /**
        * Turnover
-       * @description Traded amount per year / portfolio value
+       * @description One-way: what was sold (= what was bought) per year / portfolio value
        */
       turnover: number;
       /**
@@ -1715,6 +1757,28 @@ export interface components {
        */
       ratio_estimated?: boolean;
     };
+    /** ChainResult */
+    ChainResult: {
+      /**
+       * Market Date
+       * Format: date
+       */
+      market_date: string;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Finished At */
+      finished_at: string | null;
+      /**
+       * Success
+       * @default false
+       */
+      success: boolean;
+      /** Steps */
+      steps: components["schemas"]["Step"][];
+    };
     /** CheckResult */
     CheckResult: {
       /** Metric */
@@ -1771,6 +1835,11 @@ export interface components {
        * @description Since the first buy of the lot
        */
       held_days: number | null;
+      /**
+       * Gain Usd
+       * @description The gain in dollars: the sell and its cost each at the MEP of its day
+       */
+      gain_usd: number | null;
     };
     /** Column */
     Column: {
@@ -1840,7 +1909,7 @@ export interface components {
        * Unit
        * @description Of the rule's value; null: no value
        */
-      unit: ("price" | "fraction" | "count") | null;
+      unit: ("price" | "fraction" | "count" | "multiple" | "days") | null;
       /** Default */
       default: number | null;
       /**
@@ -2857,6 +2926,13 @@ export interface components {
       /** Signals Negative */
       signals_negative: number | null;
       /**
+       * Volume Ratio
+       * @description Latest volume / average volume of the 20 sessions before it
+       */
+      volume_ratio: number | null;
+      /** Moving Averages */
+      moving_averages: components["schemas"]["MovingAverage"][];
+      /**
        * Quantity
        * @default 0
        */
@@ -2892,6 +2968,23 @@ export interface components {
        * @description Realized + unrealized
        */
       result: number | null;
+      /**
+       * Average Cost Usd
+       * @description Dollar cost basis: each trade at the MEP rate of its day
+       */
+      average_cost_usd: number | null;
+      /** Unrealized Usd */
+      unrealized_usd: number | null;
+      /**
+       * Realized Usd
+       * @description Sells and their cost, each at the MEP rate of its own day
+       */
+      realized_usd: number | null;
+      /**
+       * Result Usd
+       * @description Realized + unrealized in dollars; None when a trade has no rate
+       */
+      result_usd: number | null;
       /**
        * Alert Rules
        * @description Enabled alerts that cover the instrument
@@ -2933,6 +3026,11 @@ export interface components {
        * @description Result day by day
        */
       history: components["schemas"]["ResultPoint"][];
+      /**
+       * History Usd
+       * @description Pesos instruments only: the result day by day in dollars (MEP)
+       */
+      history_usd: components["schemas"]["ResultPoint"][];
       /** Trades */
       trades: components["schemas"]["TradeRead"][];
       /** Closed Trades */
@@ -3028,7 +3126,7 @@ export interface components {
       trend_window?: number | null;
       /**
        * Cost Rate
-       * @description Cost of each trade as a fraction of the amount traded
+       * @description Cost of each trade, buys and sells alike, as a fraction of the amount traded
        * @default 0.006
        */
       cost_rate?: number;
@@ -3146,7 +3244,7 @@ export interface components {
       trend_window: number | null;
       /**
        * Cost Rate
-       * @description Cost of each trade as a fraction of the amount traded
+       * @description Cost of each trade, buys and sells alike, as a fraction of the amount traded
        * @default 0.006
        */
       cost_rate: number;
@@ -3223,6 +3321,13 @@ export interface components {
       /** Total Return */
       total_return: number | null;
     };
+    /** MovingAverage */
+    MovingAverage: {
+      /** Days */
+      days: number;
+      /** Value */
+      value: number;
+    };
     /** Overview */
     Overview: {
       /** As Of */
@@ -3243,6 +3348,8 @@ export interface components {
        * @description Everything held, in dollars: pesos lines at the MEP rate of their close
        */
       market_value_usd: number | null;
+      /** @description Everything held and traded, in dollars at the MEP rate of each trade's day; None when a line has no dollar result */
+      total_usd: components["schemas"]["CurrencyTotal"] | null;
       /**
        * Closed Trades
        * @description Newest first
@@ -3916,7 +4023,28 @@ export interface components {
      * RunTrigger
      * @enum {string}
      */
-    RunTrigger: "app" | "cli" | "github";
+    RunTrigger: "app" | "cli" | "github" | "schedule";
+    /** ScheduleRead */
+    ScheduleRead: {
+      /**
+       * Enabled
+       * @description DAILY_RUN_AT is set
+       */
+      enabled: boolean;
+      /**
+       * Run At
+       * @description HH:MM, Buenos Aires
+       */
+      run_at: string | null;
+      /** Timezone */
+      timezone: string;
+      /** Next Run */
+      next_run: string | null;
+      /** Running */
+      running: boolean;
+      /** @description The last chain since the API started */
+      last: components["schemas"]["ChainResult"] | null;
+    };
     /** SearchResult */
     SearchResult: {
       /** Symbol */
@@ -4313,6 +4441,26 @@ export interface components {
       cheapest: components["schemas"]["Spread"][];
       /** Priciest */
       priciest: components["schemas"]["Spread"][];
+    };
+    /** Step */
+    Step: {
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "success" | "partial" | "failed" | "skipped";
+      /**
+       * Detail
+       * @default
+       */
+      detail: string;
+      /**
+       * Run Id
+       * @description The pipeline run, on the Runs page
+       */
+      run_id: number | null;
     };
     /**
      * Strategy
@@ -7341,6 +7489,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  status_api_schedule_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduleRead"];
+        };
+      };
+    };
+  };
+  run_now_api_schedule_run_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduleRead"];
         };
       };
     };

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
+import DailySchedule from "@/components/DailySchedule.vue";
 import { api, errorMessage, type Pipeline } from "@/lib/api/client";
 
 const router = useRouter();
@@ -90,6 +91,7 @@ onMounted(load);
 
 <template>
   <div class="grid gap-6 lg:grid-cols-3">
+    <DailySchedule class="lg:col-span-3" />
     <section class="card lg:col-span-2">
       <h2 class="mb-3 text-lg font-semibold">Pipelines</h2>
       <p v-if="!pipelines.length" class="text-sm text-ink-2">
