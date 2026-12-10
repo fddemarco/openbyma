@@ -16,12 +16,6 @@ repos:
         language: system
         files: ^backend/.*\.py$
         pass_filenames: false
-      - id: ty
-        name: ty (type check)
-        entry: uv run --directory backend ty check
-        language: system
-        files: ^backend/
-        pass_filenames: false
       - id: pyrefly
         name: pyrefly (type check)
         entry: uv run --directory backend pyrefly check
