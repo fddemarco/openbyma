@@ -282,7 +282,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Ticker */
+    /**
+     * Ticker
+     * @description Every bar of one ticker with its indicators.
+     *
+     *     A ticker the ``indicators`` pipeline has not reached yet (a CEDEAR added by the last
+     *     sync, say) gets its traded candles from ``marts.daily_returns`` with empty indicators.
+     */
     get: operations["ticker_api_indicators__symbol__get"];
     put?: never;
     post?: never;
@@ -4688,6 +4694,11 @@ export interface components {
       currency: string | null;
       /** Panel */
       panel: string | null;
+      /**
+       * Has Indicators
+       * @description False: the indicators pipeline has not covered this ticker yet, so the bars are the traded candles alone and every indicator column is empty
+       */
+      has_indicators: boolean;
       /** Bars */
       bars: components["schemas"]["IndicatorBar"][];
     };

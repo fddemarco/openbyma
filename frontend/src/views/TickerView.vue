@@ -70,6 +70,7 @@ const selectedPanes = computed(() =>
 const families = computed(() => groupByFamily(catalog.value));
 const latest = computed(() => ticker.value?.bars.at(-1) ?? null);
 const firstDate = computed(() => ticker.value?.bars[0]?.trade_date ?? null);
+const hasIndicators = computed(() => ticker.value?.has_indicators ?? false);
 
 function toggle(key: "overlays" | "panes", id: string) {
   const current = key === "overlays" ? overlayIds.value : paneIds.value;
@@ -141,13 +142,13 @@ watch([targetMethod, confidence, asOf], loadTargets);
   <div class="space-y-4">
     <div class="flex flex-wrap items-baseline gap-3">
       <RouterLink to="/indicators" class="text-sm text-accent hover:underline"
-        >← Indicators</RouterLink
+        >&larr; Indicators</RouterLink
       >
       <h1 class="text-xl font-semibold">{{ symbol }}</h1>
       <span class="text-sm text-ink-2">
         <template v-if="market !== 'us'">{{ settlement }}</template>
-        <template v-if="ticker?.currency"> · {{ ticker.currency }}</template>
-        <template v-if="ticker?.panel"> · {{ ticker.panel }}</template>
+        <template v-if="ticker?.currency"> &middot; {{ ticker.currency }}</template>
+        <template v-if="ticker?.panel"> &middot; {{ ticker.panel }}</template>
       </span>
       <template v-if="latest">
         <span class="num text-lg">{{ formatValue(latest.close) }}</span>
@@ -196,9 +197,14 @@ watch([targetMethod, confidence, asOf], loadTargets);
       <p v-if="error" class="card text-sm text-danger">{{ error }}</p>
       <p v-else-if="loading && !ticker" class="text-sm text-ink-2">Loading&#x2026;</p>
 
-      <div v-if="ticker" class="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <div v-if="ticker" :class="['grid gap-4', hasIndicators ? 'lg:grid-cols-[1fr_20rem]' : '']">
         <section class="card min-w-0 space-y-3">
-          <details class="text-sm" open>
+          <p v-if="!hasIndicators" class="text-sm text-ink-2" data-testid="no-indicators">
+            Indicators and targets for {{ symbol }} have not been computed yet, so the chart shows
+            the candles alone. Run the <code>indicators</code> pipeline (after
+            <code>byma-candles</code> and dbt) to add them.
+          </p>
+          <details v-if="hasIndicators" class="text-sm" open>
             <summary class="cursor-pointer font-semibold text-ink">Indicators on the chart</summary>
             <div class="mt-2 space-y-2">
               <fieldset>
@@ -221,7 +227,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
                   </label>
                   <label class="inline-flex items-center gap-1">
                     <input type="checkbox" :checked="showPatterns" @change="togglePatterns" />
-                    Candlestick patterns (▲ / ▼)
+                    Candlestick patterns (&#x25B2; / &#x25BC;)
                   </label>
                 </div>
               </fieldset>
@@ -249,18 +255,22 @@ watch([targetMethod, confidence, asOf], loadTargets);
           </details>
           <PriceChart
             :bars="ticker.bars"
-            :overlays="selectedOverlays"
-            :panes="selectedPanes"
-            :show-patterns="showPatterns"
+            :overlays="hasIndicators ? selectedOverlays : []"
+            :panes="hasIndicators ? selectedPanes : []"
+            :show-patterns="hasIndicators && showPatterns"
             :color-slots="colorSlots"
-            :targets="targets"
+            :targets="hasIndicators ? targets : null"
           />
           <p class="text-xs text-ink-2">
-            {{ ticker.bars.length }} traded bars, {{ firstDate }} → {{ latest?.trade_date }}. Scroll
-            to zoom, drag to pan. Days without trades are left out. Dashed lines ahead of the
-            analysis date are the buy, expected and sell targets.
+            {{ ticker.bars.length }} traded bars, {{ firstDate }} &rarr; {{ latest?.trade_date }}.
+            Scroll to zoom, drag to pan. Days without trades are left out.
+            <template v-if="hasIndicators"
+              >Dashed lines ahead of the analysis date are the buy, expected and sell
+              targets.</template
+            >
           </p>
           <TargetsPanel
+            v-if="hasIndicators"
             :targets="targets"
             :error="targetsError"
             :method="targetMethod"
@@ -272,7 +282,10 @@ watch([targetMethod, confidence, asOf], loadTargets);
           />
         </section>
 
-        <aside class="card space-y-4 text-sm lg:max-h-[80rem] lg:overflow-y-auto">
+        <aside
+          v-if="hasIndicators"
+          class="card space-y-4 text-sm lg:max-h-[80rem] lg:overflow-y-auto"
+        >
           <h2 class="font-semibold">Latest readings</h2>
           <section v-for="[family, infos] in families" :key="family">
             <h3 class="mb-1 text-xs font-semibold text-ink-2 uppercase">
@@ -288,7 +301,7 @@ watch([targetMethod, confidence, asOf], loadTargets);
                   <InfoTip :info="info" />
                 </dt>
                 <dd class="text-right num break-words text-ink">
-                  {{ latest ? formatValue(valueOf(latest, info.column), info) : "—" }}
+                  {{ latest ? formatValue(valueOf(latest, info.column), info) : "\u2014" }}
                 </dd>
               </div>
             </dl>

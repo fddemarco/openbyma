@@ -16,7 +16,10 @@ def api_mock() -> Iterator[responses.RequestsMock]:
 
 
 @pytest.fixture
-def built(client: testclient.TestClient, api_mock: responses.RequestsMock) -> testclient.TestClient:
+def transformed(
+    client: testclient.TestClient, api_mock: responses.RequestsMock
+) -> testclient.TestClient:
+    """Candles loaded and dbt run, the indicators pipeline not yet."""
     fake = byma_fixtures.FakeByma(api_mock)
     fake.daily = pipeline_helpers.synthetic_daily(BARS)
     candles = pipeline_helpers.create_pipeline(
@@ -27,6 +30,12 @@ def built(client: testclient.TestClient, api_mock: responses.RequestsMock) -> te
     )
     assert pipeline_helpers.run_pipeline(client, candles)["status"] == "success"
     assert client.post("/api/transform/run").json()["success"]
+    return client
+
+
+@pytest.fixture
+def built(transformed: testclient.TestClient) -> testclient.TestClient:
+    client = transformed
     indicators = pipeline_helpers.create_pipeline(
         client, "indicators", "analytics", {"benchmark": "M"}
     )
@@ -73,6 +82,7 @@ def test_latest_bar_per_ticker(built: testclient.TestClient) -> None:
 def test_ticker_history(built: testclient.TestClient) -> None:
     ticker = built.get("/api/indicators/GGAL").json()
     assert ticker["settlement"] == "24HS"
+    assert ticker["has_indicators"]
     bars = ticker["bars"]
     assert len(bars) == BARS
     assert [bar["trade_date"] for bar in bars] == sorted(bar["trade_date"] for bar in bars)
@@ -86,6 +96,24 @@ def test_ticker_history(built: testclient.TestClient) -> None:
     assert window[-1]["trade_date"] == "2026-09-10"
 
     assert built.get("/api/indicators/NOPE").status_code == 404
+
+
+def test_ticker_without_indicators_shows_its_candles(transformed: testclient.TestClient) -> None:
+    ticker = transformed.get("/api/indicators/GGAL").json()
+    assert not ticker["has_indicators"]
+    bars = ticker["bars"]
+    assert len(bars) == BARS
+    assert bars[-1]["close"] > 0
+    assert bars[-1]["daily_return"] is not None
+    assert bars[-1]["sma_20"] is None
+
+    window = transformed.get(
+        "/api/indicators/GGAL", params={"start": "2026-09-01", "end": "2026-09-10"}
+    ).json()["bars"]
+    assert window[0]["trade_date"] == "2026-09-01"
+    assert window[-1]["trade_date"] == "2026-09-10"
+
+    assert transformed.get("/api/indicators/NOPE").status_code == 404
 
 
 def test_targets_for_the_latest_and_a_past_bar(built: testclient.TestClient) -> None:
