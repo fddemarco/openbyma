@@ -6,6 +6,7 @@ from collections.abc import Callable
 import polars as pl
 
 from app.indicators import (
+    decorrelation,
     econometrics,
     mean_reversion,
     models,
@@ -41,6 +42,8 @@ SCHEMA = pl.Schema(
     {
         name: pl.Date
         if name == "trade_date"
+        else pl.Int64
+        if name in decorrelation.COUNT_COLUMNS
         else pl.String
         if name in models.TEXT_COLUMNS
         else pl.Float64
@@ -64,11 +67,15 @@ INPUT_COLUMNS = (
 )
 
 
-def compute(bars: pl.DataFrame) -> pl.DataFrame:
+def compute(
+    bars: pl.DataFrame, signals: decorrelation.SignalSettings | None = None
+) -> pl.DataFrame:
     """Every indicator for ``bars`` (``INPUT_COLUMNS``, traded days only), one row per bar.
 
     ``benchmark_level`` is the index level on the bar's date, null where the ticker is
     not comparable with the index. Tickers with fewer than ``MIN_BARS`` bars are left out.
+    The signal counts come from the representatives chosen over all of ``bars``
+    (``decorrelation.select``).
     """
     frames: list[pl.DataFrame] = []
     skipped: list[str] = []
@@ -90,9 +97,15 @@ def compute(bars: pl.DataFrame) -> pl.DataFrame:
     log.info("Indicators computed for %s ticker(s)", len(frames))
     if not frames:
         return SCHEMA.to_frame()
-    result = pl.concat(frames, how="vertical_relaxed").select(COLUMNS).cast(SCHEMA)
-    floats = [name for name, dtype in SCHEMA.items() if dtype == pl.Float64]
+    measured = [name for name in COLUMNS if name not in decorrelation.COUNT_COLUMNS]
+    result = pl.concat(frames, how="vertical_relaxed").select(measured)
+    result = result.cast({name: SCHEMA[name] for name in measured})
+    floats = [name for name in measured if SCHEMA[name] == pl.Float64]
     # Divisions by zero and logs of zero become null, like TA-Lib's warm-up NaN.
-    return result.with_columns(
+    cleaned = result.with_columns(
         pl.when(pl.col(name).is_finite()).then(pl.col(name)).alias(name) for name in floats
     )
+    settings = signals or decorrelation.SignalSettings()
+    groups = decorrelation.select(cleaned, settings)
+    counted = decorrelation.count(cleaned, groups, settings)
+    return counted.select(COLUMNS).cast(SCHEMA)

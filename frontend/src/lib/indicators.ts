@@ -20,6 +20,7 @@ export const FAMILY_LABELS: Record<Family, string> = {
   risk: "Risk",
   econometrics: "Econometrics",
   patterns: "Patterns",
+  signals: "Signal counts",
 };
 
 export const KIND_LABELS: Record<Kind, string> = {

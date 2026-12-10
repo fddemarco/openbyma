@@ -314,6 +314,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/signals/groups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Groups
+     * @description Every voting indicator with its grain and group; representatives are counted.
+     */
+    get: operations["groups_api_signals_groups_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/signals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Latest
+     * @description The counts on every ticker's latest bar, most positive on balance first.
+     */
+    get: operations["latest_api_signals_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/signals/{symbol}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Breakdown
+     * @description The counts on the latest bar up to ``as_of``, with each indicator's vote and inputs.
+     */
+    get: operations["breakdown_api_signals__symbol__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/portfolio/strategies": {
     parameters: {
       query?: never;
@@ -2186,7 +2246,8 @@ export interface components {
       | "relative"
       | "risk"
       | "econometrics"
-      | "patterns";
+      | "patterns"
+      | "signals";
     /** FundamentalLine */
     FundamentalLine: {
       /** Symbol */
@@ -2330,6 +2391,20 @@ export interface components {
        * Format: date-time
        */
       updated_at: string;
+    };
+    /**
+     * HorizonCount
+     * @description The counted votes of one horizon on one bar (a row of ``analytics.signal_counts``).
+     */
+    HorizonCount: {
+      /** Horizon */
+      horizon: number;
+      /** Positive */
+      positive: number;
+      /** Neutral */
+      neutral: number;
+      /** Negative */
+      negative: number;
     };
     /** HorizonReturn */
     HorizonReturn: {
@@ -2636,6 +2711,12 @@ export interface components {
       cdl_bearish: string | null;
       /** Cdl Score */
       cdl_score: number | null;
+      /** Signals Positive */
+      signals_positive: number | null;
+      /** Signals Neutral */
+      signals_neutral: number | null;
+      /** Signals Negative */
+      signals_negative: number | null;
     };
     /**
      * IndicatorInfo
@@ -3885,6 +3966,149 @@ export interface components {
       recipients: string[];
       /** Minutes */
       minutes: number;
+    };
+    /**
+     * SignalBreakdown
+     * @description The counts and every indicator's vote behind them.
+     */
+    SignalBreakdown: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /** Currency */
+      currency: string | null;
+      /** Panel */
+      panel: string | null;
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Close */
+      close: number;
+      /** Daily Return */
+      daily_return: number | null;
+      /** Positive */
+      positive: number;
+      /** Neutral */
+      neutral: number;
+      /** Negative */
+      negative: number;
+      /** Horizons */
+      horizons: components["schemas"]["HorizonCount"][];
+      /** Votes */
+      votes: components["schemas"]["SignalVote"][];
+    };
+    /**
+     * SignalCount
+     * @description The latest bar of one ticker, reduced to its signal counts (total and per horizon).
+     */
+    SignalCount: {
+      /** Symbol */
+      symbol: string;
+      /** Settlement */
+      settlement: string;
+      /** Currency */
+      currency: string | null;
+      /** Panel */
+      panel: string | null;
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Close */
+      close: number;
+      /** Daily Return */
+      daily_return: number | null;
+      /** Positive */
+      positive: number;
+      /** Neutral */
+      neutral: number;
+      /** Negative */
+      negative: number;
+      /** Horizons */
+      horizons: components["schemas"]["HorizonCount"][];
+    };
+    /**
+     * SignalGroup
+     * @description One voting indicator, the group of look-alikes it belongs to, and its role there.
+     *
+     *     A row of ``analytics.signal_groups``.
+     */
+    SignalGroup: {
+      /** Indicator */
+      indicator: string;
+      /** Label */
+      label: string;
+      family: components["schemas"]["Family"];
+      /** Columns */
+      columns: string[];
+      /** Reading */
+      reading: string;
+      /** Method */
+      method: string;
+      /** Significance */
+      significance: number;
+      /** Horizon */
+      horizon: number;
+      /** Bars */
+      bars: number;
+      /** Rule */
+      rule: string;
+      /** Group */
+      group: number;
+      /** Representative */
+      representative: boolean;
+      /** Correlation */
+      correlation: number | null;
+      /** Coverage */
+      coverage: number;
+    };
+    /**
+     * SignalMethod
+     * @enum {string}
+     */
+    SignalMethod: "standard" | "statistical";
+    /**
+     * SignalVote
+     * @description A ``SignalGroup`` with the indicator's vote on one bar: 1, 0, -1, or null (no data).
+     */
+    SignalVote: {
+      /** Indicator */
+      indicator: string;
+      /** Label */
+      label: string;
+      family: components["schemas"]["Family"];
+      /** Columns */
+      columns: string[];
+      /** Reading */
+      reading: string;
+      /** Method */
+      method: string;
+      /** Significance */
+      significance: number;
+      /** Horizon */
+      horizon: number;
+      /** Bars */
+      bars: number;
+      /** Rule */
+      rule: string;
+      /** Group */
+      group: number;
+      /** Representative */
+      representative: boolean;
+      /** Correlation */
+      correlation: number | null;
+      /** Coverage */
+      coverage: number;
+      /** Vote */
+      vote: number | null;
+      /** Values */
+      values: {
+        [key: string]: number | string | null;
+      };
     };
     /**
      * Sleeve
@@ -5325,6 +5549,104 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TargetSet"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  groups_api_signals_groups_get: {
+    parameters: {
+      query?: {
+        method?: components["schemas"]["SignalMethod"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SignalGroup"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  latest_api_signals_get: {
+    parameters: {
+      query?: {
+        method?: components["schemas"]["SignalMethod"];
+        panel?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SignalCount"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  breakdown_api_signals__symbol__get: {
+    parameters: {
+      query?: {
+        settlement?: string;
+        as_of?: string | null;
+        method?: components["schemas"]["SignalMethod"];
+      };
+      header?: never;
+      path: {
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SignalBreakdown"];
         };
       };
       /** @description Validation Error */
