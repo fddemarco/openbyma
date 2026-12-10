@@ -282,7 +282,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Ticker */
+    /**
+     * Ticker
+     * @description Every bar of one ticker with its indicators.
+     *
+     *     A ticker the ``indicators`` pipeline has not reached yet (a CEDEAR added by the last
+     *     sync, say) gets its traded candles from ``marts.daily_returns`` with empty indicators.
+     */
     get: operations["ticker_api_indicators__symbol__get"];
     put?: never;
     post?: never;
@@ -1016,6 +1022,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/instruments/tracked": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Tracked
+     * @description The symbols on My instruments, without prices (for watch buttons and filters).
+     */
+    get: operations["tracked_api_instruments_tracked_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/instruments/watch": {
     parameters: {
       query?: never;
@@ -1198,8 +1224,8 @@ export interface paths {
     put?: never;
     /**
      * Check
-     * @description Check every enabled rule against the loaded data now; with ``email``, also send the
-     *     alerts that fired (when Gmail is configured).
+     * @description Check every enabled rule against the loaded data now; with ``send``, also send the
+     *     alerts that fired through the configured channels (email, Telegram).
      */
     post: operations["check_api_alerts_check_post"];
     delete?: never;
@@ -1217,10 +1243,15 @@ export interface components {
       /** Fired */
       fired: components["schemas"]["AlertEventRead"][];
       /**
-       * Emailed
-       * @description Alerts sent by email now
+       * Sent
+       * @description Alerts sent now
        */
-      emailed: number;
+      sent: number;
+      /**
+       * Channels
+       * @description The channels that took them
+       */
+      channels: string[];
       /**
        * Rules
        * @description Enabled rules checked
@@ -1298,6 +1329,11 @@ export interface components {
       signals_available: boolean;
       /** Mail Configured */
       mail_configured: boolean;
+      /**
+       * Channels
+       * @description Where fired alerts can be sent (email, telegram), from the settings
+       */
+      channels: string[];
     };
     /** AlertRuleCreate */
     AlertRuleCreate: {
@@ -4688,8 +4724,29 @@ export interface components {
       currency: string | null;
       /** Panel */
       panel: string | null;
+      /**
+       * Has Indicators
+       * @description False: the indicators pipeline has not covered this ticker yet, so the bars are the traded candles alone and every indicator column is empty
+       */
+      has_indicators: boolean;
       /** Bars */
       bars: components["schemas"]["IndicatorBar"][];
+    };
+    /** TrackedSymbol */
+    TrackedSymbol: {
+      /** Symbol */
+      symbol: string;
+      market: components["schemas"]["Market"];
+      /**
+       * Held
+       * @description A holding (watched ones may also be held)
+       */
+      held: boolean;
+      /**
+       * Watched Id
+       * @description Watchlist row, to remove it
+       */
+      watched_id: number | null;
     };
     /** TradeCreate */
     TradeCreate: {
@@ -6883,6 +6940,26 @@ export interface operations {
       };
     };
   };
+  tracked_api_instruments_tracked_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackedSymbol"][];
+        };
+      };
+    };
+  };
   watch_api_instruments_watch_post: {
     parameters: {
       query?: never;
@@ -7200,7 +7277,7 @@ export interface operations {
   check_api_alerts_check_post: {
     parameters: {
       query?: {
-        email?: boolean;
+        send?: boolean;
       };
       header?: never;
       path?: never;

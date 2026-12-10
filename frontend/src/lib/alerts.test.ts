@@ -70,6 +70,7 @@ const OPTIONS: AlertOptions = {
   strategies: [],
   signals_available: false,
   mail_configured: false,
+  channels: [],
 };
 
 it("shows fractions as percent and reads them back", () => {

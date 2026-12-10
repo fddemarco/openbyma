@@ -153,6 +153,7 @@ export const ALERT_OPTIONS: AlertOptions = {
   strategies: [{ key: "mine", name: "My momentum" }],
   signals_available: true,
   mail_configured: true,
+  channels: ["email", "telegram"],
 };
 
 export function alertRule(partial: Partial<AlertRule> = {}): AlertRule {

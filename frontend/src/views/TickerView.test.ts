@@ -54,6 +54,7 @@ beforeEach(() => {
         settlement: "24HS",
         currency: "ARS",
         panel: "leading-equity",
+        has_indicators: true,
         bars: [bar("GGAL", { sma_50: 100, rsi_14: 55, vol_cc_20: 0.31 })],
       },
     };
@@ -138,4 +139,33 @@ it("shows the Summary tab with results, signals and alerts", async () => {
   expect(seriesKinds()).toEqual(["Line", "Line"]);
   await fireEvent.click(screen.getByRole("tab", { name: "Chart and indicators" }));
   expect(await screen.findByText("Latest readings")).toBeTruthy();
+});
+
+it("shows the candles alone when the ticker has no indicators yet", async () => {
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/api/indicators/catalog") return { data: CATALOG };
+    if (path === "/api/indicators/{symbol}/targets")
+      return { error: { detail: "No indicators for AAPL 24HS" } };
+    return {
+      data: {
+        symbol: "AAPL",
+        settlement: "24HS",
+        currency: "ARS",
+        panel: "cedears",
+        has_indicators: false,
+        bars: [bar("AAPL", {})],
+      },
+    };
+  }) as never);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/indicators/:symbol", component: TickerView }],
+  });
+  await router.push("/indicators/AAPL");
+  render(TickerView, { global: { plugins: [router] } });
+  expect(await screen.findByTestId("no-indicators")).toBeTruthy();
+  expect(screen.queryByText("Latest readings")).toBeNull();
+  expect(screen.queryByText("Indicators on the chart")).toBeNull();
+  // Candles and volume only, no study series.
+  expect(seriesKinds()).toEqual(["Candlestick", "Histogram"]);
 });

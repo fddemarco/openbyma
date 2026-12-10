@@ -3,11 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import TickerSearch from "@/components/TickerSearch.vue";
 import { api, type SearchResult } from "@/lib/api/client";
+import { resetWatchlist } from "@/lib/watchlist";
 
 vi.mock("@/lib/api/client", async (original) => ({
   ...(await original<typeof import("@/lib/api/client")>()),
-  api: { GET: vi.fn() },
+  api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
 }));
+
+function searched(): unknown[][] {
+  return vi.mocked(api.GET).mock.calls.filter((call) => call[0] === "/api/search");
+}
 
 function result(symbol: string, has_indicators = true): SearchResult {
   return {
@@ -25,8 +30,15 @@ function result(symbol: string, has_indicators = true): SearchResult {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.mocked(api.GET).mockReset();
-  vi.mocked(api.GET).mockResolvedValue({ data: [result("GGAL"), result("GGALD", false)] } as never);
+  resetWatchlist();
+  for (const method of ["GET", "POST", "DELETE"] as const) vi.mocked(api[method]).mockReset();
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/api/instruments/tracked")
+      return { data: [{ symbol: "GGAL", market: "byma", held: false, watched_id: 3 }] };
+    return { data: [result("GGAL"), result("GGALD", false)] };
+  }) as never);
+  vi.mocked(api.POST).mockResolvedValue({ data: {} } as never);
+  vi.mocked(api.DELETE).mockResolvedValue({} as never);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -47,7 +59,7 @@ it("searches by prefix after a pause and opens the ticker with the keyboard", as
   const router = await renderSearch();
   const input = screen.getByRole("combobox");
   await fireEvent.update(input, "gg");
-  expect(api.GET).not.toHaveBeenCalled();
+  expect(searched()).toEqual([]);
   await vi.advanceTimersByTimeAsync(200);
 
   expect(api.GET).toHaveBeenCalledWith("/api/search", {
@@ -71,5 +83,22 @@ it("does not search blank input", async () => {
   await renderSearch();
   await fireEvent.update(screen.getByRole("combobox"), "   ");
   await vi.advanceTimersByTimeAsync(200);
-  expect(api.GET).not.toHaveBeenCalled();
+  expect(searched()).toEqual([]);
+});
+
+it("watches and unwatches from the results without opening the ticker", async () => {
+  const router = await renderSearch();
+  await fireEvent.update(screen.getByRole("combobox"), "gg");
+  await vi.advanceTimersByTimeAsync(200);
+  const ggal = screen.getByRole("button", { name: "Watch GGAL" });
+  expect(ggal.getAttribute("aria-pressed")).toBe("true");
+  await fireEvent.mouseDown(ggal);
+  expect(api.DELETE).toHaveBeenCalledWith("/api/instruments/watch/{watched_id}", {
+    params: { path: { watched_id: 3 } },
+  });
+  await fireEvent.mouseDown(screen.getByRole("button", { name: "Watch GGALD" }));
+  expect(api.POST).toHaveBeenCalledWith("/api/instruments/watch", {
+    body: { symbol: "GGALD", market: "byma", note: "" },
+  });
+  expect(router.currentRoute.value.fullPath).toBe("/");
 });

@@ -60,9 +60,12 @@ class Replayer:
         strategy: spec.InvestmentStrategy,
         since: pendulum.Date,
         min_days: int = backtest.MIN_DAYS,
+        targets: backtest.Targets | None = None,
     ) -> tuple[backtest.StrategyBacktest, backtest.Curve | None]:
+        """``targets`` replaces the strategy's own starting weights (not for blends)."""
         if strategy.universe is not spec.Universe.blend:
-            return self.backtester.replay(strategy, self.targets_of(strategy), since, min_days)
+            chosen = targets if targets is not None else self.targets_of(strategy)
+            return self.backtester.replay(strategy, chosen, since, min_days)
         return self.blend(strategy, since)
 
     def blend(

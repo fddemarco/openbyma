@@ -1,8 +1,10 @@
 import dataclasses
+import json
 from collections.abc import Sequence
 from typing import Any, Literal
 
 import fastapi
+import httpx
 import pendulum
 import polars as pl
 import pytest
@@ -60,8 +62,8 @@ def hold_ggal(client: TestClient) -> None:
     assert response.status_code == 201
 
 
-def check(client: TestClient, email: bool = False) -> dict[str, Any]:
-    response = client.post("/api/alerts/check", params={"email": email})
+def check(client: TestClient, send: bool = False) -> dict[str, Any]:
+    response = client.post("/api/alerts/check", params={"send": send})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -163,8 +165,9 @@ def test_check_emails_the_alerts(seeded: TestClient, monkeypatch: pytest.MonkeyP
     app_of(seeded).dependency_overrides[summary_router.get_mailer] = lambda: mailer
     add_rule(seeded, condition="price_above", symbol="GGAL", value=7000)
     add_rule(seeded, condition="price_below", symbol="GGAL", value=8000, email=False)
-    result = check(seeded, email=True)
-    assert len(result["fired"]) == 2 and result["emailed"] == 1
+    result = check(seeded, send=True)
+    assert len(result["fired"]) == 2 and result["sent"] == 1
+    assert result["channels"] == ["email"]
     ((subject, text),) = mailer.sent
     assert subject == "OpenBYMA: 1 new alert" and "GGAL: price at or above" in text
     get_settings.cache_clear()
@@ -223,3 +226,104 @@ def test_strategy_rule_fires_through_the_checker(client: TestClient) -> None:
     assert holding == ["mine"]
     assert fired[0].message == "mine: strategy fails its live check. mine trails SPY by 12%."
     assert judge.evaluate(rule, ["mine"])[1] == []
+
+
+@dataclasses.dataclass
+class FakeNotifier:
+    name: str = "fake"
+    fail: bool = False
+    sent: list[list[models.AlertEventRead]] = dataclasses.field(default_factory=list)
+
+    def channel(self) -> str:
+        return self.name
+
+    def send(self, events: list[models.AlertEventRead]) -> None:
+        if self.fail:
+            raise RuntimeError("down")
+        self.sent.append(events)
+
+
+def event(message: str = "GGAL: price at or above 7,000.00") -> models.AlertEventRead:
+    return models.AlertEventRead.model_validate(
+        {
+            "id": 1,
+            "rule_id": 1,
+            "rule_name": "GGAL",
+            "condition": "price_above",
+            "symbol": "GGAL",
+            "market_date": "2026-12-09",
+            "observed": 7500.0,
+            "message": message,
+            "created_at": "2026-12-09T21:00:00Z",
+            "seen": False,
+        }
+    )
+
+
+def test_telegram_posts_the_plain_text_to_the_chat() -> None:
+    requests: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    notifier = alerts.TelegramNotifier("123:abc", "42", "https://app.example", client)
+    notifier.send([event()])
+    (request,) = requests
+    assert request.url.path == "/bot123:abc/sendMessage"
+    body = json.loads(request.content)
+    assert body["chat_id"] == "42"
+    assert body["text"].startswith("OpenBYMA: 1 new alert")
+    assert "GGAL: price at or above" in body["text"]
+    assert "https://app.example/alerts" in body["text"]
+
+
+def test_telegram_cuts_long_messages_and_reports_errors() -> None:
+    texts: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(400, json={"ok": False, "description": "chat not found"})
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    notifier = alerts.TelegramNotifier("123:abc", "42", client=client)
+    with pytest.raises(RuntimeError, match="400"):
+        notifier.send([event("x" * 100) for _ in range(100)])
+    assert len(texts[0]) <= 4096 and texts[0].endswith("...")
+
+
+def test_a_failing_channel_does_not_stop_the_others() -> None:
+    broken, working = FakeNotifier("broken", fail=True), FakeNotifier("working")
+    assert alerts.deliver([event()], [broken, working]) == ["working"]
+    assert len(working.sent) == 1
+    assert alerts.deliver([], [working]) == [] and len(working.sent) == 1
+
+
+def test_configured_channels_follow_the_settings() -> None:
+    assert alerts.configured(None, [], None, None) == []
+    both = alerts.configured(FakeMailer(), ["me@example.com"], "123:abc", "42")
+    assert [notifier.channel() for notifier in both] == ["email", "telegram"]
+    assert alerts.configured(FakeMailer(), [], "123:abc", None) == []
+
+
+def test_options_list_the_channels(seeded: TestClient) -> None:
+    app_of(seeded).dependency_overrides[alerts_router.get_notifiers] = lambda: [
+        FakeNotifier("telegram")
+    ]
+    assert seeded.get("/api/alerts/options").json()["channels"] == ["telegram"]
+
+
+def test_alerts_are_checked_and_sent_after_a_byma_load(seeded: TestClient) -> None:
+    notifier = FakeNotifier("telegram")
+    app_of(seeded).dependency_overrides[alerts_router.get_notifiers] = lambda: [notifier]
+    after = alerts_router.get_after_run([notifier])
+    add_rule(seeded, condition="price_above", symbol="GGAL", value=7000)
+
+    after(models.Pipeline(name="yahoo-market", source="yahoo_market", dataset="yahoo"))
+    assert notifier.sent == []
+    after(models.Pipeline(name="byma-candles", source="byma_candles", dataset="byma"))
+    ((sent,),) = notifier.sent
+    assert sent.symbol == "GGAL"
+    after(models.Pipeline(name="indicators", source="indicators", dataset="analytics"))
+    assert len(notifier.sent) == 1, "an alert fires once, when its condition starts"

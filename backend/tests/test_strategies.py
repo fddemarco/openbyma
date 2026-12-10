@@ -3,9 +3,10 @@ from typing import Any
 import numpy as np
 import pendulum
 import pytest
+import sqlmodel
 from fastapi.testclient import TestClient
 
-from app import strategies, warehouse
+from app import db, strategies, warehouse
 from tests import portfolio_fixtures
 
 
@@ -213,3 +214,43 @@ def test_preview_backtests_without_saving(seeded: TestClient) -> None:
 def test_monthly_checks_are_described_as_every_month(client: TestClient) -> None:
     steps = client.get("/api/strategies/trend-filter-200").json()["steps"]
     assert any("first trading day of every month" in step for step in steps)
+
+
+def test_holdings_strategy_incubates_the_holdings_of_its_start_day(seeded: TestClient) -> None:
+    seeded.post(
+        "/api/holdings",
+        json={"symbol": "SPY", "kind": "us", "sleeve": "cedears", "quantity": 50},
+    )
+    for key, universe in (("mine", "holdings"), ("spy-only", "custom")):
+        response = seeded.post(
+            "/api/strategies",
+            json=custom(
+                key=key,
+                name=key,
+                universe=universe,
+                assets=[{"symbol": "SPY", "weight": 1}] if universe == "custom" else [],
+            ),
+        )
+        assert response.status_code == 201, response.text
+    start = portfolio_fixtures.trading_days()[-60]
+    with sqlmodel.Session(db.get_engine()) as session:
+        incubations = strategies.IncubationStore(session)
+        assert set(incubations.weights()) == {"mine"}
+        assert list(incubations.weights()["mine"]) == ["SPY"]
+        for key in ("mine", "spy-only"):
+            row = incubations.row(key)
+            assert row is not None
+            row.started_on = start
+            session.add(row)
+        session.commit()
+    # Buying AAPL after the start must not change the live track of the start day's holdings.
+    seeded.post(
+        "/api/holdings",
+        json={"symbol": "AAPL", "kind": "us", "sleeve": "cedears", "quantity": 500},
+    )
+    mine = seeded.get("/api/strategies/mine/incubation").json()
+    spy_only = seeded.get("/api/strategies/spy-only/incubation").json()
+    assert mine["days"] == spy_only["days"] > 5
+    assert mine["live_return"] == pytest.approx(spy_only["live_return"])
+    backtest = seeded.get("/api/strategies/mine/backtest").json()
+    assert {weight["symbol"] for weight in backtest["weights"]} == {"SPY", "AAPL"}

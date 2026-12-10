@@ -14,12 +14,18 @@ import {
 } from "@/lib/api/client";
 import { formatDate } from "@/lib/format";
 
+const CHANNEL_LABELS: Record<string, string> = { email: "email", telegram: "Telegram" };
+
 const options = ref<AlertOptions | null>(null);
 const rules = ref<AlertRule[]>([]);
 const events = ref<AlertEvent[]>([]);
 const error = ref<string | null>(null);
 const checking = ref(false);
-const emailFired = ref(false);
+const sendFired = ref(false);
+function channelText(channels: string[]): string {
+  return channels.map((channel) => CHANNEL_LABELS[channel] ?? channel).join(" and ");
+}
+const channelNames = computed(() => channelText(options.value?.channels ?? []));
 const lastCheck = ref<AlertCheck | null>(null);
 const symbol = ref("");
 const market = ref<Market>("byma");
@@ -44,7 +50,7 @@ async function load() {
 async function check() {
   checking.value = true;
   const { data, error: requestError } = await api.POST("/api/alerts/check", {
-    params: { query: { email: emailFired.value } },
+    params: { query: { send: sendFired.value } },
   });
   checking.value = false;
   if (requestError) error.value = errorMessage(requestError);
@@ -90,8 +96,8 @@ onMounted(load);
         saved strategies. An alert fires once, when its rule starts to hold.
       </p>
       <div class="ml-auto flex items-center gap-3">
-        <label v-if="options?.mail_configured" class="flex items-center gap-1 text-sm text-ink-2">
-          <input v-model="emailFired" type="checkbox" /> Email what fires
+        <label v-if="options?.channels.length" class="flex items-center gap-1 text-sm text-ink-2">
+          <input v-model="sendFired" type="checkbox" /> Send what fires by {{ channelNames }}
         </label>
         <button class="btn btn-primary" :disabled="checking" @click="check">
           {{ checking ? "Checking\u2026" : "Check now" }}
@@ -103,7 +109,9 @@ onMounted(load);
     <p v-if="lastCheck" class="card text-sm" role="status">
       Checked {{ lastCheck.rules }} rules: {{ lastCheck.fired.length }} new alert{{
         lastCheck.fired.length === 1 ? "" : "s"
-      }}<template v-if="lastCheck.emailed">, {{ lastCheck.emailed }} emailed</template>.
+      }}<template v-if="lastCheck.sent"
+        >, {{ lastCheck.sent }} sent by {{ channelText(lastCheck.channels) }}</template
+      >.
     </p>
 
     <section class="card space-y-2 text-sm">
@@ -169,7 +177,11 @@ onMounted(load);
             <th>Rule</th>
             <th>On</th>
             <th>Holds now</th>
-            <th>Email</th>
+            <th
+              title="Send this rule's alerts by email and Telegram, and list them in the weekly email"
+            >
+              Send
+            </th>
             <th>Enabled</th>
             <th>Last check</th>
             <th></th>
@@ -192,7 +204,7 @@ onMounted(load);
               <input
                 type="checkbox"
                 :checked="rule.email"
-                :aria-label="`Email ${rule.name}`"
+                :aria-label="`Send ${rule.name}`"
                 @change="update(rule, { email: !rule.email })"
               />
             </td>

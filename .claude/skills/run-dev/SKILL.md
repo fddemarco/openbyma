@@ -56,7 +56,7 @@ Console plus `data/logs/app.log`. Set `LOG_LEVEL=DEBUG` in `.env` to see every B
 | A series was skipped with HTTP 503/429 | Transient upstream error; the next run catches up |
 | Commit or push rejected | A pre-commit hook failed (lint, types or tests). Run `make precommit` and fix; don't use `--no-verify` |
 | Bash call denied: "Background commands must run through .claude/bin/session-bound" or "Detaching a process" | Start it as `.claude/bin/session-bound <command>` with `run_in_background: true`. Quote the word if you only mean to search for it (`grep 'setsid'`). |
-| Run stuck in `running` after a crash or restart | It was interrupted. Trigger the run again. |
+| Run stuck in `running` after a crash or restart | It was interrupted. Runs left `pending`/`running` for 3 hours are marked failed at API startup and before the next run of that pipeline; trigger the run again. |
 | No `mcp__playwright__*` tools | Restart Claude Code and approve the project `playwright` server (`/mcp` shows its status) |
 | Playwright says the browser is missing | `make install` (downloads Chromium into `frontend/node_modules`; `PLAYWRIGHT_BROWSERS_PATH=0`) |
 | A page is blank in the browser, but its tests pass | Read `browser_console_messages`: a component threw on mount |

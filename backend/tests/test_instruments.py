@@ -151,6 +151,15 @@ def test_my_instruments_list_holdings_trades_and_the_watchlist(seeded: TestClien
     assert body["closed_trades"][0]["symbol"] == "AAPL"
 
 
+def test_tracked_symbols_without_prices(seeded: TestClient) -> None:
+    fill(seeded)
+    tracked = {row["symbol"]: row for row in seeded.get("/api/instruments/tracked").json()}
+    assert list(tracked) == ["GGAL", "AAPL", "SPY"]
+    assert tracked["GGAL"]["held"] and tracked["GGAL"]["watched_id"] is None
+    assert not tracked["AAPL"]["held"]
+    assert tracked["SPY"]["market"] == "us" and tracked["SPY"]["watched_id"] is not None
+
+
 def test_summary_tab_has_the_history_and_trades(seeded: TestClient) -> None:
     fill(seeded)
     body = seeded.get("/api/instruments/aapl").json()

@@ -33,7 +33,7 @@ beforeEach(() => {
     return { data: [] };
   }) as never);
   vi.mocked(api.POST).mockResolvedValue({
-    data: { fired: [EVENT], emailed: 1, rules: 1 },
+    data: { fired: [EVENT], sent: 1, channels: ["email", "telegram"], rules: 1 },
   } as never);
   vi.mocked(api.PUT).mockResolvedValue({ data: alertRule() } as never);
 });
@@ -55,14 +55,14 @@ it("lists fired alerts and the rules", async () => {
   expect(within(rules).getAllByText("GGAL", { selector: "td" })).toHaveLength(2);
 });
 
-it("checks now, emailing what fires", async () => {
+it("checks now, sending what fires", async () => {
   await renderView();
-  await fireEvent.click(screen.getByLabelText(/Email what fires/));
+  await fireEvent.click(screen.getByLabelText("Send what fires by email and Telegram"));
   await fireEvent.click(screen.getByRole("button", { name: "Check now" }));
   expect(api.POST).toHaveBeenCalledWith("/api/alerts/check", {
-    params: { query: { email: true } },
+    params: { query: { send: true } },
   });
-  expect(await screen.findByText(/1 emailed/)).toBeTruthy();
+  expect(await screen.findByText(/1 sent by email and Telegram/)).toBeTruthy();
 });
 
 it("turns a rule off", async () => {

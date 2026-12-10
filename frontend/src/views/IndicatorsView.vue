@@ -14,6 +14,7 @@ import {
   groupByFamily,
   valueOf,
 } from "@/lib/indicators";
+import { useWatchlist } from "@/lib/watchlist";
 
 // The at-a-glance columns: one or two per family.
 const OVERVIEW = [
@@ -33,6 +34,7 @@ const OVERVIEW = [
 
 const route = useRoute();
 const router = useRouter();
+const watchlist = useWatchlist();
 
 const catalog = ref<IndicatorInfo[]>([]);
 const rows = ref<IndicatorBar[]>([]);
@@ -42,6 +44,7 @@ const loading = ref(true);
 const tab = computed(() => String(route.query.tab ?? "overview"));
 const search = computed(() => String(route.query.q ?? ""));
 const panel = computed(() => String(route.query.panel ?? ""));
+const mineOnly = computed(() => route.query.mine === "1");
 const sortColumn = computed(() => String(route.query.sort ?? "avg_turnover_20"));
 const descending = computed(() => route.query.dir !== "asc");
 
@@ -64,6 +67,7 @@ const visible = computed(() => {
   return rows.value
     .filter((row) => !query || row.symbol.includes(query))
     .filter((row) => !panel.value || row.panel === panel.value)
+    .filter((row) => !mineOnly.value || watchlist.isMine(row.symbol))
     .sort((left, right) =>
       compareCells(
         valueOf(left, sortColumn.value),
@@ -123,6 +127,14 @@ onMounted(async () => {
           <option v-for="name in panels" :key="name ?? ''" :value="name">{{ name }}</option>
         </select>
       </label>
+      <label class="flex items-center gap-1 text-sm text-ink-2">
+        <input
+          type="checkbox"
+          :checked="mineOnly"
+          @change="go({ mine: mineOnly ? undefined : '1' })"
+        />
+        My instruments only
+      </label>
     </div>
 
     <nav class="flex flex-wrap gap-1 border-b border-line text-sm" aria-label="Indicator family">
@@ -145,12 +157,17 @@ onMounted(async () => {
 
     <p v-if="error" class="text-sm text-danger">{{ error }}</p>
     <p v-else-if="loading" class="text-sm text-ink-2">Loading&#x2026;</p>
-    <p v-else-if="!visible.length" class="text-sm text-ink-2">No tickers match.</p>
+    <p v-else-if="!visible.length" class="text-sm text-ink-2">
+      No tickers match<template v-if="mineOnly">
+        among My instruments (holdings, trades and the watchlist)</template
+      >.
+    </p>
 
     <div v-else class="overflow-x-auto">
       <table class="table whitespace-nowrap">
         <thead>
           <tr>
+            <th><span class="sr-only">Watch</span></th>
             <th :aria-sort="ariaSort('symbol')">
               <button type="button" @click="sortBy('symbol')">Ticker</button>
             </th>
@@ -185,6 +202,25 @@ onMounted(async () => {
         </thead>
         <tbody>
           <tr v-for="row in visible" :key="`${row.symbol}|${row.settlement}`">
+            <td class="w-6">
+              <button
+                type="button"
+                :class="
+                  watchlist.isWatched(row.symbol) ? 'text-accent' : 'text-ink-3 hover:text-ink'
+                "
+                :aria-pressed="watchlist.isWatched(row.symbol)"
+                :aria-label="`Watch ${row.symbol}`"
+                :title="
+                  watchlist.isWatched(row.symbol)
+                    ? 'On My instruments: click to stop watching'
+                    : 'Watch on My instruments'
+                "
+                @click="watchlist.toggle(row.symbol)"
+              >
+                <template v-if="watchlist.isWatched(row.symbol)">&#x2605;</template>
+                <template v-else>&#x2606;</template>
+              </button>
+            </td>
             <td>
               <RouterLink
                 :to="{ path: `/indicators/${row.symbol}`, query: { settlement: row.settlement } }"
