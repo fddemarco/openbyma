@@ -39,6 +39,7 @@ dev = [
     "pyrefly>=1.4.0",
     "pre-commit>=4.7.0",
     "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.8.0",
 ]
 
 [tool.uv]
@@ -52,7 +53,7 @@ markers = ["live: calls the real BYMA Open Data API (run with `pytest -m live`)"
 
 [tool.coverage.run]
 source = ["app", "scripts"]
-branch = true
+core = "sysmon"
 
 [tool.coverage.report]
 skip_empty = true

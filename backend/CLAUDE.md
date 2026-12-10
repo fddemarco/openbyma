@@ -77,7 +77,9 @@ scripts/
                      cedears-sync, indicators, summary (--send); runs record trigger cli (github inside Actions)
   sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
 typings/           local .pyi stubs for untyped dependencies (read by pyrefly)
-tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR
+tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR (tests/app_runner.py)
+                   `snapshots` fixture: data dirs that are slow to build (candles + dbt + indicators)
+                   are built once per session by a pipeline_helpers.build_* function and copied per test
                    BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
                    tests/fixtures/byma (MIT, keep the LICENSE file); `-m live` hits the real API
 ```
@@ -111,7 +113,7 @@ Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`
 - Loaders depend on `BymaApi`, so tests can pass a fake. Transient HTTP errors (5xx/429) skip one series with a warning; 4xx errors fail the run.
 
 ## Commands (from backend/)
-- `uv run pytest -q`, or `uv run pytest tests/test_etl.py -k name`; `uv run pytest -m live` for the live API
+- `uv run pytest -n auto` (parallel, what `make test-api` runs), or `uv run pytest tests/test_etl.py -k name`; `uv run pytest -m live` for the live API
 - `uv run ruff check --fix . && uv run ruff format .`
 - `uv run pyrefly check`
 - `uv add <pkg>` / `uv add --dev <pkg>`

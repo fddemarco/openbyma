@@ -3,10 +3,14 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from fastapi import testclient
 
-from app import db, warehouse
-from app.config import get_settings
+from tests import app_runner
+
+# Keep test runs off the network: dlt and dbt send anonymous usage events by default.
+os.environ.setdefault("RUNTIME__DLTHUB_TELEMETRY", "false")
+os.environ.setdefault("DO_NOT_TRACK", "1")
+os.environ.setdefault("DBT_SEND_ANONYMOUS_USAGE_STATS", "false")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -17,18 +21,12 @@ def trackio_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return directory
 
 
+@pytest.fixture(scope="session")
+def snapshots(tmp_path_factory: pytest.TempPathFactory) -> app_runner.Snapshots:
+    return app_runner.Snapshots(tmp_path_factory.mktemp("snapshots"))
+
+
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    get_settings.cache_clear()
-    db.get_engine.cache_clear()
-    warehouse.close()
-
-    from app.main import create_app
-
-    with TestClient(create_app()) as test_client:
+def client(tmp_path: Path) -> Iterator[testclient.TestClient]:
+    with app_runner.running_app(tmp_path) as test_client:
         yield test_client
-
-    warehouse.close()
-    get_settings.cache_clear()
-    db.get_engine.cache_clear()

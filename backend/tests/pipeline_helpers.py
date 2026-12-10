@@ -2,7 +2,14 @@
 
 import numpy as np
 import pendulum
+import responses
 from fastapi import testclient
+
+from tests import byma_fixtures
+
+TICKER_BARS = 150
+PANEL_SYMBOLS = ["ALUA", "BBAR", "BMA", "GGAL"]  # GGAL is not in the panel fixtures
+PANEL_BARS = 180  # all after the pipeline start date, 2026-01-01
 
 
 def synthetic_daily(count: int, seed: int = 0) -> dict[str, list[float]]:
@@ -40,3 +47,50 @@ def create_pipeline(
 def run_pipeline(client: testclient.TestClient, pipeline_id: int) -> dict[str, object]:
     run = client.post(f"/api/pipelines/{pipeline_id}/run").json()
     return client.get(f"/api/runs/{run['id']}").json()
+
+
+def load_and_transform(
+    client: testclient.TestClient,
+    daily: dict[str, list[float]],
+    symbols: list[str],
+    by_symbol: dict[str, dict[str, list[float]]] | None = None,
+) -> None:
+    """Load ``symbols`` and the Merval from a fake BYMA serving ``daily``, then run dbt."""
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        fake = byma_fixtures.FakeByma(mock)
+        fake.daily = daily
+        fake.daily_by_symbol = by_symbol or {}
+        candles = create_pipeline(
+            client,
+            "byma_candles",
+            "byma",
+            {"symbols": symbols, "include_indices": ["M"], "start_date": "2026-01-01", "delay": 0},
+        )
+        assert run_pipeline(client, candles)["status"] == "success"
+    assert client.post("/api/transform/run").json()["success"]
+
+
+def build_ticker(client: testclient.TestClient) -> None:
+    """GGAL and the Merval (the same synthetic series) loaded, and dbt run."""
+    load_and_transform(client, synthetic_daily(TICKER_BARS), ["GGAL"])
+
+
+def build_ticker_indicators(client: testclient.TestClient) -> None:
+    """``build_ticker`` plus the indicators pipeline, benchmarked on the Merval."""
+    build_ticker(client)
+    indicators = create_pipeline(client, "indicators", "analytics", {"benchmark": "M"})
+    run = run_pipeline(client, indicators)
+    assert run["status"] == "success", run
+
+
+def build_panel(client: testclient.TestClient) -> None:
+    """Four tickers with different synthetic histories and the Merval loaded, and dbt run."""
+    load_and_transform(
+        client,
+        synthetic_daily(PANEL_BARS),
+        PANEL_SYMBOLS,
+        {
+            symbol: synthetic_daily(PANEL_BARS, seed=index + 1)
+            for index, symbol in enumerate(PANEL_SYMBOLS)
+        },
+    )

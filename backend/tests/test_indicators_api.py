@@ -1,47 +1,29 @@
+import pathlib
 from collections.abc import Iterator
 
 import pytest
-import responses
 from fastapi import testclient
 
-from tests import byma_fixtures, pipeline_helpers
-
-BARS = 150
-
-
-@pytest.fixture
-def api_mock() -> Iterator[responses.RequestsMock]:
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
-        yield mock
+from tests import app_runner, pipeline_helpers
 
 
 @pytest.fixture
 def transformed(
-    client: testclient.TestClient, api_mock: responses.RequestsMock
-) -> testclient.TestClient:
+    snapshots: app_runner.Snapshots, tmp_path: pathlib.Path
+) -> Iterator[testclient.TestClient]:
     """Candles loaded and dbt run, the indicators pipeline not yet."""
-    fake = byma_fixtures.FakeByma(api_mock)
-    fake.daily = pipeline_helpers.synthetic_daily(BARS)
-    candles = pipeline_helpers.create_pipeline(
-        client,
-        "byma_candles",
-        "byma",
-        {"symbols": ["GGAL"], "include_indices": ["M"], "start_date": "2026-01-01", "delay": 0},
-    )
-    assert pipeline_helpers.run_pipeline(client, candles)["status"] == "success"
-    assert client.post("/api/transform/run").json()["success"]
-    return client
+    with snapshots.client("ticker", pipeline_helpers.build_ticker, tmp_path) as client:
+        yield client
 
 
 @pytest.fixture
-def built(transformed: testclient.TestClient) -> testclient.TestClient:
-    client = transformed
-    indicators = pipeline_helpers.create_pipeline(
-        client, "indicators", "analytics", {"benchmark": "M"}
-    )
-    run = pipeline_helpers.run_pipeline(client, indicators)
-    assert run["status"] == "success", run
-    return client
+def built(
+    snapshots: app_runner.Snapshots, tmp_path: pathlib.Path
+) -> Iterator[testclient.TestClient]:
+    with snapshots.client(
+        "ticker-indicators", pipeline_helpers.build_ticker_indicators, tmp_path
+    ) as client:
+        yield client
 
 
 def test_catalog_lists_every_indicator(client: testclient.TestClient) -> None:
@@ -84,7 +66,7 @@ def test_ticker_history(built: testclient.TestClient) -> None:
     assert ticker["settlement"] == "24HS"
     assert ticker["has_indicators"]
     bars = ticker["bars"]
-    assert len(bars) == BARS
+    assert len(bars) == pipeline_helpers.TICKER_BARS
     assert [bar["trade_date"] for bar in bars] == sorted(bar["trade_date"] for bar in bars)
     assert bars[0]["sma_20"] is None
     assert bars[-1]["sma_20"] is not None
@@ -102,7 +84,7 @@ def test_ticker_without_indicators_shows_its_candles(transformed: testclient.Tes
     ticker = transformed.get("/api/indicators/GGAL").json()
     assert not ticker["has_indicators"]
     bars = ticker["bars"]
-    assert len(bars) == BARS
+    assert len(bars) == pipeline_helpers.TICKER_BARS
     assert bars[-1]["close"] > 0
     assert bars[-1]["daily_return"] is not None
     assert bars[-1]["sma_20"] is None

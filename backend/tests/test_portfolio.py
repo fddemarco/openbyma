@@ -4,22 +4,15 @@ import pathlib
 from collections.abc import Iterator
 
 import pytest
-import responses
 from fastapi import testclient
 
 from app import portfolio
 from app.routers import portfolio as portfolio_router
-from tests import byma_fixtures, pipeline_helpers
+from tests import app_runner, pipeline_helpers
 
-SYMBOLS = ["ALUA", "BBAR", "BMA", "GGAL"]  # GGAL is not in the panel fixtures
-BARS = 180  # all after the pipeline start date, 2026-01-01
+SYMBOLS = pipeline_helpers.PANEL_SYMBOLS
+BARS = pipeline_helpers.PANEL_BARS
 LIQUID = {"min_avg_turnover": 0, "min_traded_share": 0.9, "lookback_bars": 60}
-
-
-@pytest.fixture
-def api_mock() -> Iterator[responses.RequestsMock]:
-    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
-        yield mock
 
 
 class RecordingTracker:
@@ -34,9 +27,9 @@ class RecordingTracker:
 
 
 @pytest.fixture
-def tracker(client: testclient.TestClient) -> Iterator[RecordingTracker]:
+def tracker(loaded: testclient.TestClient) -> Iterator[RecordingTracker]:
     recording = RecordingTracker()
-    app = client.app
+    app = loaded.app
     assert isinstance(app, portfolio_router.fastapi.FastAPI)
     app.dependency_overrides[portfolio_router.get_tracker] = lambda: recording
     yield recording
@@ -45,23 +38,10 @@ def tracker(client: testclient.TestClient) -> Iterator[RecordingTracker]:
 
 @pytest.fixture
 def loaded(
-    client: testclient.TestClient, api_mock: responses.RequestsMock
-) -> testclient.TestClient:
-    fake = byma_fixtures.FakeByma(api_mock)
-    fake.daily = pipeline_helpers.synthetic_daily(BARS)
-    fake.daily_by_symbol = {
-        symbol: pipeline_helpers.synthetic_daily(BARS, seed=index + 1)
-        for index, symbol in enumerate(SYMBOLS)
-    }
-    candles = pipeline_helpers.create_pipeline(
-        client,
-        "byma_candles",
-        "byma",
-        {"symbols": SYMBOLS, "include_indices": ["M"], "start_date": "2026-01-01", "delay": 0},
-    )
-    assert pipeline_helpers.run_pipeline(client, candles)["status"] == "success"
-    assert client.post("/api/transform/run").json()["success"]
-    return client
+    snapshots: app_runner.Snapshots, tmp_path: pathlib.Path
+) -> Iterator[testclient.TestClient]:
+    with snapshots.client("panel", pipeline_helpers.build_panel, tmp_path) as client:
+        yield client
 
 
 def test_strategies_are_described(client: testclient.TestClient) -> None:
