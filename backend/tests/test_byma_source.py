@@ -11,6 +11,7 @@ from dlt.extract.source import DltSource
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from app.etl.sources import byma
 from app.etl.sources.byma import (
     MAX_HISTORY_DAYS,
     byma_candles_source,
@@ -226,7 +227,7 @@ def test_byma_pipeline_through_api(client: TestClient, api_mock: responses.Reque
     run = client.post(f"/api/pipelines/{pipeline_id}/run").json()
     run = client.get(f"/api/runs/{run['id']}").json()
     assert run["status"] == "success", run["error"]
-    assert run["rows_loaded"] == 8  # 5 bars + 3 instruments from leading-equity
+    assert run["rows_loaded"] == 11  # 5 bars + 3 instruments and their names (leading-equity)
     tables = client.get("/api/data/tables").json()
     assert {"schema_name": "byma", "table_name": "candles", "row_count": 5} in tables
 
@@ -248,7 +249,7 @@ def test_cli_creates_pipeline_and_runs(
         argv = ["candles", "--symbols", "GGAL", "--since", "2026-09-01", "--resolution", "D"]
         first = runner.invoke(load_byma.cli, argv)
         assert first.exit_code == 0, first.output
-        assert "Run 1: success rows_loaded=8" in first.output  # 5 bars + 3 instruments
+        assert "Run 1: success rows_loaded=11" in first.output  # 5 bars, 3 instruments, 3 names
         refreshed = runner.invoke(load_byma.cli, [*argv, "--full-refresh"])
         assert refreshed.exit_code == 0, refreshed.output
         with warehouse.cursor() as duck_cursor:
@@ -257,3 +258,62 @@ def test_cli_creates_pipeline_and_runs(
         warehouse.close()
         get_settings.cache_clear()
         db.get_engine.cache_clear()
+
+
+def test_names_are_looked_up_once_per_ticker(
+    api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
+) -> None:
+    fake = FakeByma(api_mock)
+    pipeline = make_pipeline()
+    pipeline.run(candles(symbols=["GGAL"], panels=["leading-equity", "cedears"]))
+
+    # Pesos lines only: AALC (cable) and AALD (MEP) share AAL's name.
+    assert sorted(fake.profile_calls) == ["AAL", "ALUA", "BBAR", "BMA"]
+    rows = query(
+        tmp_path, "select symbol, name, home_symbol, home_market from byma.instrument_names"
+    )
+    assert ("BMA", "BANCO MACRO S.A.", None, "BYMA") in rows
+    assert ("ALUA", None, None, None) in rows
+
+    fake.profile_calls.clear()
+    pipeline.run(candles(symbols=["GGAL"], panels=["leading-equity", "cedears"]))
+    assert fake.profile_calls == []
+
+
+def test_failed_name_lookups_are_retried_next_run(
+    api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
+) -> None:
+    fake = FakeByma(api_mock)
+    fake.failing_profiles.add("ALUA")
+    pipeline = make_pipeline()
+    pipeline.run(candles(symbols=["GGAL"]))
+    assert "ALUA" not in {
+        row[0] for row in query(tmp_path, "select symbol from byma.instrument_names")
+    }
+
+    fake.failing_profiles.clear()
+    fake.profiles["ALUA"] = {"denominacion": "ALUAR ALUMINIO ARGENTINO S.A.I.C."}
+    fake.profile_calls.clear()
+    pipeline.run(candles(symbols=["GGAL"]))
+    assert fake.profile_calls == ["ALUA"]
+    assert ("ALUA", "ALUAR ALUMINIO ARGENTINO S.A.I.C.") in query(
+        tmp_path, "select symbol, name from byma.instrument_names"
+    )
+
+
+def test_names_can_be_skipped(
+    api_mock: responses.RequestsMock, make_pipeline: PipelineFactory
+) -> None:
+    fake = FakeByma(api_mock)
+    make_pipeline().run(candles(symbols=["GGAL"], names=False))
+    assert fake.profile_calls == []
+
+
+def test_home_symbol_only_when_it_differs() -> None:
+    profile = byma.SecurityProfile.model_validate(
+        {"denominacion": " BERKSHIRE HATHAWAY ", "simboloMercado": "BRK/B", "mercadoOrigen": "NYSE"}
+    )
+    row = byma.InstrumentName.of("BRKB", profile)
+    assert (row.name, row.home_symbol, row.home_market) == ("BERKSHIRE HATHAWAY", "BRK/B", "NYSE")
+    same = byma.SecurityProfile.model_validate({"simboloMercado": "BMA"})
+    assert byma.InstrumentName.of("BMA", same).home_symbol is None

@@ -10,6 +10,7 @@ None open.
 
 ## Verification
 
+- [ ] **Company names live:** `byma.instrument_names` was checked against fixtures only (BYMA was unreachable from the sandbox). After the next `byma-candles` run, check that `denominacion` is a readable company name, that CEDEARs get `home_symbol`, and type a company name in the header search.
 - [ ] **First Google Cloud deploy:** `infra/gcp` passed offline checks only (mocked plan tests, Checkov). Follow `infra/gcp/README.md`, then check: sign-in through IAP, the startup restore from GCS within the 240 s startup probe, a pipeline run from the UI, the Recover button starting the Cloud Run job, and the Saturday schedule. Watch the app's memory (2 GiB) with a full warehouse.
 
 ## Missing features
@@ -18,7 +19,6 @@ None open.
 - [ ] **Scheduler:** trigger `byma-candles` after the close on business days (about 18:30 Buenos Aires), then `POST /api/transform/run`, then the `indicators` pipeline (id 2), in that order. Today this needs an external cron (README "Scheduling") and three manual steps.
 - [ ] **More alert rules:** volume spikes, and moving-average crosses other than the summary's trend rule. (Email and Telegram channels and the check after each BYMA / indicators load are done.)
 - [ ] **Bookkeeping, what's left:** My instruments shows positions, average cost, realized and unrealized results and a result history per instrument from the Holdings trades. Missing: dividends, splits, and results in one currency (trades in USD on a peso line are valued as if in pesos; ARS and USD totals are shown apart).
-- [ ] **Search by company name and local ticker:** `GET /api/search` and the header `TickerSearch` already have `name` and `local_symbol` fields, but they are always null: only BYMA tickers are loaded. Load company names (the BYMA `instruments-for-header-search` endpoint returns a `description`; `BymaClient.search` already calls it) and, for CEDEARs, the underlying's home-exchange ticker. Then add prefix matching on them in `app/routers/search.py` (set `matched` accordingly).
 - [ ] **Better buy/sell targets:** the targets in `app/targets/` are statistical bands (volatility by default, trend, ATR), at horizons 2, 4, 8 and 16 bars. Next steps to decide: targets from the portfolio optimizer (expected returns of the chosen strategy), from mean reversion (z-score / half-life) or support and resistance (Donchian, pivots), a calibration report over many past analysis dates (the hit rate is computed per date today), and configurable horizons in the UI (the API takes `horizons`).
 - [ ] **Recommendations:** signal-based scoring built on `analytics.indicators` (regimes, momentum, mean reversion) and the portfolio allocation.
 - [ ] **More portfolio tools:** benchmark tracking and Black-Litterman views (skfolio `BenchmarkTracker`, `BlackLitterman` prior), transaction costs and turnover limits in the backtest, and saving a chosen allocation to compare later against the trackio runs.

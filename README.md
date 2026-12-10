@@ -57,6 +57,7 @@ Everything lands in the DuckDB schema `byma` in `data/warehouse.duckdb`. That fi
 | `candles` | daily OHLCV per ticker, merge on `(symbol, settlement, resolution, ts_utc)` | 18,802 bars, 101 tickers, 2026-01-02 → 2026-10-23 (YTD, `leading-equity` + `general-equity` panels, 24HS) |
 | `index_candles` | daily bars of indices, key `(symbol, resolution, ts_utc)`, volume always 0 | `M` (S&P Merval), 198 bars YTD |
 | `instruments` | tickers listed in the configured `panels`, all settlements (type, currency, panel), refreshed by every `byma-candles` run | 209 tickers (`leading-equity` + `general-equity`) |
+| `instrument_names` | company name of each pesos-line ticker in the `panels` (`name`) and, for CEDEARs, the underlying's ticker on its home exchange (`home_symbol`, e.g. `BRK/B`) and `home_market`, from BYMA's security profile. One call per ticker the first time it is listed (several minutes on a first load with `cedears`), none afterwards; `names: false` skips it. Feeds the header search | not loaded yet |
 
 US market data lands in the DuckDB schema `yahoo` (source `yahoo_market`, through yfinance). Yahoo's terms allow personal use only: don't publish this data.
 

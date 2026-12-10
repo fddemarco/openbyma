@@ -21,6 +21,7 @@ from pydantic_extra_types.pendulum_dt import DateTime as DateTimeField
 from pydantic_extra_types.pendulum_dt import Duration as DurationField
 
 from app import logs
+from app.etl.sources.byma import names as name_lookup
 from app.etl.sources.byma.client import BymaApi, BymaAPIError, BymaClient
 from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, Endpoint
 from app.etl.sources.byma.models import CandleBatch, HistoryPayload
@@ -286,6 +287,7 @@ def byma_candles_source(
     recover_from: str | None = None,
     recover_to: str | None = None,
     market: MarketClock = BYMA,
+    names: bool = True,
 ) -> list[DltResource]:
     """OHLCV candles per (symbol, settlement, resolution) into ``candles``.
 
@@ -298,6 +300,8 @@ def byma_candles_source(
     ``recover_from`` / ``recover_to`` (market dates, inclusive) make a recovery
     run: that range is fetched again and merged, and the cursors don't move.
     ``market`` is the clock (tests pass one with a fixed "today").
+    ``names`` fills ``instrument_names`` (company names for search): one BYMA
+    call per ticker the first time it is listed, none afterwards.
     """
     for r in resolutions:
         if r not in RESOLUTIONS:
@@ -348,8 +352,10 @@ def byma_candles_source(
 
     series = [(HISTORY, t) for t in dict.fromkeys(tickers)]
     series += [(INDEX_HISTORY, Ticker.of(i)) for i in dict.fromkeys(include_indices)]
+    extras = [name_lookup.NameLoader(client, panels, workers).resource()] if names else []
     return [
         instruments,
+        *extras,
         *(
             CandleSeriesLoader(client, endpoint, ticker, spec(r), market).resource()
             for endpoint, ticker in series

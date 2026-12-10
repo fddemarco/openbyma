@@ -120,7 +120,7 @@ def test_run_stores_warnings(client: TestClient, api_mock: responses.RequestsMoc
         fake.daily[k][1] = 0
     run = _run_pipeline(client, {"symbols": ["GGAL"], "start_date": "2026-09-01", "delay": 0})
     assert run["status"] == "success"
-    assert run["rows_loaded"] == 7  # 4 bars + 3 instruments
+    assert run["rows_loaded"] == 10  # 4 bars + 3 instruments + their 3 names
     assert run["warnings"] == [
         "GGAL 24HS D: dropped 1 all-zero bar(s) (no prices, no volume) on 2026-09-17"
     ]

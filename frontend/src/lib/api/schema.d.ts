@@ -460,7 +460,8 @@ export interface paths {
     };
     /**
      * Search
-     * @description Instruments whose ticker starts with ``q`` (case-insensitive), shortest first.
+     * @description Instruments whose ticker, home-exchange ticker or a word of the company name starts
+     *     with ``q`` (case-insensitive): ticker matches first, then shortest ticker first.
      */
     get: operations["search_api_search_get"];
     put?: never;
