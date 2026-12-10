@@ -303,9 +303,13 @@ class Backtester:
                 if self.should_rebalance(strategy, prices.dates[day], holdings / value, target):
                     amount = float(np.abs(target * value - holdings).sum())
                     cost = amount * strategy.cost_rate
+                    # One-way turnover: buys and sells (cash counted as an asset) are equal,
+                    # so a full switch from one asset to another is 100%, not 200%. The cost
+                    # is per leg: the broker charges on the sale and on the purchase.
+                    moved = amount + abs(target_cash * value - cash)
+                    curve.traded += moved / 2 / value
                     value -= cost
                     curve.costs += cost
-                    curve.traded += amount / (value + cost)
                     units = target * value / closes[day]
                     cash = target_cash * value
                     curve.rebalances += 1

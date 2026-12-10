@@ -99,7 +99,10 @@ class InvestmentStrategy(pydantic.BaseModel):
         description="Hold an asset only above its average of this many days; else cash",
     )
     cost_rate: float = pydantic.Field(
-        0.006, ge=0, le=0.1, description="Cost of each trade as a fraction of the amount traded"
+        0.006,
+        ge=0,
+        le=0.1,
+        description="Cost of each trade, buys and sells alike, as a fraction of the amount traded",
     )
     failure_drawdown: float | None = pydantic.Field(
         None,

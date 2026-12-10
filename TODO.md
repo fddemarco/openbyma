@@ -22,7 +22,6 @@ None open.
 - [ ] **Recommendations:** signal-based scoring built on `analytics.indicators` (regimes, momentum, mean reversion) and the portfolio allocation.
 - [ ] **More portfolio tools:** benchmark tracking and Black-Litterman views (skfolio `BenchmarkTracker`, `BlackLitterman` prior), transaction costs and turnover limits in the backtest, and saving a chosen allocation to compare later against the trackio runs.
 - [ ] **Longer history for indicators:** the YTD load (~200 bars) leaves `sma_200`, `momentum_12_1`, `max_drawdown_252` and `vol_regime_pctile` mostly empty. Backfill with `make byma-candles ARGS="--since 2024-11-01 --full-refresh"` (up to 730 days), then `make dbt-build && make indicators`, and update README "What's loaded".
-- [ ] **Turnover counts both legs of a trade:** the strategy backtest adds |buy| + |sell| to `traded`, so a full switch from one asset to another counts as 200% turnover. Decide whether to report one-way turnover (half) and whether `cost_rate` is meant per leg.
 - [ ] **Incubation for predefined strategies:** only saved custom strategies get a live track. Consider a fixed start date for the predefined ones (the day this app first saw them) so the email can report their live record too.
 - [ ] **Sweep more than one rule at once** (a small 2-D grid shown as a heatmap with Vega-Lite), and a sweep over the replay start year.
 - [ ] **Endpoint discovery script** (optional, from the original plan): download the website's `main.*.js`, extract endpoints and `Options` values, and diff them against `endpoints.py`.

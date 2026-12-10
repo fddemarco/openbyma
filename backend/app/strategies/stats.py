@@ -55,7 +55,9 @@ class BacktestMetrics(pydantic.BaseModel):
     )
     calmar: float | None = pydantic.Field(description="Annual return / |max drawdown|")
     rebalances: int
-    turnover: float = pydantic.Field(description="Traded amount per year / portfolio value")
+    turnover: float = pydantic.Field(
+        description="One-way: what was sold (= what was bought) per year / portfolio value"
+    )
     costs: float = pydantic.Field(description="Trading costs paid, as a fraction of the start")
 
 

@@ -254,3 +254,28 @@ def test_holdings_strategy_incubates_the_holdings_of_its_start_day(seeded: TestC
     assert mine["live_return"] == pytest.approx(spy_only["live_return"])
     backtest = seeded.get("/api/strategies/mine/backtest").json()
     assert {weight["symbol"] for weight in backtest["weights"]} == {"SPY", "AAPL"}
+
+
+def test_turnover_is_one_way_and_costs_are_per_leg(client: TestClient) -> None:
+    days = [pendulum.date(2026, 1, 29), pendulum.date(2026, 1, 30), pendulum.date(2026, 2, 2)]
+    prices = strategies.Prices(
+        dates=days,
+        symbols=["A", "B"],
+        closes=np.array([[1.0, 1.0], [2.0, 1.0], [2.0, 1.0]]),
+        first=0,
+    )
+    strategy = strategies.InvestmentStrategy.model_validate(
+        custom(
+            assets=[{"symbol": "A", "weight": 0.5}, {"symbol": "B", "weight": 0.5}],
+            rebalance="calendar",
+            rebalance_months=list(range(1, 13)),
+            cost_rate=0.01,
+        )
+    )
+    backtester = strategies.Backtester(warehouse.get_warehouse(), portfolio_fixtures.TODAY)
+    curve = backtester.simulate(strategy, prices, np.array([0.5, 0.5]), 0.0)
+    # A doubled: 1.0 of A and 0.5 of B back to 0.75 each sells 0.25 of A and buys 0.25 of B,
+    # 1/6 of the portfolio one way; both legs pay the 1% cost.
+    assert curve.rebalances == 1
+    assert curve.traded == pytest.approx(0.25 / 1.5)
+    assert curve.costs == pytest.approx(0.5 * 0.01)
