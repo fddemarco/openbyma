@@ -36,12 +36,21 @@ from app.strategies.stats import (
 )
 from app.strategies.store import IncubationStore, StrategyStore, TrialStore
 from app.strategies.sweep import (
+    GridCell,
+    GridRequest,
+    GridResult,
+    StartPoint,
+    StartRequest,
+    StartResult,
     SweepPoint,
     SweepRequest,
     SweepResult,
+    grid_2d_variants,
     grid_variants,
     parameters,
     replay_grid,
+    replay_grid_2d,
+    replay_start_years,
 )
 from app.strategies.targets import from_assets, from_holdings, resolve
 from app.strategies.weights import cap_weights
@@ -70,6 +79,12 @@ __all__ = [
     "Replayer",
     "StrategyBacktest",
     "StrategyStore",
+    "GridCell",
+    "GridRequest",
+    "GridResult",
+    "StartPoint",
+    "StartRequest",
+    "StartResult",
     "SweepPoint",
     "SweepRequest",
     "SweepResult",
@@ -83,8 +98,11 @@ __all__ = [
     "fingerprint",
     "from_assets",
     "from_holdings",
+    "grid_2d_variants",
     "grid_variants",
     "parameters",
     "replay_grid",
+    "replay_grid_2d",
+    "replay_start_years",
     "resolve",
 ]

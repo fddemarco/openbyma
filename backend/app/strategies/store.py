@@ -1,7 +1,7 @@
 """The predefined strategies plus the user's own, stored in the app database."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import pendulum
 import pydantic
@@ -82,8 +82,12 @@ class TrialStore:
         return len(self.fingerprints() | builtin)
 
 
+WeightsOf = Callable[[spec.InvestmentStrategy], Mapping[str, float] | None]
+
+
 class IncubationStore:
-    """The day each custom strategy's current rules were saved."""
+    """The day each strategy's current rules were saved (custom ones) or first seen by the
+    app (predefined ones)."""
 
     def __init__(self, session: sqlmodel.Session) -> None:
         self.session = session
@@ -127,6 +131,17 @@ class IncubationStore:
         self.session.add(row)
         self.session.commit()
         return today
+
+    def track_builtin(self, today: pendulum.Date, weights_of: WeightsOf) -> None:
+        """Start the live track of each predefined strategy the first time the app sees it,
+        or sees its rules changed by an update. ``weights_of`` gives a holdings strategy's
+        starting weights."""
+        for strategy in catalog.BUILTIN:
+            row = self.row(strategy.key)
+            if row is not None and row.fingerprint == spec.fingerprint(strategy):
+                continue
+            weights = weights_of(strategy) if strategy.universe is spec.Universe.holdings else None
+            self.sync(strategy, today, weights)
 
     def delete(self, key: str) -> None:
         row = self.row(key)

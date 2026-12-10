@@ -216,7 +216,7 @@ class SummaryBuilder:
         filled.incubations = [
             incubator.evaluate(strategy, self.incubations[strategy.key])
             for strategy in self.playbook
-            if strategy.key in self.incubations and not strategy.builtin
+            if strategy.key in self.incubations
         ]
 
     def trends(

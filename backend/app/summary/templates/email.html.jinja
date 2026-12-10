@@ -195,7 +195,7 @@
 <p style="{{ muted }};margin:0">Your holdings (CEDEARs as their US share) replayed on past dollar prices with each strategy's rules, costs included. Risk first: drawdown and volatility carry over to the future far better than past returns do. What would have happened, not a forecast.</p>
 {% endif %}
 {% if section.incubations %}
-<p style="margin:8px 0 2px;font-size:13px"><b>Live tracks</b> (since each strategy was saved)</p>
+<p style="margin:8px 0 2px;font-size:13px"><b>Live tracks</b> (since each strategy was saved; predefined ones since the app first saw them)</p>
 {% for track in section.incubations %}
 <p style="margin:2px 0;font-size:13px">{{ track.name }}: {% if track.status == "failed" %}<b>Failure rule broken</b>: {{ track.breaches | join(" ") }}{% elif track.status == "on_track" %}on track since {{ track.started_on }}, {{ track.live_return | arrow }}{{ track.live_return | percent }}{% if track.excess_return is not none %} ({{ track.excess_return | arrow }}{{ track.excess_return | percent }} vs {{ track.benchmark }}){% endif %}, max. drawdown {{ track.live_max_drawdown | percent }}{% else %}{{ track.reason }}{% endif %}</p>
 {% endfor %}

@@ -73,11 +73,15 @@ class Runner:
             raise fastapi.HTTPException(500, "No benchmark in the investment policy")
         return found
 
+    def starting_weights(self, strategy: strategies.InvestmentStrategy) -> dict[str, float]:
+        return self.targets_of(strategy).weights
+
     def incubation(self, strategy: strategies.InvestmentStrategy) -> strategies.Incubation:
-        started = strategies.IncubationStore(self.session).started().get(strategy.key)
-        starting = strategies.IncubationStore(self.session).weights()
-        return strategies.Incubator(self.replayer, starting).evaluate(
-            strategy, None if strategy.builtin else started
+        incubations = strategies.IncubationStore(self.session)
+        incubations.track_builtin(self.today, self.starting_weights)
+        started = incubations.started().get(strategy.key)
+        return strategies.Incubator(self.replayer, incubations.weights()).evaluate(
+            strategy, started
         )
 
 
@@ -162,6 +166,46 @@ def sweep(
     variants = strategies.grid_variants(strategy, request.parameter)
     strategies.TrialStore(session).record(*(variant for _, variant in variants))
     return found
+
+
+@router.post("/sweep-grid", responses={422: {"description": "A rule the strategy doesn't use"}})
+def sweep_grid(
+    request: strategies.GridRequest,
+    years: int = Years,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    today: pendulum.Date = fastapi.Depends(get_today),
+) -> strategies.GridResult:
+    """Replay the strategy over a 5 x 5 grid of two rules around their chosen values; every
+    cell counts as a variant tried."""
+    strategy = request.strategy
+    used = strategies.parameters(strategy)
+    for parameter in (request.rows, request.columns):
+        if parameter not in used:
+            raise fastapi.HTTPException(422, f"The strategy doesn't use {parameter}")
+    if request.rows == request.columns:
+        raise fastapi.HTTPException(422, "Pick two different rules")
+    runner = Runner(session, store, today)
+    found = strategies.replay_grid_2d(
+        runner.replayer, strategy, request.rows, request.columns, years
+    )
+    variants = strategies.grid_2d_variants(strategy, request.rows, request.columns)
+    strategies.TrialStore(session).record(*(variant for _, _, variant in variants))
+    return found
+
+
+@router.post("/sweep-start")
+def sweep_start(
+    request: strategies.StartRequest,
+    years: int = Years,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
+    today: pendulum.Date = fastapi.Depends(get_today),
+) -> strategies.StartResult:
+    """Replay the same rules from the first of January of each of the last ``years`` years
+    up to today. No rule changes, so nothing counts as a variant tried."""
+    runner = Runner(session, store, today)
+    return strategies.replay_start_years(runner.replayer, request.strategy, years)
 
 
 @router.post("", status_code=201, responses={409: {"description": "The key is taken"}})

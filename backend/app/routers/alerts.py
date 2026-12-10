@@ -106,7 +106,6 @@ def options(
         strategies=[
             StrategyChoice(key=strategy.key, name=strategy.name)
             for strategy in strategies.StrategyStore(session).all()
-            if not strategy.builtin
         ],
         signals_available=instruments.Quotes(store).has_signals(),
         mail_configured=mailer is not None,

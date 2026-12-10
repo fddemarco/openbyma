@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { StrategyBacktest } from "@/lib/api/client";
-import { backtest } from "@/test/portfolioData";
+import { CHART_PALETTES } from "@/lib/theme";
+import { backtest, gridResult } from "@/test/portfolioData";
 import {
   blankStrategy,
   confidenceText,
   formatComponents,
   formatParameter,
+  gridSpec,
   monthlyTable,
   parseComponents,
   rank,
@@ -119,5 +121,27 @@ describe("strategies helpers", () => {
       "high",
       "none",
     ]);
+  });
+});
+
+describe("gridSpec", () => {
+  it("draws one cell per pair, outlines the chosen one and centres the colors on zero", () => {
+    const palette = CHART_PALETTES.light;
+    const spec = gridSpec(gridResult(), palette) as unknown as {
+      data: { values: { row: string; column: string; label: string; chosen: boolean }[] };
+      layer: { mark: { type: string; stroke?: string }; encoding?: Record<string, unknown> }[];
+    };
+    const values = spec.data.values;
+    expect(values).toHaveLength(25);
+    expect(values.filter((cell) => cell.chosen)).toEqual([
+      expect.objectContaining({ row: "200", column: "50%", label: "0.00" }),
+    ]);
+    expect(values.find((cell) => cell.row === "150")?.label).toBe("-");
+    const [cells, outline] = spec.layer;
+    expect(cells?.encoding?.color).toMatchObject({
+      field: "sharpe",
+      scale: { domain: [-0.5, 0, 0.5], range: [palette.down, palette.surface, palette.up] },
+    });
+    expect(outline?.mark.stroke).toBe(palette.textStrong);
   });
 });
