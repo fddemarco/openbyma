@@ -141,11 +141,16 @@ def in_dollars(newest_first: Sequence[Close], rates: Sequence[DollarRate]) -> li
 
 
 def volume_ratio(newest_first: Sequence[Close]) -> float | None:
-    volumes = [row.volume for row in newest_first[: VOLUME_WINDOW + 1]]
-    if len(volumes) <= VOLUME_WINDOW or any(volume is None for volume in volumes):
+    """Latest volume over the average of the sessions before it that traded. No-trade bars
+    (volume 0, the close carried over) would make any normal day look like a spike."""
+    if len(newest_first) <= VOLUME_WINDOW or newest_first[0].volume is None:
         return None
-    average = statistics.fmean(volume or 0 for volume in volumes[1:])
-    return (volumes[0] or 0) / average if average > 0 else None
+    traded = [
+        row.volume for row in newest_first[1 : VOLUME_WINDOW + 1] if row.volume and row.volume > 0
+    ]
+    if len(traded) < VOLUME_WINDOW // 2:
+        return None
+    return newest_first[0].volume / statistics.fmean(traded)
 
 
 def moving_averages(closes: Sequence[float]) -> list[MovingAverage]:

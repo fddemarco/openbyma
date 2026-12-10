@@ -338,3 +338,17 @@ def test_no_dollar_results_without_rates(seeded: TestClient) -> None:
     assert all(line["result_usd"] is None for line in body["instruments"][:2])
     assert body["closed_trades"][0]["gain_usd"] is None
     assert seeded.get("/api/instruments/AAPL").json()["history_usd"] == []
+
+
+def test_volume_ratio_skips_no_trade_sessions() -> None:
+    day = pendulum.date(2026, 3, 2)
+    rows = [
+        instruments.Close(trade_date=day.subtract(days=offset), close=100, volume=volume)
+        for offset, volume in enumerate([300] + [100, 0] * 10)
+    ]
+    found = instruments.snapshot_of("X", models.Market.byma, rows)
+    assert found.volume_ratio == pytest.approx(3)
+    assert [item.days for item in found.moving_averages] == [10, 20]
+    assert instruments.snapshot_of("X", models.Market.byma, rows[:5]).volume_ratio is None
+    thin = [rows[0], *[row.model_copy(update={"volume": 0}) for row in rows[1:]]]
+    assert instruments.snapshot_of("X", models.Market.byma, thin).volume_ratio is None
