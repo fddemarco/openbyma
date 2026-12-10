@@ -6,6 +6,7 @@ TREND, MOMENTUM, VOLATILITY = models.Family.trend, models.Family.momentum, model
 VOLUME, MEAN_REVERSION = models.Family.volume, models.Family.mean_reversion
 REGIME, RELATIVE, RISK = models.Family.regime, models.Family.relative, models.Family.risk
 ECONOMETRICS, PATTERNS = models.Family.econometrics, models.Family.patterns
+SIGNALS = models.Family.signals
 
 OVERLAY, BOUNDED = models.Kind.overlay, models.Kind.bounded_oscillator
 OSCILLATOR, STATISTIC = models.Kind.oscillator, models.Kind.statistic
@@ -1183,5 +1184,35 @@ CATALOG: list[models.IndicatorInfo] = [
         "Bullish minus bearish patterns on the bar.",
         "Positive leans bullish. Some patterns (doji, spinning top) are neutral and count on "
         "the side of the candle's color, so use it as a hint, not a signal.",
+    ),
+    info(
+        "signals_positive",
+        "Positive signals",
+        SIGNALS,
+        STATISTIC,
+        NONE,
+        "How many of the decorrelated indicators (one per group of look-alikes) read bullish "
+        "on the bar.",
+        "Compare with the negative count: more positives than negatives means the independent "
+        "readings lean bullish. Indicators still warming up are in none of the three counts.",
+    ),
+    info(
+        "signals_neutral",
+        "Neutral signals",
+        SIGNALS,
+        STATISTIC,
+        NONE,
+        "How many of the decorrelated indicators read neither bullish nor bearish on the bar.",
+        "Many neutrals mean no clear message: inside the bands, no strong trend.",
+    ),
+    info(
+        "signals_negative",
+        "Negative signals",
+        SIGNALS,
+        STATISTIC,
+        NONE,
+        "How many of the decorrelated indicators (one per group of look-alikes) read bearish "
+        "on the bar.",
+        "More negatives than positives means the independent readings lean bearish.",
     ),
 ]

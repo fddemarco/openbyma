@@ -31,6 +31,8 @@ _Last updated: 2026-10-25 · uncommitted changes on top of `c3f4753`_
 
 ## Verification
 
+- [ ] **Signal groups on real data:** the votes, the decorrelation (`analytics.signal_groups`) and both methods were checked on synthetic random walks only (BYMA was unreachable from the sandbox). After the next `indicators` run, open the Signals page in both methods: check the groups make sense, how many votes the statistical method leaves non-neutral on trending tickers, that SMA 200 and 12-1 momentum don't leave the long horizon empty while history is short, and tune the 0.6 correlation and the default horizons (20, 50, 200). The Ichimoku spans are compared as stored; check whether `senkou_a` / `senkou_b` hold the value plotted at the bar (shifted 26 bars) as TradingView's rule assumes.
+
 - [ ] **Strategy analytics on real data:** the deflated Sharpe ratio, bootstrap ranges, sweeps and the new predefined strategies were checked on random-walk prices only. After the next weekly load, open the Strategies page and check that dual momentum finds EFA, EEM and IEF (default Yahoo ETFs), that inverse volatility and HRP differ from equal weight when holdings are more than 4 (with 3 holdings the 25% cap makes all three identical), and that the summary's "Strong trends" list is short and sensible.
 
 - [ ] **Yahoo screener, fundamentals and earnings live:** daily candles were checked live (2026-12-06). The screener, `get_info` and `get_earnings_dates` need Yahoo's cookie and crumb (`fc.yahoo.com`, `finance.yahoo.com`), which the Claude sandbox could not reach. Check them on the first GitHub run: `instruments` should hold about 500 `most-traded` rows and `fundamentals` / `earnings` should fill.

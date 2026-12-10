@@ -5,7 +5,7 @@ import logging
 import polars as pl
 
 from app import warehouse
-from app.indicators import engine
+from app.indicators import decorrelation, engine
 
 log = logging.getLogger(__name__)
 
@@ -17,9 +17,15 @@ class MissingInputError(RuntimeError):
 
 
 class IndicatorBuilder:
-    def __init__(self, store: warehouse.Warehouse, benchmark: str = "M") -> None:
+    def __init__(
+        self,
+        store: warehouse.Warehouse,
+        benchmark: str = "M",
+        signals: decorrelation.SignalSettings | None = None,
+    ) -> None:
         self.store = store
         self.benchmark = benchmark
+        self.signals = signals or decorrelation.SignalSettings()
 
     def check_inputs(self) -> None:
         missing = set(REQUIRED_MARTS) - self.store.tables("marts")
@@ -74,4 +80,4 @@ class IndicatorBuilder:
         joined = bars.join(levels, on="trade_date", how="left").with_columns(
             pl.when(comparable).then(pl.col("benchmark_level")).alias("benchmark_level")
         )
-        return engine.compute(joined)
+        return engine.compute(joined, self.signals)
