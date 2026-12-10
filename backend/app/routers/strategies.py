@@ -73,11 +73,15 @@ class Runner:
             raise fastapi.HTTPException(500, "No benchmark in the investment policy")
         return found
 
+    def starting_weights(self, strategy: strategies.InvestmentStrategy) -> dict[str, float]:
+        return self.targets_of(strategy).weights
+
     def incubation(self, strategy: strategies.InvestmentStrategy) -> strategies.Incubation:
-        started = strategies.IncubationStore(self.session).started().get(strategy.key)
-        starting = strategies.IncubationStore(self.session).weights()
-        return strategies.Incubator(self.replayer, starting).evaluate(
-            strategy, None if strategy.builtin else started
+        incubations = strategies.IncubationStore(self.session)
+        incubations.track_builtin(self.today, self.starting_weights)
+        started = incubations.started().get(strategy.key)
+        return strategies.Incubator(self.replayer, incubations.weights()).evaluate(
+            strategy, started
         )
 
 

@@ -67,6 +67,7 @@ def build(
     mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
     book = holdings.load_book(session)
     playbook = strategies.StrategyStore(session).all()
+    alerts.StrategyChecker(session, store, today).track_builtin()
     incubations = strategies.IncubationStore(session).started()
     builder = summary.SummaryBuilder(
         store,

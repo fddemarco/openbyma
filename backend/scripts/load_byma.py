@@ -369,6 +369,9 @@ def weekly_summary(
         mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
         book = holdings.load_book(session)
         playbook = strategies.StrategyStore(session).all()
+        alerts.StrategyChecker(
+            session, warehouse.get_warehouse(), market.NYSE.today()
+        ).track_builtin()
         incubations = strategies.IncubationStore(session).started()
         starting_weights = strategies.IncubationStore(session).weights()
         alert_events = alerts.for_email(session)

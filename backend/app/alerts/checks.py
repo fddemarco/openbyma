@@ -62,13 +62,20 @@ class StrategyChecker:
                 benchmark=book.policy.benchmark,
             )
             incubations = strategies.IncubationStore(self.session)
+            incubations.track_builtin(
+                self.today, lambda strategy: replayer.targets_of(strategy).weights
+            )
             self.incubator = strategies.Incubator(replayer, incubations.weights())
             self.started = incubations.started()
         return self.incubator
 
+    def track_builtin(self) -> None:
+        """Start the predefined strategies' live tracks, if not started yet."""
+        self.setup()
+
     def __call__(self, key: str) -> strategies.Incubation | None:
         strategy = strategies.StrategyStore(self.session).get(key)
-        if strategy is None or strategy.builtin:
+        if strategy is None:
             return None
         incubator = self.setup()
         return incubator.evaluate(strategy, self.started.get(key))

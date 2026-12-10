@@ -1,5 +1,5 @@
-"""Incubation: a saved strategy tracked live from the day its rules were saved, judged
-against a failure rule set in advance.
+"""Incubation: a strategy tracked live from the day its rules were saved (predefined ones:
+from the day the app first saw them), judged against a failure rule set in advance.
 
 A backtest is chosen after looking at the past, so only the days after that choice test
 it honestly. Professional system traders paper-trade a system before trusting it and
@@ -74,8 +74,8 @@ class Incubator:
         found = Incubation(key=strategy.key, name=strategy.name, status="not_tracked")
         if started_on is None:
             found.reason = (
-                "Predefined strategies are not incubated: duplicate one and save it to track "
-                "it from that day."
+                "The live track of a predefined strategy starts the first time the app "
+                "checks it (the strategy page, an alert check or the weekly summary)."
                 if strategy.builtin
                 else "Save the strategy to start its live track."
             )

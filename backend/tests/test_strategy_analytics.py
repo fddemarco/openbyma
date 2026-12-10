@@ -300,8 +300,6 @@ def test_blends_replay_their_components(walks: TestClient) -> None:
 
 
 def test_incubation_tracks_from_the_save_day(walks: TestClient) -> None:
-    builtin = walks.get("/api/strategies/buy-and-hold/incubation").json()
-    assert builtin["status"] == "not_tracked" and "duplicate" in builtin["reason"]
     walks.post("/api/strategies", json=custom(failure_drawdown=0.001, failure_lag=0.5))
     waiting = walks.get("/api/strategies/mix/incubation").json()
     assert waiting["status"] == "waiting" and waiting["started_on"] == TODAY.isoformat()
@@ -325,6 +323,34 @@ def test_incubation_tracks_from_the_save_day(walks: TestClient) -> None:
     walks.delete("/api/strategies/mix")
     with sqlmodel.Session(db.get_engine()) as session:
         assert strategies.IncubationStore(session).row("mix") is None
+
+
+def test_predefined_strategies_are_tracked_from_the_day_the_app_first_sees_them(
+    walks: TestClient,
+) -> None:
+    first = walks.get("/api/strategies/buy-and-hold/incubation").json()
+    assert first["status"] == "waiting" and first["started_on"] == TODAY.isoformat()
+    with sqlmodel.Session(db.get_engine()) as session:
+        incubations = strategies.IncubationStore(session)
+        assert set(incubations.started()) == set(strategies.BUILTIN_KEYS)
+        row = incubations.row("dual-momentum")
+        assert row is not None
+        row.started_on = TODAY.subtract(months=3)
+        session.add(row)
+        stale = incubations.row("buy-and-hold")
+        assert stale is not None
+        stale.fingerprint = "rules of an older version"
+        stale.started_on = TODAY.subtract(months=3)
+        session.add(stale)
+        session.commit()
+    tracked = walks.get("/api/strategies/dual-momentum/incubation").json()
+    assert tracked["started_on"] == TODAY.subtract(months=3).isoformat()
+    assert tracked["status"] in ("on_track", "failed") and tracked["days"] > 50
+    # Changed rules (an app update) restart the track.
+    restarted = walks.get("/api/strategies/buy-and-hold/incubation").json()
+    assert restarted["started_on"] == TODAY.isoformat()
+    options = walks.get("/api/alerts/options").json()
+    assert "buy-and-hold" in {choice["key"] for choice in options["strategies"]}
 
 
 def test_simulated_failure_limit(walks: TestClient) -> None:
@@ -379,5 +405,8 @@ def test_summary_lists_strong_trends_and_live_tracks(walks: TestClient) -> None:
         assert line["above_long_average"] and line["long_average_rising"]
         assert line["from_high"] >= -0.25
     tracks = sections["strategies"]["incubations"]
-    assert [track["key"] for track in tracks] == ["mix"]
+    assert [track["key"] for track in tracks] == [
+        *(strategy.key for strategy in strategies.BUILTIN),
+        "mix",
+    ]
     assert "Live tracks" in body["rendered"]["html"]
