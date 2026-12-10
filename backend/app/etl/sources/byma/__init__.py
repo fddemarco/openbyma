@@ -12,6 +12,7 @@ from app.etl.sources.byma.models import (
     SecurityProfile,
     snake_case,
 )
+from app.etl.sources.byma.names import InstrumentName, NameLoader
 from app.etl.sources.byma.settlement import Settlement, Ticker
 from app.etl.sources.byma.source import (
     MAX_HISTORY_DAYS,
@@ -39,7 +40,9 @@ __all__ = [
     "CandleSeriesLoader",
     "HistoryPayload",
     "Instrument",
+    "InstrumentName",
     "MarketRow",
+    "NameLoader",
     "SearchMatch",
     "SecurityProfile",
     "Settlement",

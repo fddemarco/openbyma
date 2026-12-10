@@ -2,7 +2,7 @@
 
 Open bugs, missing features and verification tasks. Maintained with the `finish-session` skill: done items are removed (git history keeps them), new findings are added.
 
-_Last updated: 2026-12-10 - branch `claude/project-thread-lsoib5`_
+_Last updated: 2026-12-10 - branch `claude/project-thread-az48ld`_
 
 ## Bugs
 
@@ -10,15 +10,15 @@ None open.
 
 ## Verification
 
+- [ ] **Dollar rates and B lines live:** `marts.dollar_rates` was checked with a dbt unit test and synthetic data only. After the next load and `dbt build`, compare `mep` / `ccl` with a published MEP and CCL for a few days, and check `mep_pairs` is in the dozens (with the `cedears` panel). The CEDEAR sync now skips a `B` line listed next to its ticker (`AAPLB` beside `AAPL`; stocks have them too, `GGALB`): confirm on BYMA what the `B` lines are, and delete any `B` rows earlier syncs added to the mapping.
+- [ ] **Company names live:** `byma.instrument_names` was checked against fixtures only (BYMA was unreachable from the sandbox). After the next `byma-candles` run, check that `denominacion` is a readable company name, that CEDEARs get `home_symbol`, and type a company name in the header search.
 - [ ] **First Google Cloud deploy:** `infra/gcp` passed offline checks only (mocked plan tests, Checkov). Follow `infra/gcp/README.md`, then check: sign-in through IAP, the startup restore from GCS within the 240 s startup probe, a pipeline run from the UI, the Recover button starting the Cloud Run job, and the Saturday schedule. Watch the app's memory (2 GiB) with a full warehouse.
 
 ## Missing features
 
-- [ ] **CEDEAR B-class tickers:** the mapping lists second lines such as `AAPLB`, `ABNBB`, `ABTB` next to `AAPL`, `ABNB`, `ABT` (same US ticker, no ratio). Find out what they are on BYMA (a different CEDEAR program or class) and either estimate their ratio the same way or skip them in the sync.
 - [ ] **Scheduler:** trigger `byma-candles` after the close on business days (about 18:30 Buenos Aires), then `POST /api/transform/run`, then the `indicators` pipeline (id 2), in that order. Today this needs an external cron (README "Scheduling") and three manual steps.
 - [ ] **More alert rules:** volume spikes, and moving-average crosses other than the summary's trend rule. (Email and Telegram channels and the check after each BYMA / indicators load are done.)
-- [ ] **Bookkeeping, what's left:** My instruments shows positions, average cost, realized and unrealized results and a result history per instrument from the Holdings trades. Missing: dividends, splits, and results in one currency (trades in USD on a peso line are valued as if in pesos; ARS and USD totals are shown apart).
-- [ ] **Search by company name and local ticker:** `GET /api/search` and the header `TickerSearch` already have `name` and `local_symbol` fields, but they are always null: only BYMA tickers are loaded. Load company names (the BYMA `instruments-for-header-search` endpoint returns a `description`; `BymaClient.search` already calls it) and, for CEDEARs, the underlying's home-exchange ticker. Then add prefix matching on them in `app/routers/search.py` (set `matched` accordingly).
+- [ ] **Bookkeeping, what's left:** My instruments shows positions, average cost, realized and unrealized results and a result history per instrument from the Holdings trades. Missing: dividends, splits, and results in one currency. Prices, returns and the total market value are now shown in dollars at the MEP (`marts.dollar_rates`), but costs and results are not: trades in USD on a peso line are still valued as if in pesos, and ARS and USD results are shown apart. Next: convert each trade at the MEP of its day for a dollar cost basis.
 - [ ] **Better buy/sell targets:** the targets in `app/targets/` are statistical bands (volatility by default, trend, ATR), at horizons 2, 4, 8 and 16 bars. Next steps to decide: targets from the portfolio optimizer (expected returns of the chosen strategy), from mean reversion (z-score / half-life) or support and resistance (Donchian, pivots), a calibration report over many past analysis dates (the hit rate is computed per date today), and configurable horizons in the UI (the API takes `horizons`).
 - [ ] **Recommendations:** signal-based scoring built on `analytics.indicators` (regimes, momentum, mean reversion) and the portfolio allocation.
 - [ ] **More portfolio tools:** benchmark tracking and Black-Litterman views (skfolio `BenchmarkTracker`, `BlackLitterman` prior), transaction costs and turnover limits in the backtest, and saving a chosen allocation to compare later against the trackio runs.
@@ -27,8 +27,7 @@ None open.
 - [ ] **Incubation for predefined strategies:** only saved custom strategies get a live track. Consider a fixed start date for the predefined ones (the day this app first saw them) so the email can report their live record too.
 - [ ] **Sweep more than one rule at once** (a small 2-D grid shown as a heatmap with Vega-Lite), and a sweep over the replay start year.
 - [ ] **Endpoint discovery script** (optional, from the original plan): download the website's `main.*.js`, extract endpoints and `Options` values, and diff them against `endpoints.py`.
-- [ ] **Remove the template `example` source** from `app/etl/sources` and `SOURCES` once it is no longer useful for UI experiments.
-- [ ] **Convert older modules to Google-style imports:** most routers, `app/etl` and the BYMA source still use `from module import Name` (see "Imports" in `CLAUDE.md`). Convert them when they are next changed.
+- [ ] **Convert older modules to Google-style imports:** the BYMA source, `app/etl` and the data, health, pipelines, runs and transform routers are done. Still on `from module import Name`: `app/main.py`, `app/db.py`, `app/models.py`, `app/config.py`, `app/logs.py`, `scripts/load_byma.py` and some tests. Convert them when they are next changed.
 
 ## Verification
 

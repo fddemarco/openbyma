@@ -4,12 +4,12 @@ The quote API takes a settlement *code* (``"2"``); history symbols use the
 *label* (``"GGAL 24HS"``).
 """
 
-from enum import StrEnum
+import enum
 
-from pydantic import BaseModel, ConfigDict
+import pydantic
 
 
-class Settlement(StrEnum):
+class Settlement(enum.StrEnum):
     CI = "CI"  # contado inmediato, same day
     T24 = "24HS"
     T48 = "48HS"
@@ -28,10 +28,10 @@ class Settlement(StrEnum):
         raise ValueError(f"Unknown settlement {value!r}. Use CI/24HS/48HS or 1/2/3.")
 
 
-class Ticker(BaseModel):
+class Ticker(pydantic.BaseModel):
     """A tradable series: a symbol in a settlement window (indices have none)."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = pydantic.ConfigDict(frozen=True)
 
     symbol: str
     settlement: Settlement | None = None

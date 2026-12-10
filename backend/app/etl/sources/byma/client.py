@@ -10,19 +10,10 @@ import time
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from dlt.sources.helpers.requests import Client
+from dlt.sources.helpers import requests as dlt_requests
 
-from app.etl.sources.byma.endpoints import (
-    API_PREFIX,
-    BASE_URL,
-    MARKET_OPEN,
-    PANELS,
-    SEARCH,
-    SECURITY_PROFILE,
-    Endpoint,
-)
-from app.etl.sources.byma.models import MarketRow, SearchMatch, SecurityProfile
-from app.etl.sources.byma.settlement import Settlement, Ticker
+from app.etl.sources.byma import endpoints, models
+from app.etl.sources.byma import settlement as settlements
 
 log = logging.getLogger(__name__)
 
@@ -70,16 +61,18 @@ class BymaApi(Protocol):
 
     def call(
         self,
-        endpoint: Endpoint,
+        endpoint: endpoints.Endpoint,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
     ) -> Any: ...
 
     def market_open(self) -> bool: ...
 
-    def panel(self, name: str) -> list[MarketRow]: ...
+    def panel(self, name: str) -> list[models.MarketRow]: ...
 
-    def tickers_in(self, panels: Sequence[str], settlement: Settlement) -> list[Ticker]: ...
+    def tickers_in(
+        self, panels: Sequence[str], settlement: settlements.Settlement
+    ) -> list[settlements.Ticker]: ...
 
 
 class BymaClient:
@@ -87,7 +80,7 @@ class BymaClient:
 
     def __init__(
         self,
-        base_url: str = BASE_URL,
+        base_url: str = endpoints.BASE_URL,
         timeout: float = 20,
         delay: float = 0.2,
         max_attempts: int = 5,
@@ -96,7 +89,7 @@ class BymaClient:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.delay = delay
-        self.session = Client(
+        self.session = dlt_requests.Client(
             request_timeout=timeout,
             raise_for_status=False,
             request_max_attempts=max_attempts,
@@ -109,10 +102,10 @@ class BymaClient:
         # Caps in-flight requests when parallelized resources share this client.
         self._slots = threading.BoundedSemaphore(max_concurrency)
         self._last_call = 0.0
-        self._panels: dict[str, list[MarketRow]] = {}
+        self._panels: dict[str, list[models.MarketRow]] = {}
 
-    def url(self, endpoint: Endpoint) -> str:
-        return self.base_url + API_PREFIX + endpoint.path
+    def url(self, endpoint: endpoints.Endpoint) -> str:
+        return self.base_url + endpoints.API_PREFIX + endpoint.path
 
     def _throttle(self) -> None:
         # Politeness delay between calls, shared across worker threads.
@@ -124,7 +117,7 @@ class BymaClient:
 
     def call(
         self,
-        endpoint: Endpoint,
+        endpoint: endpoints.Endpoint,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
     ) -> Any:
@@ -142,32 +135,36 @@ class BymaClient:
         return unwrap(response.json())
 
     def market_open(self) -> bool:
-        return bool(self.call(MARKET_OPEN))
+        return bool(self.call(endpoints.MARKET_OPEN))
 
-    def search(self, query: str) -> list[SearchMatch]:
+    def search(self, query: str) -> list[models.SearchMatch]:
         """Interactive instrument lookup (max 10 matches)."""
-        matches = self.call(SEARCH, body={"value": query}) or []
-        return [SearchMatch.model_validate(m) for m in matches]
+        matches = self.call(endpoints.SEARCH, body={"value": query}) or []
+        return [models.SearchMatch.model_validate(m) for m in matches]
 
-    def security_profile(self, symbol: str) -> SecurityProfile | None:
+    def security_profile(self, symbol: str) -> models.SecurityProfile | None:
         """The security's profile (``None`` when BYMA has none for the ticker)."""
-        rows = self.call(SECURITY_PROFILE, body={"symbol": symbol}) or []
-        return SecurityProfile.model_validate(rows[0]) if rows else None
+        rows = self.call(endpoints.SECURITY_PROFILE, body={"symbol": symbol}) or []
+        return models.SecurityProfile.model_validate(rows[0]) if rows else None
 
-    def panel(self, name: str) -> list[MarketRow]:
+    def panel(self, name: str) -> list[models.MarketRow]:
         """Rows of one panel (``leading-equity``, ``general-equity``, ``cedears``, ``etf``).
 
         Fetched once per client: a run reads the panels both for the ticker
         universe and for ``instruments``.
         """
         if name not in self._panels:
-            rows = [MarketRow.model_validate(r) for r in self.call(PANELS[name]) or []]
+            rows = [
+                models.MarketRow.model_validate(r) for r in self.call(endpoints.PANELS[name]) or []
+            ]
             if not rows:
                 log.warning("BYMA returned no rows for panel %s", name)
             self._panels[name] = rows
         return self._panels[name]
 
-    def tickers_in(self, panels: Sequence[str], settlement: Settlement) -> list[Ticker]:
+    def tickers_in(
+        self, panels: Sequence[str], settlement: settlements.Settlement
+    ) -> list[settlements.Ticker]:
         """The ticker universe listed in ``panels`` for one settlement window."""
         found = {
             row.symbol: None
@@ -175,4 +172,4 @@ class BymaClient:
             for row in self.panel(name)
             if row.settlement == settlement
         }
-        return [Ticker(symbol=s, settlement=settlement) for s in found]
+        return [settlements.Ticker(symbol=s, settlement=settlement) for s in found]

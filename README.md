@@ -57,6 +57,7 @@ Everything lands in the DuckDB schema `byma` in `data/warehouse.duckdb`. That fi
 | `candles` | daily OHLCV per ticker, merge on `(symbol, settlement, resolution, ts_utc)` | 18,802 bars, 101 tickers, 2026-01-02 → 2026-10-23 (YTD, `leading-equity` + `general-equity` panels, 24HS) |
 | `index_candles` | daily bars of indices, key `(symbol, resolution, ts_utc)`, volume always 0 | `M` (S&P Merval), 198 bars YTD |
 | `instruments` | tickers listed in the configured `panels`, all settlements (type, currency, panel), refreshed by every `byma-candles` run | 209 tickers (`leading-equity` + `general-equity`) |
+| `instrument_names` | company name of each pesos-line ticker in the `panels` (`name`) and, for CEDEARs, the underlying's ticker on its home exchange (`home_symbol`, e.g. `BRK/B`) and `home_market`, from BYMA's security profile. One call per ticker the first time it is listed (several minutes on a first load with `cedears`), none afterwards; `names: false` skips it. Feeds the header search | not loaded yet |
 
 US market data lands in the DuckDB schema `yahoo` (source `yahoo_market`, through yfinance). Yahoo's terms allow personal use only: don't publish this data.
 
@@ -78,6 +79,7 @@ dbt models (`make dbt-build` with the API stopped, or `curl -X POST localhost:80
 | `staging.stg_byma__candles` (view) | `byma.candles` plus a `traded` flag (`volume > 0`) |
 | `staging.stg_byma__index_candles` (view) | `byma.index_candles` without the always-zero volume |
 | `marts.daily_returns` | daily bars of traded days per ticker, `turnover`, `previous_close` and `daily_return` (fraction) since the previous traded day |
+| `marts.dollar_rates` | per market date, the `mep` and `ccl` dollar rates BYMA's own prices imply: the median of pesos close / dollar-line close (`D` for MEP, `C` for cable) over every instrument that traded on both lines that day (at least 3, else null), with `mep_pairs` / `ccl_pairs`. My instruments uses the MEP to show pesos prices, returns and the total held in dollars |
 | `marts.index_daily_returns` | daily index closes and returns; `is_series_break` marks moves above 50 % (the `M` rebase) and their return is null |
 
 The `indicators` pipeline (`make indicators` with the API stopped, or **Run** on the Pipelines page) reads those marts and writes **`analytics.indicators`**: one row per ticker and traded day with 121 columns (59 tickers, 10,335 rows on 2026-10-25). It is rebuilt from scratch on every run and takes about 7 seconds.

@@ -1,10 +1,10 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
+import fastapi
+import pydantic
 
-router = APIRouter(tags=["health"])
+router = fastapi.APIRouter(tags=["health"])
 
 
-class Health(BaseModel):
+class Health(pydantic.BaseModel):
     status: str
 
 

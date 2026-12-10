@@ -64,6 +64,7 @@ app/
         models.py      Candle, CandleBatch, HistoryPayload, MarketRow (panel rows), Instrument, SearchMatch
         client.py      BymaApi protocol, BymaClient (retries, delay, concurrency cap), BymaAPIError
         source.py      CandleSeriesLoader, LoadReport, the byma_candles @dlt.source factory
+        names.py       NameLoader: instrument_names (company and home ticker, profile lookups once per ticker)
       yahoo/       Yahoo Finance through yfinance (pandas stays inside client.py)
         models.py      ScreenedQuote, Candle, Fundamentals, EarningsEvent, Instrument (NaN -> None)
         client.py      YahooApi protocol, YFinanceClient

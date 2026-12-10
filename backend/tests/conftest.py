@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from fastapi import testclient
 
-from tests import app_runner
+from app import etl
+from tests import app_runner, sample_source
 
 # Keep test runs off the network: dlt and dbt send anonymous usage events by default.
 os.environ.setdefault("RUNTIME__DLTHUB_TELEMETRY", "false")
@@ -19,6 +20,14 @@ def trackio_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("trackio")
     os.environ["TRACKIO_DIR"] = str(directory)
     return directory
+
+
+@pytest.fixture(scope="session", autouse=True)
+def example_source() -> Iterator[None]:
+    """A cheap offline source for pipeline and run tests; the app itself has none."""
+    etl.SOURCES["example"] = sample_source.example_source
+    yield
+    del etl.SOURCES["example"]
 
 
 @pytest.fixture(scope="session")

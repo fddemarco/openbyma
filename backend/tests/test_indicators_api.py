@@ -123,7 +123,7 @@ def test_search_matches_ticker_prefixes(built: testclient.TestClient) -> None:
     assert [result["symbol"] for result in results] == ["BMA", "BBAR"]
     assert results[0]["panel"] == "leading-equity"
     assert results[0]["has_indicators"] is False
-    assert results[0]["name"] is None
+    assert results[0]["name"] == "BANCO MACRO S.A."
 
     [ggal] = built.get("/api/search", params={"q": "gga"}).json()
     assert ggal["symbol"] == "GGAL"
@@ -136,3 +136,20 @@ def test_search_matches_ticker_prefixes(built: testclient.TestClient) -> None:
 
 def test_search_without_data(client: testclient.TestClient) -> None:
     assert client.get("/api/search", params={"q": "GG"}).json() == []
+
+
+def test_search_matches_company_names(built: testclient.TestClient) -> None:
+    [macro] = built.get("/api/search", params={"q": "macro"}).json()
+    assert macro["symbol"] == "BMA"
+    assert macro["name"] == "BANCO MACRO S.A."
+    assert macro["matched"] == "name"
+    assert macro["local_symbol"] is None
+
+    banks = built.get("/api/search", params={"q": "b"}).json()
+    assert [(bank["symbol"], bank["matched"]) for bank in banks] == [
+        ("BMA", "symbol"),
+        ("BBAR", "symbol"),
+    ]
+    assert [bank["symbol"] for bank in built.get("/api/search", params={"q": "ban"}).json()] == [
+        "BMA"
+    ]

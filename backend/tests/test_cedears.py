@@ -48,6 +48,7 @@ def seed_byma() -> None:
             """
             INSERT INTO byma.instruments VALUES
               ('AAPL', '24HS', 'cedears', 'ARS'),
+              ('AAPLB', '24HS', 'cedears', 'ARS'),
               ('AAPLD', '24HS', 'cedears', 'USD'),
               ('AAPLC', '24HS', 'cedears', 'EXT'),
               ('BRKB', '24HS', 'cedears', 'ARS'),

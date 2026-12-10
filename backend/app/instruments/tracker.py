@@ -31,6 +31,10 @@ class InstrumentLine(pydantic.BaseModel):
     trade_date: pendulum_dt.Date | None = pydantic.Field(None, description="Of the latest close")
     close: float | None = None
     daily_return: float | None = None
+    close_usd: float | None = pydantic.Field(
+        None, description="A pesos close in dollars at that day's MEP rate"
+    )
+    daily_return_usd: float | None = None
     trend: quotes.Trend | None = None
     above_long_average: bool | None = None
     long_average_rising: bool | None = None
@@ -43,6 +47,9 @@ class InstrumentLine(pydantic.BaseModel):
     target_price: float | None = None
     held_since: pendulum_dt.Date | None = None
     market_value: float | None = None
+    market_value_usd: float | None = pydantic.Field(
+        None, description="Market value in dollars (pesos lines at the MEP rate)"
+    )
     unrealized: float | None = pydantic.Field(None, description="(close - average cost) x quantity")
     unrealized_return: float | None = None
     realized: float = pydantic.Field(0, description="Gains realized by sells")
@@ -71,6 +78,13 @@ class Overview(pydantic.BaseModel):
     )
     instruments: list[InstrumentLine]
     totals: list[CurrencyTotal]
+    dollar_rate: quotes.DollarRate | None = pydantic.Field(
+        None, description="The latest MEP and CCL rates BYMA prices imply"
+    )
+    market_value_usd: float | None = pydantic.Field(
+        None,
+        description="Everything held, in dollars: pesos lines at the MEP rate of their close",
+    )
     closed_trades: list[ledger.ClosedTrade] = pydantic.Field(description="Newest first")
 
 
@@ -83,6 +97,9 @@ class InstrumentSummary(pydantic.BaseModel):
     tracked: bool = pydantic.Field(description="On My instruments")
     watched_id: int | None = pydantic.Field(None, description="Watchlist row, to remove it")
     returns: list[quotes.HorizonReturn]
+    returns_usd: list[quotes.HorizonReturn] = pydantic.Field(
+        default_factory=list, description="Pesos instruments only: returns in dollars (MEP)"
+    )
     thesis: str = ""
     history: list[ledger.ResultPoint] = pydantic.Field(description="Result day by day")
     trades: list[models.TradeRead]
@@ -194,6 +211,8 @@ class InstrumentTracker:
                         "trade_date",
                         "close",
                         "daily_return",
+                        "close_usd",
+                        "daily_return_usd",
                         "trend",
                         "above_long_average",
                         "long_average_rising",
@@ -206,6 +225,11 @@ class InstrumentTracker:
             )
             if quantity > 0:
                 found.market_value = quantity * snapshot.close
+                dollar_close = (
+                    snapshot.close if item.market is models.Market.us else snapshot.close_usd
+                )
+                if dollar_close is not None:
+                    found.market_value_usd = quantity * dollar_close
                 if average is not None:
                     found.unrealized = (snapshot.close - average) * quantity
                     found.unrealized_return = snapshot.close / average - 1 if average else None
@@ -248,7 +272,14 @@ class InstrumentTracker:
         ]
         closed.sort(key=lambda trade: trade.trade_date, reverse=True)
         dates = [line.trade_date for line in lines if line.trade_date is not None]
+        held = [line for line in lines if line.market_value is not None]
         return Overview(
+            dollar_rate=self.quotes.latest_dollar_rate(),
+            market_value_usd=(
+                sum(line.market_value_usd or 0 for line in held)
+                if held and all(line.market_value_usd is not None for line in held)
+                else None
+            ),
             as_of=max(dates) if dates else None,
             signals_available=self.quotes.has_signals(),
             instruments=lines,
@@ -287,6 +318,7 @@ class InstrumentTracker:
             tracked=tracked,
             watched_id=item.watched.id if item.watched else None,
             returns=snapshot.returns if snapshot else [],
+            returns_usd=snapshot.returns_usd if snapshot else [],
             thesis=item.holding.thesis if item.holding else "",
             history=history,
             trades=book_ledger.trades,

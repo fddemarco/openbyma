@@ -4,7 +4,7 @@ import pendulum
 import pytest
 from fastapi.testclient import TestClient
 
-from app import instruments, models
+from app import instruments, models, warehouse
 from tests import portfolio_fixtures
 
 DAYS = portfolio_fixtures.trading_days()
@@ -149,6 +149,68 @@ def test_my_instruments_list_holdings_trades_and_the_watchlist(seeded: TestClien
     (ars,) = [total for total in body["totals"] if total["currency"] == "ARS"]
     assert ars["result"] == pytest.approx(199_900)
     assert body["closed_trades"][0]["symbol"] == "AAPL"
+
+
+def seed_dollar_rates(skip_last: int = 0) -> None:
+    """The MEP follows the fixtures' CCL, so GGAL (5 dollars x CCL) is flat in dollars."""
+    days = DAYS[: len(DAYS) - skip_last]
+    rows = ", ".join(
+        f"(DATE '{day.isoformat()}', {portfolio_fixtures.ccl(index)}, NULL)"
+        for index, day in enumerate(days)
+    )
+    with warehouse.cursor() as duck_cursor:
+        duck_cursor.execute("CREATE SCHEMA IF NOT EXISTS marts")
+        duck_cursor.execute(
+            "CREATE TABLE marts.dollar_rates (trade_date DATE, mep DOUBLE, ccl DOUBLE)"
+        )
+        duck_cursor.execute(f"INSERT INTO marts.dollar_rates VALUES {rows}")
+
+
+def test_pesos_instruments_have_returns_in_dollars(seeded: TestClient) -> None:
+    fill(seeded)
+    seed_dollar_rates()
+    body = seeded.get("/api/instruments").json()
+    lines = {line["symbol"]: line for line in body["instruments"]}
+    ggal, spy = lines["GGAL"], lines["SPY"]
+    assert ggal["close_usd"] == pytest.approx(5)
+    assert ggal["daily_return"] > 0
+    assert ggal["daily_return_usd"] == pytest.approx(0)
+    assert ggal["market_value_usd"] == pytest.approx(500)
+    assert spy["close_usd"] is None and spy["daily_return_usd"] is None
+    assert body["dollar_rate"]["mep"] == pytest.approx(1500)
+    assert body["dollar_rate"]["trade_date"] == DAYS[-1].isoformat()
+    assert body["market_value_usd"] == pytest.approx(500)
+
+    summary = seeded.get("/api/instruments/GGAL").json()
+    year = summary["returns"][-1]
+    assert year["days"] == 252 and year["value"] > 0.3
+    assert [item["value"] for item in summary["returns_usd"]] == pytest.approx([0, 0, 0, 0])
+    assert seeded.get("/api/instruments/SPY", params={"market": "us"}).json()["returns_usd"] == []
+
+
+def test_days_without_a_rate_use_the_last_one(seeded: TestClient) -> None:
+    fill(seeded)
+    seed_dollar_rates(skip_last=10)
+    body = seeded.get("/api/instruments").json()
+    (ggal,) = [line for line in body["instruments"] if line["symbol"] == "GGAL"]
+    last_rate = portfolio_fixtures.ccl(len(DAYS) - 11)
+    assert ggal["close_usd"] == pytest.approx(7500 / last_rate)
+    assert body["dollar_rate"]["trade_date"] == DAYS[-11].isoformat()
+
+
+def test_in_dollars_carries_the_latest_rate_forward() -> None:
+    day = pendulum.date(2026, 3, 2)
+    closes = [
+        instruments.Close(trade_date=day.add(days=offset), close=close)
+        for offset, close in ((3, 300), (2, 200), (1, 100), (0, 50))
+    ]
+    rates = [
+        instruments.DollarRate(trade_date=day.add(days=1), mep=100),
+        instruments.DollarRate(trade_date=day.add(days=2), mep=None, ccl=110),
+        instruments.DollarRate(trade_date=day.add(days=3), mep=150),
+    ]
+    dollars = instruments.in_dollars(closes, rates)
+    assert [(row.trade_date.day, row.close) for row in dollars] == [(5, 2), (4, 2), (3, 1)]
 
 
 def test_tracked_symbols_without_prices(seeded: TestClient) -> None:

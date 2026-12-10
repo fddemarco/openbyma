@@ -9,7 +9,7 @@ A source is a factory exported by `app.etl.sources` and registered in `SOURCES` 
 
 ## Layout
 
-Small sources can be one module (`example.py`). Anything with an API client gets a package:
+Small sources can be one module (`indicators.py`; `backend/tests/sample_source.py` is a minimal offline one). Anything with an API client gets a package:
 
 ```
 app/etl/sources/<name>/

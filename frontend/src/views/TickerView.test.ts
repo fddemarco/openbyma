@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/vue";
+import { fireEvent, render, screen, within } from "@testing-library/vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api } from "@/lib/api/client";
@@ -133,6 +133,7 @@ it("shows the Summary tab with results, signals and alerts", async () => {
   expect(screen.queryByText("Latest readings")).toBeNull();
   expect(screen.getByLabelText("5 positive, 2 neutral, 1 negative indicators")).toBeTruthy();
   expect(screen.getByText(/Thesis: Banks rerate/)).toBeTruthy();
+  expect(within(screen.getByTestId("returns-usd")).getByText("\u22124.0%")).toBeTruthy();
   expect(screen.getByText("holds now")).toBeTruthy();
   expect(screen.getByText(/Alert at the sell target/)).toBeTruthy();
   // The result chart: the result line, then the realized line.

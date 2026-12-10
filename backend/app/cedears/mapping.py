@@ -110,15 +110,31 @@ class CedearMapper:
         return table in self.store.tables(schema)
 
     def listed_cedears(self) -> list[str]:
-        """CEDEARs in BYMA's panel, pesos line only (the ``D``/``C`` lines are the same asset)."""
+        """CEDEARs in BYMA's panel, pesos line only (the ``D``/``C`` lines are the same asset).
+
+        A ``B`` line next to a listed ticker (``AAPLB`` beside ``AAPL``; the stock
+        panels have them too, ``GGALB``) is a second line of the same asset, not
+        another CEDEAR: BYMA's search describes it by its ticker only. It is
+        left out. ``BRKB`` stays, because no ``BRK`` is listed.
+        """
         if not self.has(*BYMA_INSTRUMENTS):
             return []
+        instruments = warehouse.quote(*BYMA_INSTRUMENTS)
         rows = self.store.rows(
             CedearRow,
-            f"SELECT DISTINCT symbol FROM {warehouse.quote(*BYMA_INSTRUMENTS)} "
-            "WHERE panel = :panel AND currency = :currency ORDER BY symbol",
+            f"""
+            SELECT DISTINCT listed.symbol FROM {instruments} AS listed
+            WHERE listed.panel = :panel AND listed.currency = :currency
+              AND NOT EXISTS (
+                SELECT 1 FROM {instruments} AS base
+                WHERE base.panel = :panel AND base.currency = :currency
+                  AND base.symbol || :second_line = listed.symbol
+              )
+            ORDER BY listed.symbol
+            """,
             panel="cedears",
             currency="ARS",
+            second_line="B",
         )
         return [row.symbol for row in rows]
 

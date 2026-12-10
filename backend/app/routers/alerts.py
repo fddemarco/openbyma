@@ -7,8 +7,7 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import alerts, db, etl, instruments, market, models, strategies, summary, warehouse
-from app.config import get_settings
+from app import alerts, config, db, etl, instruments, market, models, strategies, summary, warehouse
 from app.routers import summary as summary_router
 
 router = fastapi.APIRouter(prefix="/alerts", tags=["alerts"])
@@ -53,7 +52,7 @@ def get_notifiers(
     mailer: summary.Mailer | None = fastapi.Depends(summary_router.get_mailer),
 ) -> list[alerts.Notifier]:
     """Email and Telegram, as far as configured. Tests override it."""
-    settings = get_settings()
+    settings = config.get_settings()
     return alerts.configured(
         mailer,
         summary_router.recipients(),

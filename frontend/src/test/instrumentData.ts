@@ -17,6 +17,8 @@ export function instrumentLine(partial: Partial<InstrumentLine> = {}): Instrumen
     trade_date: "2026-12-07",
     close: 7500,
     daily_return: 0.012,
+    close_usd: 5,
+    daily_return_usd: -0.003,
     trend: "up",
     above_long_average: true,
     long_average_rising: true,
@@ -29,6 +31,7 @@ export function instrumentLine(partial: Partial<InstrumentLine> = {}): Instrumen
     target_price: 7000,
     held_since: "2026-07-20",
     market_value: 750000,
+    market_value_usd: 500,
     unrealized: 150000,
     unrealized_return: 0.25,
     realized: 0,
@@ -91,6 +94,8 @@ export function overview(): InstrumentsOverview {
         result: 199900,
       },
     ],
+    dollar_rate: { trade_date: "2026-12-07", mep: 1500, ccl: 1520 },
+    market_value_usd: 500,
     closed_trades: [
       {
         symbol: "AAPL",
@@ -184,6 +189,12 @@ export function instrumentSummary(): InstrumentSummary {
       { days: 5, value: 0.02 },
       { days: 21, value: -0.01 },
       { days: 63, value: 0.1 },
+      { days: 252, value: null },
+    ],
+    returns_usd: [
+      { days: 5, value: 0.01 },
+      { days: 21, value: -0.04 },
+      { days: 63, value: 0.05 },
       { days: 252, value: null },
     ],
     thesis: "Banks rerate",

@@ -13,19 +13,15 @@ from typing import Any
 
 import dlt
 import pendulum
-from dlt.extract.resource import DltResource
-from pendulum import Date, DateTime
-from pydantic import BaseModel, Field
-from pydantic_extra_types.pendulum_dt import Date as DateField
-from pydantic_extra_types.pendulum_dt import DateTime as DateTimeField
-from pydantic_extra_types.pendulum_dt import Duration as DurationField
+import pydantic
+from pydantic_extra_types import pendulum_dt
 
 from app import logs
-from app.etl.sources.byma.client import BymaApi, BymaAPIError, BymaClient
-from app.etl.sources.byma.endpoints import HISTORY, INDEX_HISTORY, PANELS, Endpoint
-from app.etl.sources.byma.models import CandleBatch, HistoryPayload
-from app.etl.sources.byma.settlement import Settlement, Ticker
-from app.market import BYMA, MarketClock, date_chunks, is_weekend
+from app import market as app_market
+from app.etl.sources.byma import client as byma_client
+from app.etl.sources.byma import endpoints, models
+from app.etl.sources.byma import names as name_lookup
+from app.etl.sources.byma import settlement as settlements
 
 log = logging.getLogger(__name__)
 
@@ -53,8 +49,11 @@ CANDLE_COLUMNS: Any = {
 
 
 def first_load_start(
-    market: MarketClock, start_date: str | None, backfill_days: int, max_history_days: int
-) -> DateTime:
+    market: app_market.MarketClock,
+    start_date: str | None,
+    backfill_days: int,
+    max_history_days: int,
+) -> pendulum.DateTime:
     """Where a series' first load begins, clamped to the history BYMA still serves."""
     today = market.today()
     start = market.day_start(start_date or today.subtract(days=backfill_days))
@@ -65,40 +64,40 @@ def first_load_start(
     return start
 
 
-def format_days(days: Sequence[Date], limit: int = 5) -> str:
+def format_days(days: Sequence[pendulum.Date], limit: int = 5) -> str:
     """``2026-04-07, 2026-04-08 (+3 more)``"""
     shown = ", ".join(d.isoformat() for d in sorted(days)[:limit])
     return shown + (f" (+{len(days) - limit} more)" if len(days) > limit else "")
 
 
-class SeriesSpec(BaseModel):
+class SeriesSpec(pydantic.BaseModel):
     """How to fetch one resolution: first-load start, chunk size, lookback."""
 
     resolution: str
-    start: DateTimeField
+    start: pendulum_dt.DateTime
     chunk_days: int
-    lookback: DurationField
+    lookback: pendulum_dt.Duration
     market_open: Callable[[], bool]
     # Recovery run: reload [start, end) and leave the cursors where they are.
-    recover_start: DateTimeField | None = None
-    recover_end: DateTimeField | None = None
+    recover_start: pendulum_dt.DateTime | None = None
+    recover_end: pendulum_dt.DateTime | None = None
 
     def intraday(self) -> bool:
         return self.resolution in INTRADAY_RESOLUTIONS
 
 
-class LoadReport(BaseModel):
+class LoadReport(pydantic.BaseModel):
     """What happened while loading one series; logs the warnings at the end."""
 
     label: str
-    zero_warned_until: DateTimeField | None = None
+    zero_warned_until: pendulum_dt.DateTime | None = None
     loaded: int = 0
     served_daily: bool = False
-    zero_days: list[DateField] = Field(default_factory=list)
-    weekend_days: list[DateField] = Field(default_factory=list)
-    last_zero_at: DateTimeField | None = None
+    zero_days: list[pendulum_dt.Date] = pydantic.Field(default_factory=list)
+    weekend_days: list[pendulum_dt.Date] = pydantic.Field(default_factory=list)
+    last_zero_at: pendulum_dt.DateTime | None = None
 
-    def add(self, batch: CandleBatch) -> None:
+    def add(self, batch: models.CandleBatch) -> None:
         # Zero bars at or before ``zero_warned_until`` were reported by an earlier run.
         self.zero_days += batch.zero_days(after=self.zero_warned_until)
         self.weekend_days += batch.weekend_days()
@@ -108,13 +107,13 @@ class LoadReport(BaseModel):
             # Windows are fetched oldest first, so each batch's newest zero bar is the latest.
             self.last_zero_at = max(c.ts_utc for c in zeros)
 
-    def log(self, since: DateTime) -> None:
+    def log(self, since: pendulum.DateTime) -> None:
         if self.served_daily:
             log.warning(
                 "%s: BYMA served daily bars for an intraday resolution; skipped", self.label
             )
         if self.zero_days:
-            weekends = sum(map(is_weekend, self.zero_days))
+            weekends = sum(map(app_market.is_weekend, self.zero_days))
             log.warning(
                 "%s: dropped %d all-zero bar(s) (no prices, no volume) on %s%s",
                 self.label,
@@ -137,13 +136,13 @@ class CandleSeriesLoader:
 
     def __init__(
         self,
-        client: BymaApi,
-        endpoint: Endpoint,
-        ticker: Ticker,
+        api: byma_client.BymaApi,
+        endpoint: endpoints.Endpoint,
+        ticker: settlements.Ticker,
         spec: SeriesSpec,
-        market: MarketClock = BYMA,
+        market: app_market.MarketClock = app_market.BYMA,
     ) -> None:
-        self.client, self.endpoint, self.ticker, self.spec = client, endpoint, ticker, spec
+        self.client, self.endpoint, self.ticker, self.spec = api, endpoint, ticker, spec
         self.market = market
 
     def is_index(self) -> bool:
@@ -157,7 +156,7 @@ class CandleSeriesLoader:
         parts = (table, self.ticker.symbol, self.ticker.settlement or "", self.spec.resolution)
         return re.sub(r"[^0-9a-z]+", "_", "_".join(parts).lower()).strip("_")
 
-    def is_done_for_today(self, loaded_until: DateTime | None) -> bool:
+    def is_done_for_today(self, loaded_until: pendulum.DateTime | None) -> bool:
         """Intraday series already loaded today while the market is closed: nothing to do."""
         return (
             self.spec.intraday()
@@ -167,12 +166,12 @@ class CandleSeriesLoader:
         )
 
     def fetch(
-        self, since: DateTime, report: LoadReport, until: DateTime | None = None
+        self, since: pendulum.DateTime, report: LoadReport, until: pendulum.DateTime | None = None
     ) -> Iterator[list[dict[str, Any]]]:
         """Yield row batches from ``since`` until ``until`` (default now), chunked; log
         ``report`` at the end."""
         end = until or self.market.now()
-        for window_start, window_end in date_chunks(since, end, self.spec.chunk_days):
+        for window_start, window_end in app_market.date_chunks(since, end, self.spec.chunk_days):
             params = {
                 "symbol": self.ticker.history_symbol(),
                 "resolution": self.spec.resolution,
@@ -182,7 +181,7 @@ class CandleSeriesLoader:
             log.debug("BYMA %s %s..%s", self.label(), window_start, window_end)
             try:
                 raw = self.client.call(self.endpoint, params=params)
-            except BymaAPIError as error:
+            except byma_client.BymaAPIError as error:
                 if not error.is_transient():
                     raise
                 # The series keeps its own cursor, so the next run resumes where this stopped.
@@ -193,7 +192,7 @@ class CandleSeriesLoader:
                     extra=logs.INCOMPLETE,
                 )
                 break
-            payload = HistoryPayload.model_validate(raw)
+            payload = models.HistoryPayload.model_validate(raw)
             batch = payload.to_candles(self.ticker, self.spec.resolution, self.market)
             if self.spec.intraday() and batch.is_daily(self.market):
                 # Observed live (2026-10): the free endpoint answers intraday
@@ -205,7 +204,7 @@ class CandleSeriesLoader:
                 yield [c.row() for c in batch.useful()]
         report.log(since)
 
-    def resource(self) -> DltResource:
+    def resource(self) -> dlt.sources.DltResource:
         """A merge resource with its own incremental cursor and lookback lag."""
         columns = (
             {k: v for k, v in CANDLE_COLUMNS.items() if k != "settlement"}
@@ -223,7 +222,7 @@ class CandleSeriesLoader:
             parallelized=True,
         )
         def series(
-            cursor: dlt.sources.incremental[DateTime] = dlt.sources.incremental(
+            cursor: dlt.sources.incremental[pendulum.DateTime] = dlt.sources.incremental(
                 "ts_utc", initial_value=self.spec.start, lag=self.spec.lookback.total_seconds()
             ),
         ) -> Iterator[list[dict[str, Any]]]:
@@ -285,8 +284,9 @@ def byma_candles_source(
     max_history_days: int = MAX_HISTORY_DAYS,
     recover_from: str | None = None,
     recover_to: str | None = None,
-    market: MarketClock = BYMA,
-) -> list[DltResource]:
+    market: app_market.MarketClock = app_market.BYMA,
+    names: bool = True,
+) -> list[dlt.sources.DltResource]:
     """OHLCV candles per (symbol, settlement, resolution) into ``candles``.
 
     The first load of a series starts ``backfill_days`` ago (or at
@@ -298,22 +298,24 @@ def byma_candles_source(
     ``recover_from`` / ``recover_to`` (market dates, inclusive) make a recovery
     run: that range is fetched again and merged, and the cursors don't move.
     ``market`` is the clock (tests pass one with a fixed "today").
+    ``names`` fills ``instrument_names`` (company names for search): one BYMA
+    call per ticker the first time it is listed, none afterwards.
     """
     for r in resolutions:
         if r not in RESOLUTIONS:
             raise ValueError(f"Unknown resolution {r!r}. Use one of {RESOLUTIONS}.")
-    unknown = set(panels) - set(PANELS)
+    unknown = set(panels) - set(endpoints.PANELS)
     if unknown:
-        raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(PANELS)}")
-    window = Settlement.parse(settlement)
-    client = BymaClient(
+        raise ValueError(f"Unknown panels {sorted(unknown)}. Available: {sorted(endpoints.PANELS)}")
+    window = settlements.Settlement.parse(settlement)
+    api = byma_client.BymaClient(
         timeout=timeout, delay=delay, max_concurrency=workers, max_attempts=retry_attempts
     )
-    tickers = [Ticker.of(s, window) for s in symbols if s.strip()] or client.tickers_in(
+    tickers = [settlements.Ticker.of(s, window) for s in symbols if s.strip()] or api.tickers_in(
         panels, window
     )
     start = first_load_start(market, start_date, backfill_days, max_history_days)
-    market_open = functools.cache(client.market_open)
+    market_open = functools.cache(api.market_open)
     recover_start = market.day_start(recover_from) if recover_from else None
     recover_end = (
         market.day_start(pendulum.Date.fromisoformat(recover_to).add(days=1))
@@ -344,14 +346,18 @@ def byma_candles_source(
     )
     def instruments() -> Iterator[list[dict[str, Any]]]:
         for name in panels:
-            yield [row.instrument(name, seen_at).row() for row in client.panel(name)]
+            yield [row.instrument(name, seen_at).row() for row in api.panel(name)]
 
-    series = [(HISTORY, t) for t in dict.fromkeys(tickers)]
-    series += [(INDEX_HISTORY, Ticker.of(i)) for i in dict.fromkeys(include_indices)]
+    series = [(endpoints.HISTORY, t) for t in dict.fromkeys(tickers)]
+    series += [
+        (endpoints.INDEX_HISTORY, settlements.Ticker.of(i)) for i in dict.fromkeys(include_indices)
+    ]
+    extras = [name_lookup.NameLoader(api, panels, workers).resource()] if names else []
     return [
         instruments,
+        *extras,
         *(
-            CandleSeriesLoader(client, endpoint, ticker, spec(r), market).resource()
+            CandleSeriesLoader(api, endpoint, ticker, spec(r), market).resource()
             for endpoint, ticker in series
             for r in resolutions
         ),

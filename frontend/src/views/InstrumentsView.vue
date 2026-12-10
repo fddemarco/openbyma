@@ -135,6 +135,25 @@ onMounted(load);
       </section>
     </div>
 
+    <p v-if="overview?.dollar_rate" class="text-sm text-ink-2" data-testid="dollar-rate">
+      <template v-if="overview.market_value_usd !== null">
+        Everything held, in dollars:
+        <span class="num font-semibold text-ink">{{
+          formatMoney(overview.market_value_usd, "USD")
+        }}</span>
+        &middot;
+      </template>
+      <HelpTip
+        label="MEP"
+        definition="Pesos per dollar implied by BYMA prices: the median of pesos close / dollar (D line) close over the instruments that traded on both lines. CCL uses the cable (C) lines."
+      />
+      {{ formatPrice(overview.dollar_rate.mep) }}
+      <template v-if="overview.dollar_rate.ccl"
+        >&middot; CCL {{ formatPrice(overview.dollar_rate.ccl) }}</template
+      >
+      on {{ overview.dollar_rate.trade_date }}
+    </p>
+
     <section class="card space-y-3 text-sm">
       <div class="flex flex-wrap items-center gap-2">
         <div class="flex gap-1" role="tablist" aria-label="Filter by status">
@@ -199,6 +218,17 @@ onMounted(load);
                 <p class="num">{{ formatPrice(line.close) }}</p>
                 <p class="text-xs">
                   <SignedChange :value="line.daily_return" :text="formatPct(line.daily_return)" />
+                </p>
+                <p
+                  v-if="line.close_usd !== null"
+                  class="text-xs text-ink-2"
+                  data-testid="usd-close"
+                >
+                  US$ {{ formatPrice(line.close_usd) }}
+                  <SignedChange
+                    :value="line.daily_return_usd"
+                    :text="formatPct(line.daily_return_usd)"
+                  />
                 </p>
               </td>
               <td>
