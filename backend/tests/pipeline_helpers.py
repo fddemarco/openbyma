@@ -94,3 +94,11 @@ def build_panel(client: testclient.TestClient) -> None:
             for index, symbol in enumerate(PANEL_SYMBOLS)
         },
     )
+
+
+def build_panel_indicators(client: testclient.TestClient) -> None:
+    """``build_panel`` plus the indicators pipeline, benchmarked on the Merval."""
+    build_panel(client)
+    indicators = create_pipeline(client, "indicators", "analytics", {"benchmark": "M"})
+    run = run_pipeline(client, indicators)
+    assert run["status"] == "success", run
