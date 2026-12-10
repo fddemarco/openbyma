@@ -99,7 +99,7 @@ jobs:
             frontend/coverage/lcov.info
           retention-days: 14
       - name: Production build
-        run: pnpm exec vite build
+        run: pnpm exec vite build --mode admin && pnpm exec vite build --mode user
 
   api-types:
     name: API types up to date
@@ -126,8 +126,8 @@ jobs:
       - run: make gen-api
       - name: Compare with the committed types
         run: |
-          if ! git diff --exit-code -- frontend/src/lib/api/schema.d.ts; then
-            echo "::error file=frontend/src/lib/api/schema.d.ts::The API types are stale. Run 'make gen-api' and commit the result."
+          if ! git diff --exit-code -- frontend/src/admin/api/schema.d.ts frontend/src/user/api/schema.d.ts; then
+            echo "::error::The API types (frontend/src/{admin,user}/api/schema.d.ts) are stale. Run 'make gen-api' and commit the result."
             exit 1
           fi
 

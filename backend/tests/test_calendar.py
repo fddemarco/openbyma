@@ -8,7 +8,7 @@ import sqlmodel
 from fastapi.testclient import TestClient
 
 from app import db, models, warehouse
-from app.routers import calendar
+from app.admin_api.routers import calendar
 
 TODAY = pendulum.date(2026, 11, 30)  # a Monday
 

@@ -19,31 +19,65 @@ variables {
   deployer_service_account = "terraform-deployer@openbyma-test.iam.gserviceaccount.com"
   image                    = "us-east1-docker.pkg.dev/openbyma-test/openbyma/app:abc123"
   web_allowed_emails       = "me@example.com, friend@example.com"
+  admin_emails             = "me@example.com"
 }
 
-run "app_is_private_and_behind_iap" {
+run "apps_are_private_and_behind_iap" {
   command = plan
 
   assert {
-    condition     = google_cloud_run_v2_service.app.iap_enabled && google_cloud_run_v2_service.app.invoker_iam_disabled != true
-    error_message = "The app must sit behind IAP, never open to everyone."
+    condition     = alltrue([for app in [google_cloud_run_v2_service.app, google_cloud_run_v2_service.admin] : app.iap_enabled && app.invoker_iam_disabled != true])
+    error_message = "Both apps must sit behind IAP, never open to everyone."
   }
 
   assert {
     condition     = nonsensitive(google_iap_web_cloud_run_service_iam_binding.users.members) == toset(["user:me@example.com", "user:friend@example.com"])
-    error_message = "Exactly the allowed emails may open the app."
+    error_message = "Exactly the allowed emails may open the user app."
   }
 
   assert {
-    condition     = google_cloud_run_v2_service_iam_member.iap_invoker.member == "serviceAccount:service-123456789012@gcp-sa-iap.iam.gserviceaccount.com"
-    error_message = "Only the IAP service agent may invoke the app."
+    condition     = nonsensitive(google_iap_web_cloud_run_service_iam_binding.admins.members) == toset(["user:me@example.com"])
+    error_message = "Exactly the admin emails may open the admin app."
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.app.template[0].scaling[0].max_instance_count == 1
-    error_message = "One instance only: DuckDB has a single writer and the warehouse lives in memory."
+    condition     = alltrue([for m in google_cloud_run_v2_service_iam_member.iap_invoker : m.member == "serviceAccount:service-123456789012@gcp-sa-iap.iam.gserviceaccount.com"]) && length(google_cloud_run_v2_service_iam_member.iap_invoker) == 2
+    error_message = "Only the IAP service agent may invoke the apps."
   }
 
+  assert {
+    condition     = google_cloud_run_v2_service.admin.template[0].scaling[0].max_instance_count == 1
+    error_message = "One admin instance only: DuckDB has a single writer and the warehouse lives in memory."
+  }
+}
+
+run "apps_are_separate" {
+  command = plan
+
+  assert {
+    condition     = google_cloud_run_v2_service.admin.template[0].containers[0].args[0] == "app.admin_api.main:app" && try(length(google_cloud_run_v2_service.app.template[0].containers[0].args), 0) == 0
+    error_message = "The admin service runs the admin app; the user service runs the image's default, the user app."
+  }
+
+  assert {
+    condition     = google_service_account.admin.account_id != google_service_account.app.account_id
+    error_message = "The two apps run as different service accounts."
+  }
+
+  assert {
+    condition     = one([for e in google_cloud_run_v2_service.admin.template[0].containers[0].env : e.value if e.name == "IAP_AUDIENCE"]) == "/projects/123456789012/locations/us-east1/services/openbyma-admin" && one([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e.value if e.name == "IAP_AUDIENCE"]) == "/projects/123456789012/locations/us-east1/services/openbyma"
+    error_message = "Each app checks IAP's JWT for its own service only."
+  }
+
+  assert {
+    condition     = alltrue([for app in [google_cloud_run_v2_service.app, google_cloud_run_v2_service.admin] : one([for e in app.template[0].containers[0].env : e.value if e.name == "AUTH_MODE"]) == "iap"])
+    error_message = "Deployed apps identify callers by IAP's signed header, never as the local user."
+  }
+
+  assert {
+    condition     = nonsensitive(one([for e in google_cloud_run_v2_service.admin.template[0].containers[0].env : e.value if e.name == "ADMIN_EMAILS"])) == "me@example.com" && length([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e if e.name == "ADMIN_EMAILS" || e.name == "WEEKLY_JOB"]) == 0
+    error_message = "Only the admin app knows the admins and the weekly job."
+  }
 }
 
 run "data_stays_private" {
@@ -57,13 +91,13 @@ run "data_stays_private" {
   }
 
   assert {
-    condition     = one([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url" && one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"
-    error_message = "The app and the job read DATABASE_URL from the Neon secret, never from a plain value."
+    condition     = nonsensitive(alltrue([for app in [google_cloud_run_v2_service.app, google_cloud_run_v2_service.admin] : one([for e in app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"]) && one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url")
+    error_message = "The apps and the job read DATABASE_URL from the Neon secret, never from a plain value."
   }
 
   assert {
-    condition     = length(google_secret_manager_secret_iam_member.database_url) == 2 && toset([for m in google_secret_manager_secret_iam_member.database_url : m.role]) == toset(["roles/secretmanager.secretAccessor"])
-    error_message = "Only the app and the weekly job may read the database URL."
+    condition     = length(google_secret_manager_secret_iam_member.database_url) == 3 && toset([for m in google_secret_manager_secret_iam_member.database_url : m.role]) == toset(["roles/secretmanager.secretAccessor"])
+    error_message = "Only the two apps and the weekly job may read the database URL."
   }
 
   assert {
@@ -86,18 +120,23 @@ run "least_privilege" {
   }
 
   assert {
-    condition     = toset([for m in google_storage_bucket_iam_member.snapshot : m.role]) == toset(["roles/storage.objectUser"]) && length(google_storage_bucket_iam_member.snapshot) == 2
-    error_message = "Only the app and the weekly job may use the snapshot bucket, as object users."
+    condition     = toset([for m in google_storage_bucket_iam_member.snapshot : m.role]) == toset(["roles/storage.objectUser"]) && toset(keys(google_storage_bucket_iam_member.snapshot)) == toset(["admin", "weekly"])
+    error_message = "Only the admin app and the weekly job may replace the snapshot."
   }
 
   assert {
-    condition     = length(google_service_account_iam_member.deployer_acts_as) == 3 && alltrue([for m in google_service_account_iam_member.deployer_acts_as : m.member == "serviceAccount:terraform-deployer@openbyma-test.iam.gserviceaccount.com"])
-    error_message = "The deployer may act as the three app service accounts only."
+    condition     = google_storage_bucket_iam_member.snapshot_reader.role == "roles/storage.objectViewer"
+    error_message = "The user app may only read the snapshot."
   }
 
   assert {
-    condition     = google_cloud_run_v2_job_iam_member.app_runs_weekly.role == "roles/run.jobsExecutorWithOverrides" && google_cloud_run_v2_job_iam_member.scheduler_runs_weekly.role == "roles/run.invoker"
-    error_message = "The app starts the job with overrides; the scheduler only starts it."
+    condition     = length(google_service_account_iam_member.deployer_acts_as) == 4 && alltrue([for m in google_service_account_iam_member.deployer_acts_as : m.member == "serviceAccount:terraform-deployer@openbyma-test.iam.gserviceaccount.com"])
+    error_message = "The deployer may act as the four app service accounts only."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.admin_runs_weekly.role == "roles/run.jobsExecutorWithOverrides" && google_cloud_run_v2_job_iam_member.scheduler_runs_weekly.role == "roles/run.invoker"
+    error_message = "The admin app starts the job with overrides; the scheduler only starts it; the user app can't."
   }
 
   assert {
@@ -106,12 +145,17 @@ run "least_privilege" {
   }
 }
 
-run "summary_email_is_off_by_default" {
+run "email_and_telegram_are_off_by_default" {
   command = plan
 
   assert {
-    condition     = length(google_secret_manager_secret_iam_member.gmail_password) == 0 && length([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e if startswith(e.name, "GMAIL")]) == 0
-    error_message = "Without gmail_user the job gets no Gmail settings."
+    condition     = length(google_secret_manager_secret_iam_member.gmail_password) == 0 && length([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e if startswith(e.name, "GMAIL")]) == 0 && length([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e if startswith(e.name, "GMAIL") || startswith(e.name, "TELEGRAM")]) == 0
+    error_message = "Without gmail_user or telegram_token_secret the app and the job get no sender settings."
+  }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.telegram_token) == 0
+    error_message = "Without telegram_token_secret nobody reads a Telegram token."
   }
 }
 
@@ -127,8 +171,8 @@ run "summary_email_reads_the_password_from_secret_manager" {
   }
 
   variables {
-    gmail_user         = "me@gmail.com"
-    summary_recipients = "me@gmail.com,friend@example.com"
+    gmail_user            = "me@gmail.com"
+    telegram_token_secret = "openbyma-telegram-bot-token"
   }
 
   assert {
@@ -142,8 +186,13 @@ run "summary_email_reads_the_password_from_secret_manager" {
   }
 
   assert {
-    condition     = length(google_secret_manager_secret_iam_member.gmail_password) == 1
-    error_message = "Only the weekly job may read the Gmail password."
+    condition     = one([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "TELEGRAM_BOT_TOKEN"]) == "openbyma-telegram-bot-token"
+    error_message = "The Telegram bot token must come from Secret Manager."
+  }
+
+  assert {
+    condition     = toset(keys(google_secret_manager_secret_iam_member.gmail_password)) == toset(["app", "weekly"]) && toset(keys(google_secret_manager_secret_iam_member.telegram_token)) == toset(["app", "weekly"])
+    error_message = "Only the user app and the weekly job may read the senders' secrets; the admin app sends nothing."
   }
 }
 
@@ -155,6 +204,16 @@ run "requires_an_allowed_email" {
   }
 
   expect_failures = [var.web_allowed_emails]
+}
+
+run "requires_an_admin_email" {
+  command = plan
+
+  variables {
+    admin_emails = ""
+  }
+
+  expect_failures = [var.admin_emails]
 }
 
 run "requires_a_service_account_deployer" {

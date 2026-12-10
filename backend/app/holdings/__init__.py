@@ -13,7 +13,7 @@ from app.holdings.report import (
 )
 from app.holdings.reviewer import PortfolioReviewer, next_review
 from app.holdings.rules import RULES, Rule
-from app.holdings.store import Book, PolicyStore, load_book
+from app.holdings.store import Book, PolicyStore, held_us_symbols, load_book
 
 __all__ = [
     "DEFAULT_SLEEVES",
@@ -32,6 +32,7 @@ __all__ = [
     "Sleeve",
     "SleeveLine",
     "Thresholds",
+    "held_us_symbols",
     "load_book",
     "next_review",
 ]

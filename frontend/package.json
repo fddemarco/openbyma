@@ -4,15 +4,16 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc --build && vite build",
+    "dev": "vite --mode user",
+    "build": "vue-tsc --build && vite build --mode admin && vite build --mode user",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "vue-tsc --build && prettier --check .",
     "format": "prettier --write .",
-    "gen-api": "openapi-typescript openapi.json --default-non-nullable false -o src/lib/api/schema.d.ts && prettier --write src/lib/api/schema.d.ts"
+    "gen-api": "openapi-typescript openapi.admin.json --default-non-nullable false -o src/admin/api/schema.d.ts && openapi-typescript openapi.user.json --default-non-nullable false -o src/user/api/schema.d.ts && prettier --write src/admin/api/schema.d.ts src/user/api/schema.d.ts",
+    "dev:admin": "vite --mode admin"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

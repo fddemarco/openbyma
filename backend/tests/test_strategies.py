@@ -7,7 +7,7 @@ import sqlmodel
 from fastapi.testclient import TestClient
 
 from app import db, strategies, warehouse
-from tests import portfolio_fixtures
+from tests import app_runner, portfolio_fixtures
 
 
 @pytest.fixture
@@ -234,7 +234,7 @@ def test_holdings_strategy_incubates_the_holdings_of_its_start_day(seeded: TestC
         assert response.status_code == 201, response.text
     start = portfolio_fixtures.trading_days()[-60]
     with sqlmodel.Session(db.get_engine()) as session:
-        incubations = strategies.IncubationStore(session)
+        incubations = strategies.IncubationStore(session, app_runner.local_user_id())
         assert set(incubations.weights()) == {"mine"}
         assert list(incubations.weights()["mine"]) == ["SPY"]
         for key in ("mine", "spy-only"):

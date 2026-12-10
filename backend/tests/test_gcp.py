@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import storage
+from app.admin_api.routers import sync
 from app.config import Settings, get_settings
-from app.routers import sync
 
 
 class StaticTokens:

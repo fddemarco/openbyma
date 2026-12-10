@@ -1,18 +1,19 @@
 # OpenBYMA on Google Cloud.
 #
-#   browser --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma" (API + UI) --+
-#                                                                              +--TLS--> Neon Postgres (app database)
-#   Cloud Scheduler (Sat 09:00 ART) --> Cloud Run job "openbyma-weekly" -------+
-#                                       both read and write gs://<project>-openbyma-data (the warehouse snapshot)
+#   users  --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma" (user app) --------+
+#   admins --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma-admin" (admin app) -+--TLS--> Neon Postgres
+#   Cloud Scheduler (Sat 09:00 ART) --> Cloud Run job "openbyma-weekly" -------------+
+#   gs://<project>-openbyma-data (the warehouse snapshot): the admin app and the job write it, the user app reads it
 #
-# Only the Google accounts in var.web_allowed_emails get past IAP. The app database stays on Neon: its connection string
-# lives in a Secret Manager secret that bootstrap.sh creates and fills (Terraform never sees the value), readable only
-# by the app and the job.
+# Only the Google accounts in var.web_allowed_emails get past IAP to the user app, and only those in var.admin_emails to
+# the admin app. The app database stays on Neon: its connection string lives in a Secret Manager secret that
+# bootstrap.sh creates and fills (Terraform never sees the value), readable only by the two apps and the job.
 
 data "google_project" "this" {}
 
 locals {
-  web_members = [for e in split(",", var.web_allowed_emails) : "user:${trimspace(e)}" if trimspace(e) != ""]
+  web_members   = [for e in split(",", var.web_allowed_emails) : "user:${trimspace(e)}" if trimspace(e) != ""]
+  admin_members = [for e in split(",", var.admin_emails) : "user:${trimspace(e)}" if trimspace(e) != ""]
   services = [
     "run.googleapis.com",
     "iam.googleapis.com",
@@ -23,10 +24,18 @@ locals {
     "storage.googleapis.com",
     "billingbudgets.googleapis.com",
   ]
-  job_name = "openbyma-weekly"
-  job_path = "projects/${var.project_id}/locations/${var.region}/jobs/${local.job_name}"
-  data_dir = "/tmp/openbyma" # Cloud Run's in-memory disk
-  email    = nonsensitive(var.gmail_user != "")
+  user_name  = "openbyma"
+  admin_name = "openbyma-admin"
+  job_name   = "openbyma-weekly"
+  job_path   = "projects/${var.project_id}/locations/${var.region}/jobs/${local.job_name}"
+  data_dir   = "/tmp/openbyma" # Cloud Run's in-memory disk
+  email      = nonsensitive(var.gmail_user != "")
+  telegram   = var.telegram_token_secret != ""
+  # Secrets the senders (user app, weekly job) read as environment variables.
+  secret_env = merge(
+    local.email ? { GMAIL_APP_PASSWORD = var.gmail_password_secret } : {},
+    local.telegram ? { TELEGRAM_BOT_TOKEN = var.telegram_token_secret } : {},
+  )
 }
 
 resource "google_project_service" "this" {
@@ -40,10 +49,16 @@ data "google_secret_manager_secret" "database_url" {
   secret_id = var.database_url_secret
 }
 
-# Only when the weekly summary email is on (var.gmail_user set).
+# Only when email is on (var.gmail_user set).
 data "google_secret_manager_secret" "gmail_password" {
   count     = local.email ? 1 : 0
   secret_id = var.gmail_password_secret
+}
+
+# Only when alerts go to Telegram (var.telegram_token_secret set).
+data "google_secret_manager_secret" "telegram_token" {
+  count     = local.telegram ? 1 : 0
+  secret_id = var.telegram_token_secret
 }
 
 # -- Warehouse snapshot: Parquet per table ---------------------------------------------------------------------------------
