@@ -27,7 +27,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 |---|---|
 | Install deps, git hooks and Playwright's Chromium (project-local) | `make install` |
 | Run API (:8000) + UI (:5173) (from Claude Code: each through `.claude/bin/session-bound`, see `run-dev`) | `make dev` |
-| All tests | `make test` (`make test-api` / `make test-web`) |
+| All tests | `make test` (`make test-api` / `make test-web`); with coverage: `make coverage` |
 | Lint + type check (ruff, ty, pyrefly, vue-tsc, prettier) | `make lint` |
 | Every pre-commit hook | `make precommit` |
 | Format | `make fmt` |

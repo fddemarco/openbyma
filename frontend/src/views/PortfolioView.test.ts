@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/vue";
 import { beforeEach, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api, type PortfolioResult, type UniverseTicker } from "@/lib/api/client";
 import PortfolioView from "@/views/PortfolioView.vue";
@@ -132,6 +133,30 @@ it("previews the universe with the thresholds from the URL", async () => {
   expect(await screen.findByText("2")).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Show excluded" }));
   expect(screen.getByText("✕ turnover below the minimum")).toBeTruthy();
+});
+
+it("cancels a pending universe preview when the page closes", async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/portfolio", component: PortfolioView }],
+  });
+  await router.push("/portfolio");
+  const { unmount } = render(PortfolioView, { global: { plugins: [router] } });
+  await screen.findByText(/ticker\(s\) included/);
+  vi.useFakeTimers();
+  try {
+    await fireEvent.change(screen.getByRole("spinbutton", { name: /Min avg turnover/ }), {
+      target: { value: "200" },
+    });
+    await vi.waitFor(() => expect(router.currentRoute.value.query.min_turnover).toBe("200000000"));
+    await nextTick();
+    vi.mocked(api.POST).mockClear();
+    unmount();
+    vi.runAllTimers();
+    expect(api.POST).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("writes a changed threshold to the URL", async () => {

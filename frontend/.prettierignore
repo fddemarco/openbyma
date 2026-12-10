@@ -4,3 +4,4 @@ pnpm-lock.yaml
 openapi.json
 # Markdown docs are not formatted or checked.
 *.md
+coverage

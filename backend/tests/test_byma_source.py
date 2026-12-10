@@ -15,7 +15,7 @@ from app.etl.sources.byma import (
     MAX_HISTORY_DAYS,
     byma_candles_source,
 )
-from app.market import BYMA, MarketCalendar, date_chunks
+from app.market import BUENOS_AIRES, BYMA, MarketCalendar, date_chunks
 from tests.byma_fixtures import DAILY, FakeByma, PipelineFactory, load
 
 PINNED = MarketCalendar(clock=lambda: pendulum.datetime(2026, 10, 24, 15))
@@ -116,7 +116,11 @@ def test_intraday_skipped_when_market_closed_and_today_loaded(
     api_mock: responses.RequestsMock, make_pipeline: PipelineFactory, tmp_path: Path
 ) -> None:
     fake = FakeByma(api_mock, market_open=False)
-    fake.intraday_ts = [int(pendulum.now("UTC").subtract(minutes=10).timestamp())]
+    # A bar from earlier today in market time. Just after midnight "10 minutes ago" is yesterday,
+    # and a bar at midnight reads as a daily bar, so stay at least a minute into the day.
+    now = pendulum.now(BUENOS_AIRES)
+    bar = max(now.subtract(minutes=10), now.start_of("day").add(minutes=1))
+    fake.intraday_ts = [int(bar.timestamp())]
     pipeline = make_pipeline()
     pipeline.run(candles(symbols=["GGAL"], resolutions=["5"]))
     assert query(tmp_path, "select resolution, count(*) from byma.candles group by 1") == [("5", 1)]
