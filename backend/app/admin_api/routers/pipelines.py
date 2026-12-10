@@ -5,7 +5,6 @@ import sqlmodel
 from sqlalchemy import exc as sqlalchemy_errors
 
 from app import db, etl, models
-from app.routers import alerts as alerts_router
 
 router = fastapi.APIRouter(prefix="/pipelines", tags=["pipelines"])
 log = logging.getLogger(__name__)
@@ -101,14 +100,13 @@ def run_pipeline(
     pipeline_id: int,
     background: fastapi.BackgroundTasks,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
-    after: etl.AfterRun = fastapi.Depends(alerts_router.get_after_run),
 ) -> models.RunRead:
     pipeline = get_or_404(session, pipeline_id)
     if not pipeline.enabled:
         raise fastapi.HTTPException(409, "Pipeline is disabled")
     run = etl.create_run(session, pipeline)
     log.info("Queued run %s for pipeline %s %r", run.id, pipeline.id, pipeline.name)
-    background.add_task(etl.execute_run, models.require_id(run), after=after)
+    background.add_task(etl.execute_run, models.require_id(run))
     return models.RunRead.model_validate(run)
 
 

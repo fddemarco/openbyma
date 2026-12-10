@@ -7,8 +7,9 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import alerts, config, db, etl, instruments, market, models, strategies, summary, warehouse
-from app.routers import summary as summary_router
+from app import alerts, config, db, instruments, market, models, strategies, summary, warehouse
+from app.user_api import access
+from app.user_api.routers import summary as summary_router
 
 router = fastapi.APIRouter(prefix="/alerts", tags=["alerts"])
 log = logging.getLogger(__name__)
@@ -48,33 +49,24 @@ def get_today() -> pendulum.Date:
     return market.NYSE.today()
 
 
-def get_notifiers(
+def get_channels(
     mailer: summary.Mailer | None = fastapi.Depends(summary_router.get_mailer),
-) -> list[alerts.Notifier]:
-    """Email and Telegram, as far as configured. Tests override it."""
+) -> alerts.Channels:
     settings = config.get_settings()
-    return alerts.configured(
-        mailer,
-        summary_router.recipients(),
-        settings.telegram_bot_token,
-        settings.telegram_chat_id,
-        settings.app_url,
-    )
+    return alerts.Channels(mailer, settings.telegram_bot_token, settings.app_url)
 
 
-def new_session() -> sqlmodel.Session:
-    return sqlmodel.Session(db.get_engine())
+def get_notifiers(
+    channels: alerts.Channels = fastapi.Depends(get_channels),
+    user: models.User = fastapi.Depends(access.current_user),
+) -> list[alerts.Notifier]:
+    """Email and Telegram to where the signed-in user asked, as far as configured. Tests
+    override it."""
+    return channels.for_user(user)
 
 
-def get_after_run(
-    notifiers: list[alerts.Notifier] = fastapi.Depends(get_notifiers),
-) -> etl.AfterRun:
-    """The alert check run after each BYMA or indicators load."""
-    return alerts.AfterLoadCheck(new_session, warehouse.get_warehouse, get_today, notifiers)
-
-
-def find(session: sqlmodel.Session, rule_id: int) -> models.AlertRule:
-    row = alerts.AlertStore(session).rule(rule_id)
+def find(session: sqlmodel.Session, rule_id: int, user_id: int) -> models.AlertRule:
+    row = alerts.AlertStore(session, user_id).rule(rule_id)
     if row is None:
         raise fastapi.HTTPException(404, f"No alert {rule_id}")
     return row
@@ -96,6 +88,7 @@ def validate(body: models.AlertRuleCreate) -> None:
 @router.get("/options")
 def options(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     mailer: summary.Mailer | None = fastapi.Depends(summary_router.get_mailer),
     notifiers: list[alerts.Notifier] = fastapi.Depends(get_notifiers),
@@ -105,7 +98,7 @@ def options(
         presets=alerts.PRESETS,
         strategies=[
             StrategyChoice(key=strategy.key, name=strategy.name)
-            for strategy in strategies.StrategyStore(session).all()
+            for strategy in strategies.StrategyStore(session, user_id).all()
         ],
         signals_available=instruments.Quotes(store).has_signals(),
         mail_configured=mailer is not None,
@@ -116,16 +109,19 @@ def options(
 @router.get("/rules")
 def list_rules(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> list[models.AlertRuleRead]:
-    return alerts.AlertStore(session).rules()
+    return alerts.AlertStore(session, user_id).rules()
 
 
 @router.post("/rules", status_code=201)
 def create_rule(
-    body: models.AlertRuleCreate, session: sqlmodel.Session = fastapi.Depends(db.get_session)
+    body: models.AlertRuleCreate,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> models.AlertRuleRead:
     validate(body)
-    return alerts.AlertStore(session).add(body)
+    return alerts.AlertStore(session, user_id).add(body)
 
 
 @router.put("/rules/{rule_id}")
@@ -133,52 +129,63 @@ def update_rule(
     rule_id: int,
     body: models.AlertRuleCreate,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> models.AlertRuleRead:
     validate(body)
-    return alerts.AlertStore(session).update(find(session, rule_id), body)
+    return alerts.AlertStore(session, user_id).update(find(session, rule_id, user_id), body)
 
 
 @router.delete("/rules/{rule_id}", status_code=204)
-def delete_rule(rule_id: int, session: sqlmodel.Session = fastapi.Depends(db.get_session)) -> None:
-    alerts.AlertStore(session).delete(find(session, rule_id))
+def delete_rule(
+    rule_id: int,
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
+) -> None:
+    alerts.AlertStore(session, user_id).delete(find(session, rule_id, user_id))
 
 
 @router.get("/events")
 def list_events(
     limit: int = fastapi.Query(100, ge=1, le=1000),
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> list[models.AlertEventRead]:
     """Alerts that fired, newest first."""
-    return alerts.AlertStore(session).events(limit=limit)
+    return alerts.AlertStore(session, user_id).events(limit=limit)
 
 
 @router.get("/unseen")
-def unseen(session: sqlmodel.Session = fastapi.Depends(db.get_session)) -> int:
+def unseen(
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
+) -> int:
     """How many fired alerts are not marked seen (the nav badge)."""
-    return alerts.AlertStore(session).unseen()
+    return alerts.AlertStore(session, user_id).unseen()
 
 
 @router.post("/events/seen", status_code=204)
 def mark_seen(
     event_ids: list[int] | None = fastapi.Body(None),
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> None:
     """Mark these alerts seen, or all of them without a body."""
-    alerts.AlertStore(session).mark_seen(event_ids)
+    alerts.AlertStore(session, user_id).mark_seen(event_ids)
 
 
 @router.post("/check")
 def check(
     send: bool = False,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
     notifiers: list[alerts.Notifier] = fastapi.Depends(get_notifiers),
 ) -> AlertCheckResult:
     """Check every enabled rule against the loaded data now; with ``send``, also send the
     alerts that fired through the configured channels (email, Telegram)."""
-    rules = alerts.AlertStore(session).rules()
-    fired = alerts.run_checks(session, store, today)
+    rules = alerts.AlertStore(session, user_id).rules()
+    fired = alerts.run_checks(session, store, today, user_id)
     sent, delivered = alerts.send(fired, rules, notifiers) if send else (0, [])
     if sent:
         log.info("Sent %d alerts by %s", sent, ", ".join(delivered))

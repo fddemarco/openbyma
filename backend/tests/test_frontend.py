@@ -22,9 +22,9 @@ def served(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     db.get_engine.cache_clear()
     warehouse.close()
 
-    from app.main import create_app
+    from app import user_api
 
-    with TestClient(create_app()) as test_client:
+    with TestClient(user_api.create_app()) as test_client:
         yield test_client
     warehouse.close()
     get_settings.cache_clear()
@@ -54,10 +54,26 @@ def test_restore_on_startup_without_a_snapshot_store_fails_fast(
     monkeypatch.setenv("RESTORE_ON_STARTUP", "true")
     get_settings.cache_clear()
     db.get_engine.cache_clear()
-    from app.main import create_app
+    from app import admin_api
 
-    with pytest.raises(storage.StorageNotConfiguredError), TestClient(create_app()):
+    with pytest.raises(storage.StorageNotConfiguredError), TestClient(admin_api.create_app()):
         pass
+    warehouse.close()
+    get_settings.cache_clear()
+    db.get_engine.cache_clear()
+
+
+def test_the_user_app_starts_without_a_snapshot_store(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RESTORE_ON_STARTUP", "true")
+    get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    from app import user_api
+
+    with TestClient(user_api.create_app()) as client:
+        assert client.get("/api/me").json()["email"] == get_settings().local_user_email
     warehouse.close()
     get_settings.cache_clear()
     db.get_engine.cache_clear()

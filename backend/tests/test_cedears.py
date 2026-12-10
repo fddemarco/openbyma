@@ -5,8 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import cedears, warehouse
+from app.admin_api.routers import cedears as cedears_router
 from app.etl.sources import byma
-from app.routers import cedears as cedears_router
 
 PROFILES = {
     "BRKB": {"simboloMercado": "BRK/B", "denominacion": "BERKSHIRE", "mercadoOrigen": "NYSE"},

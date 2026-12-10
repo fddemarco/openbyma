@@ -3,7 +3,7 @@ the weekly job that refreshes it (a Cloud Run job, or the GitHub workflow)."""
 
 from app.config import get_settings
 from app.storage.gcp import CloudRunJob, GcsHub, GoogleCredentials, TokenSource
-from app.storage.hub import DatasetHub, HuggingFaceHub
+from app.storage.hub import DatasetHub, FolderHub, HuggingFaceHub
 from app.storage.snapshot import Snapshot, SnapshotReport
 from app.storage.workflow import GitHubActions, WorkflowDispatcher, WorkflowInputs
 
@@ -13,15 +13,20 @@ class StorageNotConfiguredError(RuntimeError):
 
 
 def get_snapshot() -> Snapshot:
-    """The snapshot in ``GCS_BUCKET``, else in ``HF_DATASET`` (FastAPI dependency)."""
+    """The snapshot in ``GCS_BUCKET``, else in ``HF_DATASET``, else in ``SNAPSHOT_FOLDER``
+    (FastAPI dependency)."""
     settings = get_settings()
     remote: DatasetHub
     if settings.gcs_bucket:
         remote = GcsHub(settings.gcs_bucket, settings.gcs_prefix, GoogleCredentials())
     elif settings.hf_dataset:
         remote = HuggingFaceHub(settings.hf_dataset, settings.hf_token)
+    elif settings.snapshot_folder is not None:
+        remote = FolderHub(settings.snapshot_folder)
     else:
-        raise StorageNotConfiguredError("Set GCS_BUCKET (or HF_DATASET and HF_TOKEN) in .env")
+        raise StorageNotConfiguredError(
+            "Set GCS_BUCKET (or HF_DATASET and HF_TOKEN, or SNAPSHOT_FOLDER) in .env"
+        )
     return Snapshot(remote, settings.snapshot_dir(), settings.data_dir / "dlt")
 
 
@@ -42,6 +47,7 @@ def get_dispatcher() -> WorkflowDispatcher:
 __all__ = [
     "CloudRunJob",
     "DatasetHub",
+    "FolderHub",
     "GcsHub",
     "GitHubActions",
     "GoogleCredentials",

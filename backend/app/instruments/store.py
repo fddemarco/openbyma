@@ -2,18 +2,19 @@
 
 import sqlmodel
 
-from app import models
+from app import db, models
 
 
 class WatchlistStore:
-    def __init__(self, session: sqlmodel.Session) -> None:
+    def __init__(self, session: sqlmodel.Session, user_id: int) -> None:
         self.session = session
+        self.user_id = user_id
 
     def all(self) -> list[models.WatchedInstrumentRead]:
         rows = self.session.exec(
-            sqlmodel.select(models.WatchedInstrument).order_by(
-                sqlmodel.col(models.WatchedInstrument.id)
-            )
+            sqlmodel.select(models.WatchedInstrument)
+            .where(models.WatchedInstrument.user_id == self.user_id)
+            .order_by(sqlmodel.col(models.WatchedInstrument.id))
         ).all()
         return [models.WatchedInstrumentRead.model_validate(row) for row in rows]
 
@@ -21,10 +22,11 @@ class WatchlistStore:
         symbol = body.symbol.strip().upper()
         existing = self.session.exec(
             sqlmodel.select(models.WatchedInstrument).where(
-                models.WatchedInstrument.symbol == symbol
+                models.WatchedInstrument.symbol == symbol,
+                models.WatchedInstrument.user_id == self.user_id,
             )
         ).first()
-        row = existing or models.WatchedInstrument(symbol=symbol)
+        row = existing or models.WatchedInstrument(symbol=symbol, user_id=self.user_id)
         row.market = body.market
         row.note = body.note
         self.session.add(row)
@@ -33,7 +35,7 @@ class WatchlistStore:
         return models.WatchedInstrumentRead.model_validate(row)
 
     def delete(self, row_id: int) -> bool:
-        row = self.session.get(models.WatchedInstrument, row_id)
+        row = db.owned(self.session, models.WatchedInstrument, row_id, self.user_id)
         if row is None:
             return False
         self.session.delete(row)

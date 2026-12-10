@@ -12,9 +12,10 @@ import sqlmodel
 from fastapi.testclient import TestClient
 
 from app import db, strategies, warehouse
-from app.routers import strategies as strategies_router
-from app.routers import summary as summary_router
 from app.strategies import stats, sweep, weights
+from app.user_api.routers import strategies as strategies_router
+from app.user_api.routers import summary as summary_router
+from tests import app_runner
 
 TODAY = pendulum.date(2026, 12, 8)
 DAYS = 800
@@ -304,7 +305,7 @@ def test_incubation_tracks_from_the_save_day(walks: TestClient) -> None:
     waiting = walks.get("/api/strategies/mix/incubation").json()
     assert waiting["status"] == "waiting" and waiting["started_on"] == TODAY.isoformat()
     with sqlmodel.Session(db.get_engine()) as session:
-        incubations = strategies.IncubationStore(session)
+        incubations = strategies.IncubationStore(session, app_runner.local_user_id())
         row = incubations.row("mix")
         assert row is not None
         row.started_on = TODAY.subtract(months=3)
@@ -322,7 +323,7 @@ def test_incubation_tracks_from_the_save_day(walks: TestClient) -> None:
     assert restarted["started_on"] == TODAY.isoformat()
     walks.delete("/api/strategies/mix")
     with sqlmodel.Session(db.get_engine()) as session:
-        assert strategies.IncubationStore(session).row("mix") is None
+        assert strategies.IncubationStore(session, app_runner.local_user_id()).row("mix") is None
 
 
 def test_predefined_strategies_are_tracked_from_the_day_the_app_first_sees_them(
@@ -331,7 +332,7 @@ def test_predefined_strategies_are_tracked_from_the_day_the_app_first_sees_them(
     first = walks.get("/api/strategies/buy-and-hold/incubation").json()
     assert first["status"] == "waiting" and first["started_on"] == TODAY.isoformat()
     with sqlmodel.Session(db.get_engine()) as session:
-        incubations = strategies.IncubationStore(session)
+        incubations = strategies.IncubationStore(session, app_runner.local_user_id())
         assert set(incubations.started()) == set(strategies.BUILTIN_KEYS)
         row = incubations.row("dual-momentum")
         assert row is not None
@@ -356,7 +357,7 @@ def test_predefined_strategies_are_tracked_from_the_day_the_app_first_sees_them(
 def test_simulated_failure_limit(walks: TestClient) -> None:
     walks.post("/api/strategies", json=custom())
     with sqlmodel.Session(db.get_engine()) as session:
-        row = strategies.IncubationStore(session).row("mix")
+        row = strategies.IncubationStore(session, app_runner.local_user_id()).row("mix")
         assert row is not None
         row.started_on = TODAY.subtract(months=6)
         session.add(row)
@@ -449,7 +450,7 @@ def test_start_year_sweep(walks: TestClient) -> None:
 def test_summary_lists_strong_trends_and_live_tracks(walks: TestClient) -> None:
     walks.post("/api/strategies", json=custom())
     with sqlmodel.Session(db.get_engine()) as session:
-        row = strategies.IncubationStore(session).row("mix")
+        row = strategies.IncubationStore(session, app_runner.local_user_id()).row("mix")
         assert row is not None
         row.started_on = TODAY.subtract(months=2)
         session.add(row)

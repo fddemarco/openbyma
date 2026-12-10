@@ -12,11 +12,15 @@ log = logging.getLogger(__name__)
 
 
 class TemplateStore:
-    def __init__(self, session: sqlmodel.Session) -> None:
+    def __init__(self, session: sqlmodel.Session, user_id: int) -> None:
         self.session = session
+        self.user_id = user_id
 
     def row(self) -> models.SummaryTemplateRow | None:
-        return self.session.exec(sqlmodel.select(models.SummaryTemplateRow)).first()
+        query = sqlmodel.select(models.SummaryTemplateRow).where(
+            models.SummaryTemplateRow.user_id == self.user_id
+        )
+        return self.session.exec(query).first()
 
     def load(self) -> template.Template:
         """The saved template, or the defaults when none is saved or it no longer parses."""
@@ -30,7 +34,7 @@ class TemplateStore:
             return template.default_template()
 
     def save(self, spec: template.Template) -> template.Template:
-        row = self.row() or models.SummaryTemplateRow()
+        row = self.row() or models.SummaryTemplateRow(user_id=self.user_id)
         row.template = spec.model_dump(mode="json")
         row.updated_at = models.utcnow()
         self.session.add(row)

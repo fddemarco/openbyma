@@ -7,9 +7,7 @@ import pydantic
 import sqlmodel
 from pydantic_extra_types import pendulum_dt
 
-from app import alerts, config, db, market, models, schedule, warehouse
-from app.routers import alerts as alerts_router
-from app.routers import summary as summary_router
+from app import config, db, market, models, schedule
 
 router = fastapi.APIRouter(prefix="/schedule", tags=["schedule"])
 
@@ -34,12 +32,8 @@ def new_session() -> sqlmodel.Session:
 @functools.cache
 def get_scheduler() -> schedule.DailyScheduler:
     """One scheduler per process, started by the app's lifespan. Tests override it."""
-    notifiers = alerts_router.get_notifiers(summary_router.get_mailer())
-    after = alerts.AfterLoadCheck(
-        new_session, warehouse.get_warehouse, market.NYSE.today, notifiers
-    )
     return schedule.DailyScheduler(
-        schedule.DailyChain(new_session, after=after),
+        schedule.DailyChain(new_session),
         schedule.parse_time(config.get_settings().daily_run_at),
         schedule.ran_on(new_session, market.BYMA),
     )

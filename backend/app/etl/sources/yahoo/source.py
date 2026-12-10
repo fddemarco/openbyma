@@ -17,7 +17,6 @@ import pendulum
 import sqlmodel
 
 from app import cedears, db, holdings, logs, market
-from app import models as app_models
 from app.etl.sources.yahoo import client, models, universe
 
 log = logging.getLogger(__name__)
@@ -183,12 +182,11 @@ class SnapshotLoader:
 
 
 def mapped_underlyings() -> list[str]:
-    """US tickers of the CEDEARs in the mapping table, of US holdings and the benchmark."""
+    """US tickers of the CEDEARs in the mapping table, of anyone's US holdings and of every
+    user's benchmark."""
     with sqlmodel.Session(db.get_engine()) as session:
-        book = holdings.load_book(session)
-        held = [row.symbol for row in book.holdings if row.kind is app_models.HoldingKind.us]
         return list(
-            dict.fromkeys([*cedears.mapped_us_symbols(session), *held, book.policy.benchmark])
+            dict.fromkeys([*cedears.mapped_us_symbols(session), *holdings.held_us_symbols(session)])
         )
 
 

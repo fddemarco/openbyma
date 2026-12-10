@@ -7,7 +7,8 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import alerts, config, db, holdings, market, models, strategies, summary, warehouse
+from app import alerts, config, db, holdings, market, models, strategies, summary, users, warehouse
+from app.user_api import access
 
 router = fastapi.APIRouter(prefix="/summary", tags=["summary"])
 log = logging.getLogger(__name__)
@@ -53,22 +54,19 @@ def get_mailer() -> summary.Mailer | None:
     return summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
 
 
-def recipients() -> list[str]:
-    settings = config.get_settings()
-    return summary.recipients_from(settings.gmail_user, settings.summary_recipients)
-
-
 def build(
     spec: summary.Template,
     session: sqlmodel.Session,
     store: warehouse.Warehouse,
     today: pendulum.Date,
+    user_id: int,
 ) -> Preview:
+    """One user's summary, from their holdings, strategies and alerts."""
     mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
-    book = holdings.load_book(session)
-    playbook = strategies.StrategyStore(session).all()
-    alerts.StrategyChecker(session, store, today).track_builtin()
-    incubations = strategies.IncubationStore(session).started()
+    book = holdings.load_book(session, user_id)
+    playbook = strategies.StrategyStore(session, user_id).all()
+    alerts.StrategyChecker(session, store, today, user_id).track_builtin()
+    incubations = strategies.IncubationStore(session, user_id).started()
     builder = summary.SummaryBuilder(
         store,
         mapping,
@@ -77,8 +75,8 @@ def build(
         playbook,
         config.get_settings().app_url,
         incubations,
-        alerts.for_email(session),
-        strategies.IncubationStore(session).weights(),
+        alerts.for_email(session, user_id),
+        strategies.IncubationStore(session, user_id).weights(),
     )
     filled = builder.build(spec)
     return Preview(summary=filled, rendered=summary.render(filled))
@@ -87,32 +85,38 @@ def build(
 @router.get("/template")
 def get_template(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> summary.Template:
-    return summary.TemplateStore(session).load()
+    return summary.TemplateStore(session, user_id).load()
 
 
 @router.put("/template")
 def save_template(
     spec: summary.Template,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> summary.Template:
-    return summary.TemplateStore(session).save(spec)
+    return summary.TemplateStore(session, user_id).save(spec)
 
 
 @router.delete("/template")
 def reset_template(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
 ) -> summary.Template:
     """Forget the saved template and return the defaults."""
-    return summary.TemplateStore(session).reset()
+    return summary.TemplateStore(session, user_id).reset()
 
 
 @router.get("/options")
-def options(mailer: summary.Mailer | None = fastapi.Depends(get_mailer)) -> SummaryOptions:
+def options(
+    mailer: summary.Mailer | None = fastapi.Depends(get_mailer),
+    user: models.User = fastapi.Depends(access.current_user),
+) -> SummaryOptions:
     return SummaryOptions(
         metrics=summary.METRICS,
         mail_configured=mailer is not None,
-        recipients=recipients(),
+        recipients=users.recipients(user),
     )
 
 
@@ -120,11 +124,12 @@ def options(mailer: summary.Mailer | None = fastapi.Depends(get_mailer)) -> Summ
 def preview(
     spec: summary.Template,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
 ) -> Preview:
     """Fill ``spec`` (saved or not) with the current data."""
-    return build(spec, session, store, today)
+    return build(spec, session, store, today, user_id)
 
 
 @router.post(
@@ -133,18 +138,20 @@ def preview(
 )
 def send(
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    user_id: int = fastapi.Depends(access.current_user_id),
     store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
     mailer: summary.Mailer | None = fastapi.Depends(get_mailer),
+    user: models.User = fastapi.Depends(access.current_user),
 ) -> SendResult:
-    """Send the saved template's summary now."""
-    addresses = recipients()
-    if mailer is None or not addresses:
+    """Send the saved template's summary to you now."""
+    addresses = users.recipients(user)
+    if mailer is None:
         raise fastapi.HTTPException(409, "Set GMAIL_USER and GMAIL_APP_PASSWORD in .env")
-    alerts.run_checks(session, store, today)
-    built = build(summary.TemplateStore(session).load(), session, store, today)
+    alerts.run_checks(session, store, today, user_id)
+    built = build(summary.TemplateStore(session, user_id).load(), session, store, today, user_id)
     mailer.send(built.rendered.subject, built.rendered.html, built.rendered.text, addresses)
-    log.info("Sent the weekly summary to %s", ", ".join(addresses))
+    log.info("Sent user %d their summary", user_id)
     return SendResult(
         subject=built.rendered.subject, recipients=addresses, minutes=built.rendered.minutes
     )

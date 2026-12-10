@@ -7,7 +7,7 @@ import pytest
 from fastapi import testclient
 
 from app import portfolio
-from app.routers import portfolio as portfolio_router
+from app.user_api.routers import portfolio as portfolio_router
 from tests import app_runner, pipeline_helpers
 
 SYMBOLS = pipeline_helpers.PANEL_SYMBOLS
