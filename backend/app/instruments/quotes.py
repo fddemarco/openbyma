@@ -23,6 +23,8 @@ RISING_LAG = 20
 HIGH_WINDOW = 250
 HISTORY = HIGH_WINDOW + RISING_LAG
 HORIZONS = (5, 21, 63, 252)
+AVERAGE_DAYS = (10, 20, 50, 100, 150, 200)
+VOLUME_WINDOW = 20
 
 Trend = Literal["up", "down", "mixed"]
 
@@ -30,6 +32,14 @@ Trend = Literal["up", "down", "mixed"]
 class Close(pydantic.BaseModel):
     trade_date: pendulum_dt.Date
     close: float
+    volume: float | None = None
+
+
+class MovingAverage(pydantic.BaseModel):
+    model_config = models.READ_CONFIG
+
+    days: int
+    value: float
 
 
 class DollarRate(pydantic.BaseModel):
@@ -78,6 +88,12 @@ class Snapshot(pydantic.BaseModel):
     signals_positive: int | None = None
     signals_neutral: int | None = None
     signals_negative: int | None = None
+    volume_ratio: float | None = pydantic.Field(
+        None, description="Latest volume / average volume of the 20 sessions before it"
+    )
+    moving_averages: list[MovingAverage] = pydantic.Field(
+        default_factory=list, description="Simple averages of the closes, where history allows"
+    )
     close_usd: float | None = pydantic.Field(
         None, description="A pesos close in dollars at the MEP rate of its day"
     )
@@ -124,6 +140,22 @@ def in_dollars(newest_first: Sequence[Close], rates: Sequence[DollarRate]) -> li
     return converted
 
 
+def volume_ratio(newest_first: Sequence[Close]) -> float | None:
+    volumes = [row.volume for row in newest_first[: VOLUME_WINDOW + 1]]
+    if len(volumes) <= VOLUME_WINDOW or any(volume is None for volume in volumes):
+        return None
+    average = statistics.fmean(volume or 0 for volume in volumes[1:])
+    return (volumes[0] or 0) / average if average > 0 else None
+
+
+def moving_averages(closes: Sequence[float]) -> list[MovingAverage]:
+    return [
+        MovingAverage(days=days, value=statistics.fmean(closes[:days]))
+        for days in AVERAGE_DAYS
+        if len(closes) >= days
+    ]
+
+
 def horizon_returns(closes: Sequence[float]) -> list[HorizonReturn]:
     return [
         HorizonReturn(days=days, value=closes[0] / closes[days] - 1 if len(closes) > days else None)
@@ -142,6 +174,8 @@ def snapshot_of(symbol: str, market: models.Market, newest_first: Sequence[Close
         close=latest.close,
         trend=trend_of(closes),
         returns=horizon_returns(closes),
+        volume_ratio=volume_ratio(newest_first),
+        moving_averages=moving_averages(closes),
     )
     if len(closes) > 1 and closes[1]:
         found.daily_return = closes[0] / closes[1] - 1
@@ -214,7 +248,7 @@ class Quotes:
             params["limit"] = limit
         return self.store.rows(
             Close,
-            f"SELECT trade_date, close FROM {warehouse.quote(*table)} "
+            f"SELECT trade_date, close, volume FROM {warehouse.quote(*table)} "
             f"WHERE {resolution}symbol = :symbol AND close > 0 {since_filter}"
             f"ORDER BY trade_date DESC{'' if since else ' LIMIT :limit'}",
             **params,

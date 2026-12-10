@@ -21,7 +21,14 @@ export interface AlertTarget {
 /** What the value input shows: fractions as percent. */
 export function unitSuffix(info: AlertConditionInfo | undefined): string {
   if (!info?.unit) return "";
-  return info.unit === "fraction" ? "%" : info.unit === "count" ? "indicators" : "price";
+  const suffixes: Record<NonNullable<AlertConditionInfo["unit"]>, string> = {
+    fraction: "%",
+    count: "indicators",
+    price: "price",
+    multiple: "x average volume",
+    days: "days",
+  };
+  return suffixes[info.unit];
 }
 
 /** Stored value -> input text (0.05 -> "5"). */
@@ -46,6 +53,8 @@ export function formatRuleValue(
   if (!info?.unit || value === null || value === undefined) return "";
   if (info.unit === "fraction") return `${+(value * 100).toFixed(2)}%`;
   if (info.unit === "count") return value.toFixed(0);
+  if (info.unit === "multiple") return `${value}x`;
+  if (info.unit === "days") return `${value.toFixed(0)} days`;
   return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 

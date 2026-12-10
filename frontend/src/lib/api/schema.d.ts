@@ -1277,6 +1277,11 @@ export interface components {
       | "signals_negative"
       | "signals_mostly_positive"
       | "signals_mostly_negative"
+      | "volume_spike"
+      | "above_average"
+      | "below_average"
+      | "golden_cross"
+      | "death_cross"
       | "strategy_failed";
     /** AlertEventRead */
     AlertEventRead: {
@@ -1845,7 +1850,7 @@ export interface components {
        * Unit
        * @description Of the rule's value; null: no value
        */
-      unit: ("price" | "fraction" | "count") | null;
+      unit: ("price" | "fraction" | "count" | "multiple" | "days") | null;
       /** Default */
       default: number | null;
       /**
@@ -2862,6 +2867,13 @@ export interface components {
       /** Signals Negative */
       signals_negative: number | null;
       /**
+       * Volume Ratio
+       * @description Latest volume / average volume of the 20 sessions before it
+       */
+      volume_ratio: number | null;
+      /** Moving Averages */
+      moving_averages: components["schemas"]["MovingAverage"][];
+      /**
        * Quantity
        * @default 0
        */
@@ -3249,6 +3261,13 @@ export interface components {
       calmar: number | null;
       /** Total Return */
       total_return: number | null;
+    };
+    /** MovingAverage */
+    MovingAverage: {
+      /** Days */
+      days: number;
+      /** Value */
+      value: number;
     };
     /** Overview */
     Overview: {

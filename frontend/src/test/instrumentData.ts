@@ -26,6 +26,8 @@ export function instrumentLine(partial: Partial<InstrumentLine> = {}): Instrumen
     signals_positive: 5,
     signals_neutral: 2,
     signals_negative: 1,
+    volume_ratio: 1.2,
+    moving_averages: [{ days: 50, value: 7000 }],
     quantity: 100,
     average_cost: 6000,
     target_price: 7000,

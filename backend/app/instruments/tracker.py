@@ -43,6 +43,10 @@ class InstrumentLine(pydantic.BaseModel):
     signals_positive: int | None = None
     signals_neutral: int | None = None
     signals_negative: int | None = None
+    volume_ratio: float | None = pydantic.Field(
+        None, description="Latest volume / average volume of the 20 sessions before it"
+    )
+    moving_averages: list[quotes.MovingAverage] = pydantic.Field(default_factory=list)
     quantity: float = 0
     average_cost: float | None = None
     target_price: float | None = None
@@ -265,9 +269,11 @@ class InstrumentTracker:
                         "signals_positive",
                         "signals_neutral",
                         "signals_negative",
+                        "volume_ratio",
                     }
                 )
             )
+            found.moving_averages = snapshot.moving_averages
             dollar_close = snapshot.close if item.market is models.Market.us else snapshot.close_usd
             if quantity > 0:
                 found.market_value = quantity * snapshot.close

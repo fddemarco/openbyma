@@ -118,8 +118,45 @@ def test_rules_are_validated(seeded: TestClient) -> None:
         {"condition": "price_below", "value": 10},
         {"condition": "strategy_failed"},
         {"condition": "move_down", "value": -1},
+        {"condition": "above_average", "value": 30},
     ):
         assert seeded.post("/api/alerts/rules", json=body).status_code == 422, body
+
+
+def test_volume_spikes_and_moving_average_crosses(seeded: TestClient) -> None:
+    hold_ggal(seeded)
+    seeded.post("/api/instruments/watch", json={"symbol": "TLT", "market": "us"})
+    last_day = portfolio_fixtures.trading_days()[-1]
+    with warehouse.cursor() as duck_cursor:
+        duck_cursor.execute(
+            "UPDATE byma.candles SET volume = 5000 WHERE symbol = 'GGAL' AND trade_date = ?",
+            [last_day],
+        )
+    for condition, value in (
+        ("volume_spike", None),
+        ("golden_cross", None),
+        ("death_cross", None),
+        ("above_average", 50),
+        ("below_average", 200),
+    ):
+        add_rule(seeded, condition=condition, value=value)
+    fired = sorted(event["message"] for event in check(seeded)["fired"])
+    # GGAL rises every day (volume 1000, 5000 on the last day); TLT falls every day.
+    assert fired == [
+        "GGAL: 50-day average crosses above the 200-day (50-day 7,295.15, 200-day 6,668.06).",
+        "GGAL: closes above its moving average of 50 days (close 7,500.00, 50-day average "
+        "7,295.15).",
+        "GGAL: volume spike of at least 3x (volume 5.0x the 20-session average).",
+        "TLT: 50-day average crosses below the 200-day (50-day 78.46, 200-day 81.49).",
+        "TLT: closes below its moving average of 200 days (close 77.50, 200-day average 81.49).",
+    ]
+    (line,) = [
+        line
+        for line in seeded.get("/api/instruments").json()["instruments"]
+        if line["symbol"] == "GGAL"
+    ]
+    assert line["volume_ratio"] == pytest.approx(5)
+    assert [item["days"] for item in line["moving_averages"]] == list(instruments.AVERAGE_DAYS)
 
 
 def add_signals(positive: int, neutral: int, negative: int) -> None:

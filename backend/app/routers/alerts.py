@@ -88,6 +88,9 @@ def validate(body: models.AlertRuleCreate) -> None:
         raise fastapi.HTTPException(422, "A price alert needs an instrument and a price")
     if body.value is not None and body.value < 0:
         raise fastapi.HTTPException(422, "The value can't be negative")
+    if info.unit == "days" and body.value not in (None, *instruments.AVERAGE_DAYS):
+        days = ", ".join(str(days) for days in instruments.AVERAGE_DAYS)
+        raise fastapi.HTTPException(422, f"Pick an average of {days} days")
 
 
 @router.get("/options")

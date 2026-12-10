@@ -41,6 +41,37 @@ def mostly(part: int | None, line: instruments.InstrumentLine) -> Reading | None
     )
 
 
+def average_of(line: instruments.InstrumentLine, days: float) -> float | None:
+    return next((item.value for item in line.moving_averages if item.days == days), None)
+
+
+def versus_average(
+    rule: models.AlertRuleRead, line: instruments.InstrumentLine, days: float
+) -> Reading | None:
+    average = average_of(line, days)
+    if line.close is None or average is None:
+        return None
+    above = line.close > average
+    return Reading(
+        holds=above if rule.condition is Condition.above_average else not above,
+        observed=line.close / average - 1,
+        detail=f"close {line.close:,.2f}, {days:.0f}-day average {average:,.2f}",
+    )
+
+
+def cross(rule: models.AlertRuleRead, line: instruments.InstrumentLine) -> Reading | None:
+    short = average_of(line, catalog.CROSS_SHORT)
+    long = average_of(line, catalog.CROSS_LONG)
+    if short is None or long is None:
+        return None
+    above = short > long
+    return Reading(
+        holds=above if rule.condition is Condition.golden_cross else not above,
+        observed=short / long - 1,
+        detail=f"50-day {short:,.2f}, 200-day {long:,.2f}",
+    )
+
+
 def percent(value: float) -> str:
     return f"{value * 100:+.1f}%"
 
@@ -89,6 +120,17 @@ def read(rule: models.AlertRuleRead, line: instruments.InstrumentLine) -> Readin
                 observed=line.signals_negative,
                 detail=f"{line.signals_negative} negative indicators",
             )
+        case Condition.volume_spike if line.volume_ratio is not None and value is not None:
+            ratio = line.volume_ratio
+            return Reading(
+                holds=ratio >= value,
+                observed=ratio,
+                detail=f"volume {ratio:.1f}x the 20-session average",
+            )
+        case Condition.above_average | Condition.below_average if value is not None:
+            return versus_average(rule, line, value)
+        case Condition.golden_cross | Condition.death_cross:
+            return cross(rule, line)
         case Condition.signals_mostly_positive:
             return mostly(line.signals_positive, line)
         case Condition.signals_mostly_negative:

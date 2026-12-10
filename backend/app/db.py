@@ -8,7 +8,7 @@ import logging
 from collections.abc import Iterator
 from functools import lru_cache
 
-from sqlalchemy import DefaultClause, Engine, MetaData, inspect, text
+from sqlalchemy import DefaultClause, Engine, Enum, MetaData, inspect, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app import models
@@ -30,6 +30,7 @@ def init_db(engine: Engine | None = None) -> None:
     engine = engine or get_engine()
     models.SQLModel.metadata.create_all(engine)
     add_missing_columns(engine)
+    add_missing_enum_values(engine)
 
 
 DEFAULT_PIPELINES = (
@@ -105,6 +106,32 @@ def add_missing_columns(engine: Engine, metadata: MetaData | None = None) -> Non
                     )
                 connection.execute(text(statement))
                 log.info("Added column %s.%s to %s", table.name, column.name, engine.url)
+
+
+def enum_statements(metadata: MetaData) -> list[str]:
+    """``ALTER TYPE`` statements that give each native enum every value its model has."""
+    found: dict[str, list[str]] = {}
+    for table in metadata.sorted_tables:
+        for column in table.columns:
+            kind = column.type
+            if isinstance(kind, Enum) and kind.native_enum and kind.name:
+                found[kind.name] = list(kind.enums)
+    return [
+        f"ALTER TYPE \"{name}\" ADD VALUE IF NOT EXISTS '{value}'"
+        for name, values in found.items()
+        for value in values
+    ]
+
+
+def add_missing_enum_values(engine: Engine, metadata: MetaData | None = None) -> None:
+    """Postgres stores enum columns (alert conditions, markets) as native types that
+    ``create_all`` never updates: add the values the models gained since. SQLite stores
+    them as plain text."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        for statement in enum_statements(metadata or SQLModel.metadata):
+            connection.execute(text(statement))
 
 
 def get_session() -> Iterator[Session]:

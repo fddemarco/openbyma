@@ -328,6 +328,11 @@ class AlertCondition(StrEnum):
     signals_negative = "signals_negative"
     signals_mostly_positive = "signals_mostly_positive"
     signals_mostly_negative = "signals_mostly_negative"
+    volume_spike = "volume_spike"
+    above_average = "above_average"
+    below_average = "below_average"
+    golden_cross = "golden_cross"
+    death_cross = "death_cross"
     strategy_failed = "strategy_failed"
 
 
