@@ -120,8 +120,10 @@ The market is open on Argentine business days, about 10–17 hs Buenos Aires tim
 
 | When | What | How |
 |---|---|---|
-| Once per trading day, after the close | refresh daily candles | **Run** `byma-candles` in the UI, or `make byma-candles` |
-| After that | rebuild the dbt models, then the indicators | `curl -X POST localhost:8000/api/transform/run`, then **Run** `indicators` (or `make dbt-build && make indicators` with the API stopped) |
+| Once per trading day, after the close | refresh daily candles, rebuild the dbt models, then the indicators and the alert check | Automatic with `DAILY_RUN_AT=18:30` in `.env` while the API runs; **Run now** under **Daily update** on the Pipelines page; or `make daily` with the API stopped (for cron) |
+| One step by hand | any of the three | **Run** `byma-candles` or `indicators` in the UI, `curl -X POST localhost:8000/api/transform/run` for dbt (or `make byma-candles`, `make dbt-build`, `make indicators` with the API stopped) |
+
+**Daily update.** The chain runs `byma-candles`, then `dbt build`, then `indicators`, and stops at the first step that fails (a `partial` load still goes on). With `DAILY_RUN_AT` set (HH:MM, Buenos Aires), the API checks every minute and starts it once per BYMA trading day at that time, or at the first check after it if the API starts later; weekends and Argentine holidays are skipped. Its loads show up on the Runs page with trigger `schedule`, and a scheduled run already stored for the day keeps a restarted API from running it twice. The alert check runs once, after the indicators. On Google Cloud the app scales to zero, so the in-app schedule is for a local API that stays up; use `make daily` from cron, or the weekly job, there.
 
 `byma-candles` is incremental. Each ticker keeps its own cursor, and every run re-fetches only the last 3 days, so late corrections are merged and nothing is duplicated. Running it on a weekend or holiday is harmless.
 

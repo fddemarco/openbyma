@@ -10,13 +10,13 @@ None open.
 
 ## Verification
 
+- [ ] **Daily update live:** the chain and the scheduler were tested with a fake runner, dbt build and clock. Set `DAILY_RUN_AT=18:30`, leave the API up past 18:30 on a trading day, and check the Runs page (three `schedule` runs) and the Daily update card. The Cloud Run app scales to zero: decide whether production needs a daily Cloud Scheduler job (`make daily` as a job command) next to the weekly one.
 - [ ] **Dollar rates and B lines live:** `marts.dollar_rates` was checked with a dbt unit test and synthetic data only. After the next load and `dbt build`, compare `mep` / `ccl` with a published MEP and CCL for a few days, and check `mep_pairs` is in the dozens (with the `cedears` panel). The CEDEAR sync now skips a `B` line listed next to its ticker (`AAPLB` beside `AAPL`; stocks have them too, `GGALB`): confirm on BYMA what the `B` lines are, and delete any `B` rows earlier syncs added to the mapping.
 - [ ] **Company names live:** `byma.instrument_names` was checked against fixtures only (BYMA was unreachable from the sandbox). After the next `byma-candles` run, check that `denominacion` is a readable company name, that CEDEARs get `home_symbol`, and type a company name in the header search.
 - [ ] **First Google Cloud deploy:** `infra/gcp` passed offline checks only (mocked plan tests, Checkov). Follow `infra/gcp/README.md`, then check: sign-in through IAP, the startup restore from GCS within the 240 s startup probe, a pipeline run from the UI, the Recover button starting the Cloud Run job, and the Saturday schedule. Watch the app's memory (2 GiB) with a full warehouse.
 
 ## Missing features
 
-- [ ] **Scheduler:** trigger `byma-candles` after the close on business days (about 18:30 Buenos Aires), then `POST /api/transform/run`, then the `indicators` pipeline (id 2), in that order. Today this needs an external cron (README "Scheduling") and three manual steps.
 - [ ] **Bookkeeping, what's left:** My instruments shows positions, average cost, realized and unrealized results and a result history per instrument from the Holdings trades, in the instrument's currency and in dollars (each trade at the MEP of its day). Missing: dividends and splits.
 - [ ] **Better buy/sell targets:** the targets in `app/targets/` are statistical bands (volatility by default, trend, ATR), at horizons 2, 4, 8 and 16 bars. Next steps to decide: targets from the portfolio optimizer (expected returns of the chosen strategy), from mean reversion (z-score / half-life) or support and resistance (Donchian, pivots), a calibration report over many past analysis dates (the hit rate is computed per date today), and configurable horizons in the UI (the API takes `horizons`).
 - [ ] **Recommendations:** signal-based scoring built on `analytics.indicators` (regimes, momentum, mean reversion) and the portfolio allocation.

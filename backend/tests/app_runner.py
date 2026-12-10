@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import testclient
 
 from app import config, db, main, warehouse
+from app.routers import schedule as schedule_router
 
 
 def reset_app_state() -> None:
@@ -18,6 +19,7 @@ def reset_app_state() -> None:
     db.get_engine().dispose()
     db.get_engine.cache_clear()
     config.get_settings.cache_clear()
+    schedule_router.get_scheduler.cache_clear()
 
 
 @contextlib.contextmanager

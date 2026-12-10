@@ -22,7 +22,7 @@ import typer
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from app import alerts, cedears, db, holdings, market, strategies, summary, warehouse
+from app import alerts, cedears, db, holdings, market, schedule, strategies, summary, warehouse
 from app.config import get_settings
 from app.db import get_engine, init_db
 from app.etl import create_run, execute_run
@@ -286,6 +286,29 @@ def indicators(
     """Rebuild analytics.indicators from the dbt marts (run dbt first)."""
     setup_logging(verbose)
     load("indicators", {"benchmark": benchmark}, dataset, full_refresh=False)
+
+
+@cli.command()
+def daily(
+    force: Annotated[bool, typer.Option(help="Run on a weekend or holiday too.")] = False,
+    verbose: Verbose = False,
+) -> None:
+    """The daily chain after the close: BYMA candles, dbt build, then indicators and the alert
+    check. For cron or Cloud Scheduler; the API runs it itself when DAILY_RUN_AT is set."""
+    setup_logging(verbose)
+    init_db()
+    today = market.BYMA.today()
+    if not force and not market.BYMA.is_trading_day(today):
+        typer.echo(f"{today} is not a BYMA trading day: nothing to load (--force runs anyway).")
+        return
+    after = alerts.AfterLoadCheck(
+        new_session, warehouse.get_warehouse, market.NYSE.today, configured_notifiers()
+    )
+    result = schedule.DailyChain(new_session, after=after).run()
+    for step in result.steps:
+        typer.echo(f"{step.name}: {step.status} {step.detail}".rstrip())
+    if not result.success:
+        raise typer.Exit(1)
 
 
 @cli.command("alerts")

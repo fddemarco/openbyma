@@ -50,6 +50,19 @@ class Settings(BaseSettings):
     telegram_chat_id: str | None = None
     # Public address of the web app; the weekly email links rules and strategies to it.
     app_url: str | None = None
+    # When the API runs the daily chain (BYMA candles, dbt build, indicators) on BYMA trading
+    # days, as HH:MM in Buenos Aires (e.g. 18:30, after the 17:00 close). Empty: never.
+    daily_run_at: str | None = None
+
+    @field_validator("daily_run_at")
+    @classmethod
+    def _check_time(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        hours, _, minutes = value.strip().partition(":")
+        if not (hours.isdigit() and minutes.isdigit() and int(hours) < 24 and int(minutes) < 60):
+            raise ValueError(f"DAILY_RUN_AT must be HH:MM, got {value!r}")
+        return f"{int(hours):02d}:{int(minutes):02d}"
 
     @field_validator("data_dir")
     @classmethod

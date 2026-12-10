@@ -1235,6 +1235,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/schedule": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Status */
+    get: operations["status_api_schedule_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/schedule/run": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Now
+     * @description Run the chain now (any day), in the background; the Runs page shows each load.
+     */
+    post: operations["run_now_api_schedule_run_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1719,6 +1756,28 @@ export interface components {
        * @default false
        */
       ratio_estimated?: boolean;
+    };
+    /** ChainResult */
+    ChainResult: {
+      /**
+       * Market Date
+       * Format: date
+       */
+      market_date: string;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Finished At */
+      finished_at: string | null;
+      /**
+       * Success
+       * @default false
+       */
+      success: boolean;
+      /** Steps */
+      steps: components["schemas"]["Step"][];
     };
     /** CheckResult */
     CheckResult: {
@@ -3964,7 +4023,28 @@ export interface components {
      * RunTrigger
      * @enum {string}
      */
-    RunTrigger: "app" | "cli" | "github";
+    RunTrigger: "app" | "cli" | "github" | "schedule";
+    /** ScheduleRead */
+    ScheduleRead: {
+      /**
+       * Enabled
+       * @description DAILY_RUN_AT is set
+       */
+      enabled: boolean;
+      /**
+       * Run At
+       * @description HH:MM, Buenos Aires
+       */
+      run_at: string | null;
+      /** Timezone */
+      timezone: string;
+      /** Next Run */
+      next_run: string | null;
+      /** Running */
+      running: boolean;
+      /** @description The last chain since the API started */
+      last: components["schemas"]["ChainResult"] | null;
+    };
     /** SearchResult */
     SearchResult: {
       /** Symbol */
@@ -4361,6 +4441,26 @@ export interface components {
       cheapest: components["schemas"]["Spread"][];
       /** Priciest */
       priciest: components["schemas"]["Spread"][];
+    };
+    /** Step */
+    Step: {
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "success" | "partial" | "failed" | "skipped";
+      /**
+       * Detail
+       * @default
+       */
+      detail: string;
+      /**
+       * Run Id
+       * @description The pipeline run, on the Runs page
+       */
+      run_id: number | null;
     };
     /**
      * Strategy
@@ -7389,6 +7489,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  status_api_schedule_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduleRead"];
+        };
+      };
+    };
+  };
+  run_now_api_schedule_run_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScheduleRead"];
         };
       };
     };

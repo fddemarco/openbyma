@@ -34,6 +34,7 @@ UI ──/api (vite proxy)──▶ FastAPI ──┬─▶ SQLite  data/app.sql
 | Regenerate TS API types | `make gen-api` |
 | dbt build (API stopped) | `make dbt-build` |
 | Load BYMA data (API stopped; with the API up use `curl -X POST localhost:8000/api/pipelines/<id>/run`) | `make byma-candles` (`ARGS="--symbols GGAL"`) |
+| Daily chain: candles, dbt build, indicators (API stopped; with the API up use Run now on Pipelines, or set `DAILY_RUN_AT`) | `make daily` |
 | Live BYMA API smoke test | `make test-live` |
 | Terraform fmt, validate and offline plan tests | `make infra-check` |
 

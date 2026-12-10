@@ -53,6 +53,10 @@ app/
                    etl.exclusive()), DatasetHub protocol + GcsHub (gcp.py) / HuggingFaceHub,
                    WorkflowDispatcher: CloudRunJob (gcp.py) / GitHubActions (weekly.yml);
                    Google calls use REST (httpx) + a TokenSource (Application Default Credentials)
+  schedule/        DailyChain (byma-candles -> dbt build -> indicators + alert check, stops at the first
+                   failure) and DailyScheduler (thread in the API: DAILY_RUN_AT on BYMA trading days; ran_on
+                   reads scheduled runs so restarts don't repeat a day); `load_byma daily` for cron
+  transform/       build(): `dbt build` in-process, one at a time (AlreadyRunning)
   routers/         one module per resource; each exposes `router` (indicators also serves
                    /indicators/{symbol}/targets; portfolio; search)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings, `after`
@@ -75,7 +79,7 @@ app/
 scripts/
   export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
   load_byma.py       typer CLI: candles, yahoo (both with --recover-from/--recover-to), seed,
-                     cedears-sync, indicators, summary (--send); runs record trigger cli (github inside Actions)
+                     cedears-sync, indicators, daily, summary (--send); runs record trigger cli (github inside Actions)
   sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
 typings/           local .pyi stubs for untyped dependencies (read by pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR (tests/app_runner.py)

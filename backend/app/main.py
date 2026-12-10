@@ -24,6 +24,7 @@ from app.routers import (
     pipelines,
     portfolio,
     runs,
+    schedule,
     search,
     signals,
     strategies,
@@ -44,7 +45,10 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     if get_settings().restore_on_startup:
         storage.get_snapshot().restore()
     log.info("API started (data dir %s)", get_settings().data_dir)
+    scheduler = schedule.get_scheduler()
+    scheduler.start()
     yield
+    scheduler.stop()
     warehouse.close()
 
 
@@ -76,6 +80,7 @@ def create_app() -> FastAPI:
         sync,
         instruments,
         alerts,
+        schedule,
     ):
         api.include_router(module.router)
     app.include_router(api)

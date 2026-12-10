@@ -85,6 +85,7 @@ class RunTrigger(StrEnum):
     app = "app"  # the Run button or the API
     cli = "cli"  # make byma-candles, make yahoo, ...
     github = "github"  # the weekly workflow (scheduled or started by hand)
+    schedule = "schedule"  # the API's daily chain (DAILY_RUN_AT, or Run now on Pipelines)
 
 
 class RunBase(SQLModel):
