@@ -8,7 +8,6 @@ import httpx
 import pydantic
 
 from app import config, models, storage
-from app.config import get_settings
 
 router = fastapi.APIRouter(prefix="/sync", tags=["sync"])
 log = logging.getLogger(__name__)
@@ -60,7 +59,7 @@ def dataset_of(settings: config.Settings) -> str | None:
 
 @router.get("")
 def status() -> SyncStatus:
-    settings = get_settings()
+    settings = config.get_settings()
     return SyncStatus(
         dataset=dataset_of(settings),
         database="postgres" if settings.database_url else "sqlite",

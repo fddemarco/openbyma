@@ -5,16 +5,16 @@ coercion (``"5830"`` -> ``5830.0``, ``"13:45"`` -> ``time``, ``"2"`` -> ``24HS``
 Rows become dicts only at the dlt boundary (``.row()``).
 """
 
+import datetime
 import re
-from datetime import time
 from typing import Any, Literal
 
 import pendulum
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic_extra_types.pendulum_dt import Date, DateTime
+import pydantic
+from pydantic_extra_types import pendulum_dt
 
-from app.etl.sources.byma.settlement import Settlement, Ticker
-from app.market import MarketClock, is_weekend
+from app import market as app_market
+from app.etl.sources.byma import settlement as settlements
 
 
 def snake_case(name: str) -> str:
@@ -23,14 +23,14 @@ def snake_case(name: str) -> str:
     return re.sub(r"[^0-9a-zA-Z]+", "_", separated).strip("_").lower()
 
 
-class Candle(BaseModel):
+class Candle(pydantic.BaseModel):
     """One OHLCV bar; ``settlement`` is ``None`` for indices."""
 
     symbol: str
-    settlement: Settlement | None
+    settlement: settlements.Settlement | None
     resolution: str
-    ts_utc: DateTime
-    trade_date: Date  # market date
+    ts_utc: pendulum_dt.DateTime
+    trade_date: pendulum_dt.Date  # market date
     open: float
     high: float
     low: float
@@ -50,43 +50,45 @@ class Candle(BaseModel):
         return self.model_dump(exclude={"settlement"} if self.settlement is None else set())
 
 
-class CandleBatch(BaseModel):
+class CandleBatch(pydantic.BaseModel):
     """Candles from one history response, with the checks the loader needs."""
 
-    candles: list[Candle] = Field(default_factory=list)
+    candles: list[Candle] = pydantic.Field(default_factory=list)
 
-    def is_daily(self, market: MarketClock) -> bool:
+    def is_daily(self, market: app_market.MarketClock) -> bool:
         """Every bar stamped at market midnight: daily bars, whatever was requested."""
         return bool(self.candles) and all(market.is_midnight(c.ts_utc) for c in self.candles)
 
     def useful(self) -> list[Candle]:
         return [c for c in self.candles if not c.is_zero()]
 
-    def zero_candles(self, after: DateTime | None = None) -> list[Candle]:
+    def zero_candles(self, after: pendulum_dt.DateTime | None = None) -> list[Candle]:
         """All-zero bars, only those stamped after ``after`` when given."""
         return [c for c in self.candles if c.is_zero() and (after is None or c.ts_utc > after)]
 
-    def zero_days(self, after: DateTime | None = None) -> list[Date]:
+    def zero_days(self, after: pendulum_dt.DateTime | None = None) -> list[pendulum_dt.Date]:
         return [c.trade_date for c in self.zero_candles(after)]
 
-    def weekend_days(self) -> list[Date]:
+    def weekend_days(self) -> list[pendulum_dt.Date]:
         """Bars *with data* dated on a weekend (never seen; would mean the API changed)."""
-        return [c.trade_date for c in self.useful() if is_weekend(c.trade_date)]
+        return [c.trade_date for c in self.useful() if app_market.is_weekend(c.trade_date)]
 
 
-class HistoryPayload(BaseModel):
+class HistoryPayload(pydantic.BaseModel):
     """TradingView-style series from the history endpoints."""
 
-    status: Literal["ok", "no_data", "error"] | str = Field(alias="s")
-    error_message: str | None = Field(None, alias="errmsg")
-    timestamps: list[int] = Field(default_factory=list, alias="t")
-    opens: list[float] = Field(default_factory=list, alias="o")
-    highs: list[float] = Field(default_factory=list, alias="h")
-    lows: list[float] = Field(default_factory=list, alias="l")
-    closes: list[float] = Field(default_factory=list, alias="c")
-    volumes: list[float] = Field(default_factory=list, alias="v")
+    status: Literal["ok", "no_data", "error"] | str = pydantic.Field(alias="s")
+    error_message: str | None = pydantic.Field(None, alias="errmsg")
+    timestamps: list[int] = pydantic.Field(default_factory=list, alias="t")
+    opens: list[float] = pydantic.Field(default_factory=list, alias="o")
+    highs: list[float] = pydantic.Field(default_factory=list, alias="h")
+    lows: list[float] = pydantic.Field(default_factory=list, alias="l")
+    closes: list[float] = pydantic.Field(default_factory=list, alias="c")
+    volumes: list[float] = pydantic.Field(default_factory=list, alias="v")
 
-    def to_candles(self, ticker: Ticker, resolution: str, market: MarketClock) -> CandleBatch:
+    def to_candles(
+        self, ticker: settlements.Ticker, resolution: str, market: app_market.MarketClock
+    ) -> CandleBatch:
         """Validate the status and array lengths, then build one candle per bar."""
         symbol = ticker.history_symbol()
         if self.status == "no_data":
@@ -119,43 +121,44 @@ class HistoryPayload(BaseModel):
         return CandleBatch(candles=candles)
 
 
-class MarketRow(BaseModel):
+class MarketRow(pydantic.BaseModel):
     """A quote or panel row (same field set). Unknown API fields are kept, snake_cased."""
 
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
+    model_config = pydantic.ConfigDict(extra="allow", populate_by_name=True)
 
     symbol: str
-    settlement: Settlement | None = Field(None, alias="settlementType")
-    open: float | None = Field(None, alias="openingPrice")
-    high: float | None = Field(None, alias="tradingHighPrice")
-    low: float | None = Field(None, alias="tradingLowPrice")
-    last_price: float | None = Field(None, alias="settlementPrice")
-    close: float | None = Field(None, alias="closingPrice")
-    prev_close: float | None = Field(None, alias="previousClosingPrice")
-    prev_settlement_price: float | None = Field(None, alias="previousSettlementPrice")
-    pct_change: float | None = Field(None, alias="imbalance")  # fraction: -0.0118 = -1.18 %
+    settlement: settlements.Settlement | None = pydantic.Field(None, alias="settlementType")
+    open: float | None = pydantic.Field(None, alias="openingPrice")
+    high: float | None = pydantic.Field(None, alias="tradingHighPrice")
+    low: float | None = pydantic.Field(None, alias="tradingLowPrice")
+    last_price: float | None = pydantic.Field(None, alias="settlementPrice")
+    close: float | None = pydantic.Field(None, alias="closingPrice")
+    prev_close: float | None = pydantic.Field(None, alias="previousClosingPrice")
+    prev_settlement_price: float | None = pydantic.Field(None, alias="previousSettlementPrice")
+    # A fraction: -0.0118 = -1.18 %.
+    pct_change: float | None = pydantic.Field(None, alias="imbalance")
     volume: int | None = None  # nominal units
-    turnover: float | None = Field(None, alias="volumeAmount")  # in denomination currency
-    trades: int | None = Field(None, alias="numberOfOrders")
-    bid: float | None = Field(None, alias="bidPrice")
-    bid_size: int | None = Field(None, alias="quantityBid")
-    ask: float | None = Field(None, alias="offerPrice")
-    ask_size: int | None = Field(None, alias="quantityOffer")
+    turnover: float | None = pydantic.Field(None, alias="volumeAmount")  # in denomination currency
+    trades: int | None = pydantic.Field(None, alias="numberOfOrders")
+    bid: float | None = pydantic.Field(None, alias="bidPrice")
+    bid_size: int | None = pydantic.Field(None, alias="quantityBid")
+    ask: float | None = pydantic.Field(None, alias="offerPrice")
+    ask_size: int | None = pydantic.Field(None, alias="quantityOffer")
     # No pendulum pydantic type for a bare time of day; stdlib `time` it is.
-    trade_time: time | None = Field(None, alias="tradeHour")
-    currency: str | None = Field(None, alias="denominationCcy")
-    security_type: str | None = Field(None, alias="securityType")
-    security_sub_type: str | None = Field(None, alias="securitySubType")
+    trade_time: datetime.time | None = pydantic.Field(None, alias="tradeHour")
+    currency: str | None = pydantic.Field(None, alias="denominationCcy")
+    security_type: str | None = pydantic.Field(None, alias="securityType")
+    security_sub_type: str | None = pydantic.Field(None, alias="securitySubType")
     market: str | None = None
     vwap: float | None = None
     trade: float | None = None
-    trade_volume: int | None = Field(None, alias="tradeVolume")
-    open_interest: int | None = Field(None, alias="openInterest")
-    tick_direction: int | None = Field(None, alias="tickDirection")
+    trade_volume: int | None = pydantic.Field(None, alias="tradeVolume")
+    open_interest: int | None = pydantic.Field(None, alias="openInterest")
+    tick_direction: int | None = pydantic.Field(None, alias="tickDirection")
     description: str | None = None
-    security_desc: str | None = Field(None, alias="securityDesc")
+    security_desc: str | None = pydantic.Field(None, alias="securityDesc")
 
-    @model_validator(mode="before")
+    @pydantic.model_validator(mode="before")
     @classmethod
     def _normalise_keys(cls, data: Any) -> Any:
         if not isinstance(data, dict):
@@ -166,12 +169,12 @@ class MarketRow(BaseModel):
             (k if k in known else snake_case(k)): (None if v == "" else v) for k, v in data.items()
         }
 
-    @field_validator("settlement", mode="before")
+    @pydantic.field_validator("settlement", mode="before")
     @classmethod
-    def _settlement(cls, value: Any) -> Settlement | None:
-        return None if value is None else Settlement.parse(str(value))
+    def _settlement(cls, value: Any) -> settlements.Settlement | None:
+        return None if value is None else settlements.Settlement.parse(str(value))
 
-    @field_validator(
+    @pydantic.field_validator(
         "volume", "trades", "bid_size", "ask_size", "trade_volume", "open_interest", mode="before"
     )
     @classmethod
@@ -200,45 +203,45 @@ class MarketRow(BaseModel):
         )
 
 
-class Instrument(BaseModel):
+class Instrument(pydantic.BaseModel):
     """A ticker seen in a panel (``instruments`` table, merged on symbol + settlement)."""
 
     symbol: str
-    settlement: Settlement | None
+    settlement: settlements.Settlement | None
     panel: str
     security_type: str | None
     security_sub_type: str | None
     currency: str | None
     market: str | None
-    last_seen_at: DateTime
+    last_seen_at: pendulum_dt.DateTime
 
     def row(self) -> dict[str, Any]:
         # dlt warns about (and can't type) columns that only ever receive nulls.
         return self.model_dump(exclude_none=True)
 
 
-class SearchMatch(BaseModel):
+class SearchMatch(pydantic.BaseModel):
     """A hit from the instrument search endpoint."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = pydantic.ConfigDict(extra="allow")
 
     symbol: str
     description: str | None = None
-    instrument_type: str | None = Field(None, alias="type")
+    instrument_type: str | None = pydantic.Field(None, alias="type")
     market: str | None = None
     presentation: str | None = None
-    maturity: str | None = Field(None, alias="vencimiento")
+    maturity: str | None = pydantic.Field(None, alias="vencimiento")
 
 
-class SecurityProfile(BaseModel):
+class SecurityProfile(pydantic.BaseModel):
     """``bnown/fichatecnica/especies/general``: what a ticker is. For a CEDEAR,
     ``market_symbol`` is the underlying's ticker on ``origin_market`` (``BRK/B``)."""
 
-    model_config = ConfigDict(extra="allow", populate_by_name=True)
+    model_config = pydantic.ConfigDict(extra="allow", populate_by_name=True)
 
-    isin: str | None = Field(None, alias="codigoIsin")
-    kind: str | None = Field(None, alias="tipoEspecie")
-    name: str | None = Field(None, alias="denominacion")
-    market_symbol: str | None = Field(None, alias="simboloMercado")
-    origin_market: str | None = Field(None, alias="mercadoOrigen")
-    issuer: str | None = Field(None, alias="emisor")
+    isin: str | None = pydantic.Field(None, alias="codigoIsin")
+    kind: str | None = pydantic.Field(None, alias="tipoEspecie")
+    name: str | None = pydantic.Field(None, alias="denominacion")
+    market_symbol: str | None = pydantic.Field(None, alias="simboloMercado")
+    origin_market: str | None = pydantic.Field(None, alias="mercadoOrigen")
+    issuer: str | None = pydantic.Field(None, alias="emisor")

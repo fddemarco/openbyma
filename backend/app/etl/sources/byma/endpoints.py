@@ -6,7 +6,7 @@ for it (requests without the right value can be rejected with HTTP 400), and
 the default JSON body. To support another endpoint, add one constant here.
 """
 
-from dataclasses import dataclass, field
+import dataclasses
 from typing import Any, Literal
 
 BASE_URL = "https://open.bymadata.com.ar"
@@ -16,12 +16,12 @@ API_PREFIX = "/vanoms-be-core/rest/api/bymadata/free/"
 _JSON_MARKER = {"Content-Type": "application/json"}
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class Endpoint:
     path: str
     method: Literal["GET", "POST"]
     options_header: str | None
-    default_body: dict[str, Any] | None = field(default=None, hash=False)
+    default_body: dict[str, Any] | None = dataclasses.field(default=None, hash=False)
 
 
 HISTORY = Endpoint("chart/historical-series/history", "GET", "renta-variable")

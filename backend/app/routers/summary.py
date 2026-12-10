@@ -7,8 +7,7 @@ import pendulum
 import pydantic
 import sqlmodel
 
-from app import alerts, db, holdings, market, models, strategies, summary, warehouse
-from app.config import get_settings
+from app import alerts, config, db, holdings, market, models, strategies, summary, warehouse
 
 router = fastapi.APIRouter(prefix="/summary", tags=["summary"])
 log = logging.getLogger(__name__)
@@ -48,14 +47,14 @@ def get_today() -> pendulum.Date:
 
 def get_mailer() -> summary.Mailer | None:
     """Gmail from GMAIL_USER / GMAIL_APP_PASSWORD; None when unset. Tests override it."""
-    settings = get_settings()
+    settings = config.get_settings()
     if not (settings.gmail_user and settings.gmail_app_password):
         return None
     return summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
 
 
 def recipients() -> list[str]:
-    settings = get_settings()
+    settings = config.get_settings()
     return summary.recipients_from(settings.gmail_user, settings.summary_recipients)
 
 
@@ -75,7 +74,7 @@ def build(
         today,
         book,
         playbook,
-        get_settings().app_url,
+        config.get_settings().app_url,
         incubations,
         alerts.for_email(session),
         strategies.IncubationStore(session).weights(),

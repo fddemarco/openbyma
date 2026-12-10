@@ -1,4 +1,5 @@
-"""Offline example source. Copy this file as a starting point for new sources."""
+"""An offline source for tests that need a cheap pipeline (registered as ``example`` by
+``conftest.py``)."""
 
 import random
 from collections.abc import Iterator
