@@ -1,7 +1,9 @@
 """dlt source for Yahoo Finance: daily candles, fundamentals and earnings of a US universe.
 
 The universe is the ``top`` US stocks by traded value, a list of ETFs, the
-underlyings of the mapped CEDEARs and any extra ``symbols``. A run stops at
+underlyings of the mapped CEDEARs and any extra ``symbols``. Fundamentals are
+also read for the local stocks BYMA lists, under their Buenos Aires ticker
+(``GGAL.BA``), so they can be compared; their prices come from BYMA, not Yahoo. A run stops at
 ``budget_minutes``; whatever is left is logged as incomplete (the run is then
 ``partial``) and the next run resumes, since every ticker keeps its own cursor.
 """
@@ -16,7 +18,7 @@ import dlt
 import pendulum
 import sqlmodel
 
-from app import cedears, db, holdings, logs, market
+from app import cedears, db, holdings, logs, market, warehouse
 from app import models as app_models
 from app.etl.sources.yahoo import client, models, universe
 
@@ -192,6 +194,27 @@ def mapped_underlyings() -> list[str]:
         )
 
 
+LOCAL_SUFFIX = ".BA"
+LOCAL_PANELS = ("leading-equity", "general-equity")
+
+
+def byma_local_stocks(store: warehouse.Warehouse | None = None) -> list[str]:
+    """Yahoo tickers (``GGAL.BA``) of the peso lines of BYMA's equity panels."""
+    store = store or warehouse.get_warehouse()
+    if "instruments" not in store.tables("byma"):
+        return []
+    frame = store.frame(
+        f"""
+        SELECT DISTINCT symbol FROM {warehouse.quote("byma", "instruments")}
+        WHERE panel IN (:leading, :general) AND currency = 'ARS'
+        ORDER BY symbol
+        """,
+        leading=LOCAL_PANELS[0],
+        general=LOCAL_PANELS[1],
+    )
+    return [f"{symbol}{LOCAL_SUFFIX}" for symbol in frame["symbol"].to_list()]
+
+
 @dlt.source(name="yahoo_market")
 def yahoo_market_source(
     top: int = 500,
@@ -205,6 +228,7 @@ def yahoo_market_source(
     batch_size: int = 50,
     budget_minutes: float = 30,
     fundamentals: bool = True,
+    local_fundamentals: bool = True,
     earnings: bool = True,
     snapshot_max_age_days: int = 6,
     earnings_limit: int = 12,
@@ -213,6 +237,7 @@ def yahoo_market_source(
     recover_to: str | None = None,
     api: client.YahooApi | None = None,
     underlyings: Callable[[], list[str]] = mapped_underlyings,
+    local_stocks: Callable[[], list[str]] = byma_local_stocks,
     clock: market.MarketClock = market.NYSE,
     budget_clock: Callable[[], float] = time.monotonic,
 ) -> list[dlt.sources.DltResource]:
@@ -224,8 +249,9 @@ def yahoo_market_source(
     ``lookback_days``. Fundamentals and earnings are fetched again once they
     are ``snapshot_max_age_days`` old. ``recover_from`` / ``recover_to``
     (inclusive dates) make a recovery run: candles of that range only, cursors
-    untouched, no snapshots. ``api``, ``underlyings`` and the clocks are
-    injected by tests.
+    untouched, no snapshots. ``local_fundamentals`` adds the fundamentals of
+    BYMA's local stocks (``GGAL.BA``; read after the ``byma-candles`` load).
+    ``api``, ``underlyings``, ``local_stocks`` and the clocks are injected by tests.
     """
     yahoo = api or client.YFinanceClient(delay=delay)
     screened = yahoo.most_traded(screen_pool, min_market_cap) if top > 0 else []
@@ -292,7 +318,10 @@ def yahoo_market_source(
         loader = SnapshotLoader(
             "fundamentals", fetch_fundamentals, clock, budget, snapshot_max_age_days
         )
-        yield from loader.load(tickers, state)
+        local_tickers = local_stocks() if local_fundamentals else []
+        if local_tickers:
+            log.info("Yahoo fundamentals: %d local stock(s) (.BA)", len(local_tickers))
+        yield from loader.load([*tickers, *local_tickers], state)
 
     stocks = [member.symbol for member in members if not member.is_etf()]
 

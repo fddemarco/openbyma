@@ -6,6 +6,13 @@ import { useWatchlist } from "@/lib/watchlist";
 
 const DEBOUNCE_MS = 150;
 
+// By default a pick opens the ticker page; with `navigate` off it is emitted instead.
+const props = withDefaults(defineProps<{ navigate?: boolean; placeholder?: string }>(), {
+  navigate: true,
+  placeholder: "Search ticker, company or local ticker",
+});
+const emit = defineEmits<{ pick: [result: SearchResult] }>();
+
 const router = useRouter();
 const watchlist = useWatchlist();
 const query = ref("");
@@ -45,6 +52,10 @@ function choose(result: SearchResult | undefined) {
   if (!result) return;
   open.value = false;
   query.value = "";
+  if (!props.navigate) {
+    emit("pick", result);
+    return;
+  }
   router.push({ path: `/indicators/${result.symbol}`, query: { settlement: result.settlement } });
 }
 
@@ -76,7 +87,7 @@ function describe(result: SearchResult): string {
       type="search"
       role="combobox"
       autocomplete="off"
-      placeholder="Search ticker, company or local ticker"
+      :placeholder="placeholder"
       :aria-expanded="open"
       :aria-controls="listId"
       :aria-activedescendant="activeId"
