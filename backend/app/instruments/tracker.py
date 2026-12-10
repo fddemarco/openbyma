@@ -4,11 +4,12 @@ results and the alerts on each."""
 from collections.abc import Sequence
 from typing import Literal
 
+import pendulum
 import pydantic
 from pydantic_extra_types import pendulum_dt
 
 from app import holdings, market, models, warehouse
-from app.instruments import ledger, quotes
+from app.instruments import ledger, money, quotes
 
 Status = Literal["held", "closed", "watching"]
 PRICED_KINDS = {
@@ -54,6 +55,16 @@ class InstrumentLine(pydantic.BaseModel):
     unrealized_return: float | None = None
     realized: float = pydantic.Field(0, description="Gains realized by sells")
     result: float | None = pydantic.Field(None, description="Realized + unrealized")
+    average_cost_usd: float | None = pydantic.Field(
+        None, description="Dollar cost basis: each trade at the MEP rate of its day"
+    )
+    unrealized_usd: float | None = None
+    realized_usd: float | None = pydantic.Field(
+        None, description="Sells and their cost, each at the MEP rate of its own day"
+    )
+    result_usd: float | None = pydantic.Field(
+        None, description="Realized + unrealized in dollars; None when a trade has no rate"
+    )
     alert_rules: int = pydantic.Field(0, description="Enabled alerts that cover the instrument")
     last_alert: models.AlertEventRead | None = None
 
@@ -85,6 +96,11 @@ class Overview(pydantic.BaseModel):
         None,
         description="Everything held, in dollars: pesos lines at the MEP rate of their close",
     )
+    total_usd: CurrencyTotal | None = pydantic.Field(
+        None,
+        description="Everything held and traded, in dollars at the MEP rate of each trade's "
+        "day; None when a line has no dollar result",
+    )
     closed_trades: list[ledger.ClosedTrade] = pydantic.Field(description="Newest first")
 
 
@@ -102,6 +118,10 @@ class InstrumentSummary(pydantic.BaseModel):
     )
     thesis: str = ""
     history: list[ledger.ResultPoint] = pydantic.Field(description="Result day by day")
+    history_usd: list[ledger.ResultPoint] = pydantic.Field(
+        default_factory=list,
+        description="Pesos instruments only: the result day by day in dollars (MEP)",
+    )
     trades: list[models.TradeRead]
     closed_trades: list[ledger.ClosedTrade]
     rules: list[models.AlertRuleRead]
@@ -140,6 +160,7 @@ class InstrumentTracker:
         self.names = {row.byma_symbol: row.name for row in mapping if row.name}
         self.rules = list(rules)
         self.events = sorted(events, key=lambda event: event.created_at, reverse=True)
+        self.rates: money.Converter | None = None
 
     def market_of(self, symbol: str) -> models.Market:
         for holding in self.book.holdings:
@@ -172,14 +193,37 @@ class InstrumentTracker:
                 )
         return list(found.values())
 
+    def converter(self) -> money.Converter:
+        if self.rates is None:
+            self.rates = money.Converter(self.quotes.dollar_rates())
+        return self.rates
+
+    def trades_of(self, symbol: str) -> list[models.TradeRead]:
+        return [trade for trade in self.book.trades if trade.symbol == symbol]
+
+    def ledger_in(self, symbol: str, currency: models.Currency) -> ledger.Ledger | None:
+        """The symbol's trades in ``currency``, or None when one of them has no rate."""
+        trades = self.trades_of(symbol)
+        converted = self.converter().trades_in(trades, currency) if trades else trades
+        return ledger.Ledger(symbol, converted) if converted is not None else None
+
+    def native_ledger(self, symbol: str, currency: models.Currency) -> ledger.Ledger:
+        """Trades in the instrument's own currency; without a rate, taken as they are."""
+        return self.ledger_in(symbol, currency) or ledger.Ledger(symbol, self.trades_of(symbol))
+
+    def holding_cost(self, holding: models.HoldingRead, currency: models.Currency) -> float | None:
+        converted = self.converter().holding_in(holding, currency)
+        return converted.cost_price if converted is not None else None
+
     def line(self, item: Tracked, tracked: bool = True) -> InstrumentLine:
-        book_ledger = ledger.Ledger(item.symbol, self.book.trades)
+        currency = models.Currency(quotes.CURRENCIES[item.market])
+        book_ledger = self.native_ledger(item.symbol, currency)
         position = book_ledger.position()
         snapshot = self.quotes.snapshot(item.symbol, item.market)
         holding = item.holding
         quantity = holding.quantity if holding else position.quantity
         average = (
-            holding.cost_price
+            self.holding_cost(holding, currency)
             if holding and holding.cost_price is not None
             else position.average_cost()
         )
@@ -197,13 +241,14 @@ class InstrumentTracker:
             name=self.names.get(item.symbol),
             status=status,
             note=item.watched.note if item.watched else holding.thesis if holding else "",
-            currency=quotes.CURRENCIES[item.market],
+            currency=currency,
             quantity=quantity,
             average_cost=average if quantity > 0 else None,
             target_price=holding.target_price if holding else None,
             held_since=held_since,
             realized=position.realized,
         )
+        dollar_close: float | None = None
         if snapshot is not None:
             found = found.model_copy(
                 update=snapshot.model_dump(
@@ -223,22 +268,59 @@ class InstrumentTracker:
                     }
                 )
             )
+            dollar_close = snapshot.close if item.market is models.Market.us else snapshot.close_usd
             if quantity > 0:
                 found.market_value = quantity * snapshot.close
-                dollar_close = (
-                    snapshot.close if item.market is models.Market.us else snapshot.close_usd
-                )
                 if dollar_close is not None:
                     found.market_value_usd = quantity * dollar_close
                 if average is not None:
                     found.unrealized = (snapshot.close - average) * quantity
                     found.unrealized_return = snapshot.close / average - 1 if average else None
         found.result = found.realized + (found.unrealized or 0)
+        if status != "watching":
+            found = self.with_dollar_result(found, item, dollar_close)
         found.alert_rules = sum(covers(rule, item.symbol, tracked) for rule in self.rules)
         found.last_alert = next(
             (event for event in self.events if event.symbol == item.symbol), None
         )
         return found
+
+    def with_dollar_result(
+        self, found: InstrumentLine, item: Tracked, dollar_close: float | None
+    ) -> InstrumentLine:
+        """The line's cost and results in dollars, each trade at the MEP of its day. Left
+        empty when a trade, the holding's cost or the latest close has no rate."""
+        dollar_ledger = self.ledger_in(item.symbol, models.Currency.USD)
+        if dollar_ledger is None:
+            return found
+        position = dollar_ledger.position()
+        average = position.average_cost()
+        if item.holding is not None and item.holding.cost_price is not None:
+            average = self.holding_cost(item.holding, models.Currency.USD)
+        unrealized = 0.0
+        if found.quantity > 0:
+            if dollar_close is None or average is None:
+                return found
+            unrealized = (dollar_close - average) * found.quantity
+        return found.model_copy(
+            update={
+                "average_cost_usd": average if found.quantity > 0 else None,
+                "unrealized_usd": unrealized if found.quantity > 0 else None,
+                "realized_usd": position.realized,
+                "result_usd": position.realized + unrealized,
+            }
+        )
+
+    def closed_trades(self, symbol: str, currency: models.Currency) -> list[ledger.ClosedTrade]:
+        """The symbol's sells in its own currency, each with its gain in dollars."""
+        closed = self.native_ledger(symbol, currency).closed()
+        dollar_ledger = self.ledger_in(symbol, models.Currency.USD)
+        if dollar_ledger is None:
+            return closed
+        return [
+            trade.model_copy(update={"gain_usd": dollars.gain})
+            for trade, dollars in zip(closed, dollar_ledger.closed(), strict=True)
+        ]
 
     def lines(self) -> list[InstrumentLine]:
         return [self.line(item) for item in self.tracked()]
@@ -247,28 +329,17 @@ class InstrumentTracker:
         lines = self.lines()
         totals: dict[str, CurrencyTotal] = {}
         for line in lines:
-            total = totals.setdefault(
-                line.currency,
-                CurrencyTotal(
-                    currency=line.currency,
-                    cost=0,
-                    market_value=0,
-                    unrealized=0,
-                    realized=0,
-                    result=0,
-                ),
-            )
+            total = totals.setdefault(line.currency, empty_total(line.currency))
             if line.market_value is not None and line.average_cost is not None:
                 total.cost += line.average_cost * line.quantity
                 total.market_value += line.market_value
                 total.unrealized += line.unrealized or 0
             total.realized += line.realized
             total.result = total.realized + total.unrealized
-        symbols = {line.symbol for line in lines}
         closed = [
             trade
-            for symbol in symbols
-            for trade in ledger.Ledger(symbol, self.book.trades).closed()
+            for line in lines
+            for trade in self.closed_trades(line.symbol, models.Currency(line.currency))
         ]
         closed.sort(key=lambda trade: trade.trade_date, reverse=True)
         dates = [line.trade_date for line in lines if line.trade_date is not None]
@@ -284,11 +355,44 @@ class InstrumentTracker:
             signals_available=self.quotes.has_signals(),
             instruments=lines,
             totals=[total for total in totals.values() if total.cost or total.realized],
+            total_usd=dollar_total(lines),
             closed_trades=closed,
         )
 
     def find(self, symbol: str) -> Tracked | None:
         return next((item for item in self.tracked() if item.symbol == symbol), None)
+
+    def histories(
+        self, item: Tracked, start: pendulum.Date
+    ) -> tuple[list[ledger.ResultPoint], list[ledger.ResultPoint]]:
+        """The result day by day in the instrument's currency and, for a pesos instrument,
+        in dollars (closes and trades each at the MEP of their day)."""
+        currency = models.Currency(quotes.CURRENCIES[item.market])
+        newest_first = self.quotes.closes(item.symbol, item.market, since=start)
+        native = self.result_history(item, currency, list(reversed(newest_first)))
+        if item.market is not models.Market.byma or not newest_first:
+            return native, []
+        rates = self.quotes.dollar_rates(newest_first[-1].trade_date)
+        dollar_closes = list(reversed(quotes.in_dollars(newest_first, rates)))
+        return native, self.result_history(item, models.Currency.USD, dollar_closes)
+
+    def result_history(
+        self,
+        item: Tracked,
+        currency: models.Currency,
+        oldest_first: Sequence[quotes.Close],
+    ) -> list[ledger.ResultPoint]:
+        if self.trades_of(item.symbol):
+            book_ledger = (
+                self.ledger_in(item.symbol, currency)
+                if currency is models.Currency.USD
+                else self.native_ledger(item.symbol, currency)
+            )
+            return book_ledger.history(oldest_first) if book_ledger is not None else []
+        if item.holding is None:
+            return []
+        holding = self.converter().holding_in(item.holding, currency)
+        return ledger.holding_history(holding, oldest_first) if holding is not None else []
 
     def summary(self, symbol: str, market_hint: models.Market | None = None) -> InstrumentSummary:
         item = self.find(symbol)
@@ -297,22 +401,14 @@ class InstrumentTracker:
             item = Tracked(symbol=symbol, market=market_hint or self.market_of(symbol))
         line = self.line(item, tracked)
         snapshot = self.quotes.snapshot(symbol, item.market)
-        book_ledger = ledger.Ledger(symbol, self.book.trades)
+        currency = models.Currency(quotes.CURRENCIES[item.market])
+        book_ledger = self.native_ledger(symbol, currency)
         start = book_ledger.first_day() or (
             market.as_date(item.holding.bought_on)
             if item.holding and item.holding.bought_on
             else None
         )
-        history: list[ledger.ResultPoint] = []
-        if start is not None:
-            closes = list(reversed(self.quotes.closes(symbol, item.market, since=start)))
-            history = (
-                book_ledger.history(closes)
-                if book_ledger.trades
-                else ledger.holding_history(item.holding, closes)
-                if item.holding
-                else []
-            )
+        history, history_usd = self.histories(item, start) if start is not None else ([], [])
         return InstrumentSummary(
             line=line,
             tracked=tracked,
@@ -321,8 +417,9 @@ class InstrumentTracker:
             returns_usd=snapshot.returns_usd if snapshot else [],
             thesis=item.holding.thesis if item.holding else "",
             history=history,
-            trades=book_ledger.trades,
-            closed_trades=book_ledger.closed(),
+            history_usd=history_usd,
+            trades=self.trades_of(symbol),
+            closed_trades=self.closed_trades(symbol, currency),
             rules=[
                 rule
                 for rule in self.rules
@@ -332,3 +429,25 @@ class InstrumentTracker:
             events=[event for event in self.events if event.symbol == symbol],
             signals_available=self.quotes.has_signals(),
         )
+
+
+def empty_total(currency: str) -> CurrencyTotal:
+    return CurrencyTotal(
+        currency=currency, cost=0, market_value=0, unrealized=0, realized=0, result=0
+    )
+
+
+def dollar_total(lines: Sequence[InstrumentLine]) -> CurrencyTotal | None:
+    """Every held or traded line in dollars, or None when one of them has no dollar result."""
+    counted = [line for line in lines if line.status != "watching"]
+    if not counted or any(line.result_usd is None for line in counted):
+        return None
+    total = empty_total(models.Currency.USD)
+    for line in counted:
+        if line.quantity > 0:
+            total.cost += (line.average_cost_usd or 0) * line.quantity
+            total.market_value += line.market_value_usd or 0
+            total.unrealized += line.unrealized_usd or 0
+        total.realized += line.realized_usd or 0
+    total.result = total.realized + total.unrealized
+    return total

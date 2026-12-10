@@ -138,6 +138,10 @@ it("shows the Summary tab with results, signals and alerts", async () => {
   expect(screen.getByText(/Alert at the sell target/)).toBeTruthy();
   // The result chart: the result line, then the realized line.
   expect(seriesKinds()).toEqual(["Line", "Line"]);
+  expect(screen.getByTestId("result-usd").textContent).toContain("US$ 50");
+  expect(screen.getByTestId("result-usd").textContent).toContain("average cost US$ 4.50");
+  await fireEvent.click(screen.getByRole("tab", { name: "In dollars (MEP)" }));
+  expect(screen.getByLabelText("Result over time in USD, 2 days")).toBeTruthy();
   await fireEvent.click(screen.getByRole("tab", { name: "Chart and indicators" }));
   expect(await screen.findByText("Latest readings")).toBeTruthy();
 });

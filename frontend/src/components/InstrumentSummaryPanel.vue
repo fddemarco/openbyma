@@ -45,6 +45,15 @@ const strong = computed(
     line.value.from_high >= -0.25,
 );
 const split = computed(() => (line.value ? signalSplit(line.value) : null));
+const inDollars = ref(false);
+const chartPoints = computed(() =>
+  inDollars.value && summary.value?.history_usd.length
+    ? summary.value.history_usd
+    : (summary.value?.history ?? []),
+);
+const chartCurrency = computed(() =>
+  inDollars.value && summary.value?.history_usd.length ? "USD" : (line.value?.currency ?? ""),
+);
 
 async function load() {
   const [response, loaded] = await Promise.all([
@@ -187,7 +196,7 @@ watch(() => [props.symbol, props.market], load);
 
       <section class="card space-y-3 text-sm" data-testid="position">
         <h3 class="font-semibold">My results</h3>
-        <dl class="grid grid-cols-3 gap-3 md:grid-cols-6">
+        <dl class="grid grid-cols-6 gap-3">
           <div>
             <dt class="text-xs text-ink-2">Quantity</dt>
             <dd class="num">{{ line.quantity || "-" }}</dd>
@@ -231,6 +240,23 @@ watch(() => [props.symbol, props.market], load);
             </dd>
           </div>
         </dl>
+        <p
+          v-if="line.currency !== 'USD' && line.result_usd !== null"
+          class="text-sm"
+          data-testid="result-usd"
+        >
+          <HelpTip
+            label="In dollars"
+            definition="Each trade (or the holding's cost) at the MEP rate of its day, what you hold at the latest MEP. Unlike the pesos result, it leaves out the peso's fall."
+          />: result
+          <SignedChange :value="line.result_usd" :text="formatMoney(line.result_usd, 'USD')" />
+          <template v-if="line.average_cost_usd !== null">
+            &middot; average cost US$ {{ formatPrice(line.average_cost_usd) }}
+          </template>
+          <template v-if="line.realized_usd"
+            >&middot; realized {{ formatMoney(line.realized_usd, "USD") }}</template
+          >
+        </p>
         <p v-if="line.held_since || line.target_price || summary.thesis" class="text-xs text-ink-2">
           <template v-if="line.held_since">Held since {{ line.held_since }}. </template>
           <template v-if="line.target_price"
@@ -238,10 +264,27 @@ watch(() => [props.symbol, props.market], load);
           </template>
           <template v-if="summary.thesis">Thesis: {{ summary.thesis }}</template>
         </p>
+        <div
+          v-if="summary.history.length && summary.history_usd.length"
+          class="flex gap-1"
+          role="tablist"
+          aria-label="Result currency"
+        >
+          <button
+            v-for="dollars in [false, true]"
+            :key="String(dollars)"
+            role="tab"
+            :aria-selected="inDollars === dollars"
+            :class="['btn px-2 py-0.5 text-xs', inDollars === dollars ? 'btn-primary' : '']"
+            @click="inDollars = dollars"
+          >
+            {{ dollars ? "In dollars (MEP)" : `In ${line.currency}` }}
+          </button>
+        </div>
         <ResultChart
           v-if="summary.history.length"
-          :points="summary.history"
-          :currency="line.currency"
+          :points="chartPoints"
+          :currency="chartCurrency"
         />
         <p v-else class="text-ink-2">
           No result history: enter trades (or a holding with its cost and purchase date) on the

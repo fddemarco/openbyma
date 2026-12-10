@@ -2,6 +2,7 @@
 trend, indicator signal counts, results from the trades and the alerts on each."""
 
 from app.instruments.ledger import ClosedTrade, Ledger, Position, ResultPoint, holding_history
+from app.instruments.money import Converter
 from app.instruments.quotes import (
     HORIZONS,
     Close,
@@ -29,6 +30,7 @@ __all__ = [
     "HORIZONS",
     "Close",
     "ClosedTrade",
+    "Converter",
     "DollarRate",
     "CurrencyTotal",
     "HorizonReturn",

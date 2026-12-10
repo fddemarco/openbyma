@@ -250,3 +250,91 @@ def test_watchlist_add_update_and_remove(seeded: TestClient) -> None:
     assert seeded.delete(f"/api/instruments/watch/{first['id']}").status_code == 204
     assert seeded.delete(f"/api/instruments/watch/{first['id']}").status_code == 404
     assert seeded.get("/api/instruments").json()["instruments"] == []
+
+
+def test_converter_takes_each_trade_at_the_rate_of_its_day() -> None:
+    day = pendulum.date(2026, 3, 2)
+    converter = instruments.Converter(
+        [
+            instruments.DollarRate(trade_date=day, mep=1000),
+            instruments.DollarRate(trade_date=day.add(days=10), mep=2000),
+        ]
+    )
+    assert converter.rate_on(day.subtract(days=1)) is None
+    assert converter.rate_on(day.add(days=5)) == 1000
+    assert converter.rate_on() == 2000
+    sell = trade(day.add(days=12), "sell", 2, 4000, fees=20, cost_price=1000).model_copy(
+        update={"bought_on": day}
+    )
+    dollars = converter.trade_in(sell, models.Currency.USD)
+    assert dollars is not None and dollars.currency is models.Currency.USD
+    # The sell at the later rate, its cost at the rate of the day the lot was bought.
+    assert (dollars.price, dollars.fees, dollars.cost_price) == (2, 0.01, 1)
+    back = converter.trade_in(dollars, models.Currency.ARS)
+    assert back is not None and back.price == pytest.approx(4000)
+    early = trade(day.subtract(days=1), "buy", 1, 100)
+    assert converter.trades_in([early, sell], models.Currency.USD) is None
+    assert converter.trades_in([early], models.Currency.ARS) == [early]
+
+
+def test_costs_and_results_in_dollars_at_the_mep_of_each_day(seeded: TestClient) -> None:
+    fill(seeded)
+    seed_dollar_rates()
+    body = seeded.get("/api/instruments").json()
+    lines = {line["symbol"]: line for line in body["instruments"]}
+    ggal, aapl, spy = lines["GGAL"], lines["AAPL"], lines["SPY"]
+    ggal_cost = 6000 / portfolio_fixtures.ccl(100)
+    assert ggal["average_cost_usd"] == pytest.approx(ggal_cost)
+    assert ggal["unrealized_usd"] == pytest.approx((5 - ggal_cost) * 100)
+    assert ggal["realized_usd"] == 0
+    aapl_gain = (
+        15_000 / portfolio_fixtures.ccl(250) - 10_000 / portfolio_fixtures.ccl(50)
+    ) * 10 - 100 / portfolio_fixtures.ccl(250)
+    assert aapl["realized_usd"] == pytest.approx(aapl_gain)
+    assert aapl["result_usd"] == pytest.approx(aapl_gain)
+    assert aapl["unrealized_usd"] is None and aapl["average_cost_usd"] is None
+    assert spy["result_usd"] is None
+    total = body["total_usd"]
+    assert total["currency"] == "USD"
+    assert total["market_value"] == pytest.approx(500)
+    assert total["cost"] == pytest.approx(ggal_cost * 100)
+    assert total["result"] == pytest.approx((5 - ggal_cost) * 100 + aapl_gain)
+    (closed,) = body["closed_trades"]
+    assert closed["gain"] == pytest.approx(49_900) and closed["gain_usd"] == pytest.approx(
+        aapl_gain
+    )
+
+    summary = seeded.get("/api/instruments/AAPL").json()
+    assert summary["history_usd"][-1]["result"] == pytest.approx(aapl_gain)
+    assert summary["history_usd"][0]["trade_date"] == DAYS[50].isoformat()
+    held = seeded.get("/api/instruments/GGAL").json()
+    assert held["history_usd"][-1]["result"] == pytest.approx((5 - ggal_cost) * 100)
+
+
+def test_dollar_trades_on_a_pesos_line_are_valued_in_pesos(seeded: TestClient) -> None:
+    seed_dollar_rates()
+    post(
+        seeded,
+        "/api/holdings/trades",
+        trade_date=DAYS[10].isoformat(),
+        symbol="GGAL",
+        side="buy",
+        quantity=10,
+        price=5,
+        currency="USD",
+    )
+    (ggal,) = seeded.get("/api/instruments").json()["instruments"]
+    assert ggal["average_cost"] == pytest.approx(5 * portfolio_fixtures.ccl(10))
+    assert ggal["unrealized"] == pytest.approx(10 * (7500 - 5 * portfolio_fixtures.ccl(10)))
+    # GGAL is flat in dollars, so bought with dollars it neither gained nor lost.
+    assert ggal["average_cost_usd"] == pytest.approx(5)
+    assert ggal["result_usd"] == pytest.approx(0)
+
+
+def test_no_dollar_results_without_rates(seeded: TestClient) -> None:
+    fill(seeded)
+    body = seeded.get("/api/instruments").json()
+    assert body["total_usd"] is None
+    assert all(line["result_usd"] is None for line in body["instruments"][:2])
+    assert body["closed_trades"][0]["gain_usd"] is None
+    assert seeded.get("/api/instruments/AAPL").json()["history_usd"] == []

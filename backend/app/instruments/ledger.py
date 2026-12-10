@@ -3,7 +3,8 @@ each sell, and the result day by day marked to the closes.
 
 The average-cost method: a sell realizes (price - average cost) x quantity - fees, unless
 the trade carries its own ``cost_price``. Buy fees are added to the cost. Results are in
-the trades' currency and leave dividends out.
+the currency of the trades handed in (``money.Converter`` puts them all in one) and leave
+dividends out.
 """
 
 import dataclasses
@@ -31,6 +32,9 @@ class ClosedTrade(pydantic.BaseModel):
     gain_return: float | None = pydantic.Field(description="Gain / cost of the units sold")
     currency: models.Currency
     held_days: int | None = pydantic.Field(None, description="Since the first buy of the lot")
+    gain_usd: float | None = pydantic.Field(
+        None, description="The gain in dollars: the sell and its cost each at the MEP of its day"
+    )
 
 
 class ResultPoint(pydantic.BaseModel):

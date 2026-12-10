@@ -1771,6 +1771,11 @@ export interface components {
        * @description Since the first buy of the lot
        */
       held_days: number | null;
+      /**
+       * Gain Usd
+       * @description The gain in dollars: the sell and its cost each at the MEP of its day
+       */
+      gain_usd: number | null;
     };
     /** Column */
     Column: {
@@ -2893,6 +2898,23 @@ export interface components {
        */
       result: number | null;
       /**
+       * Average Cost Usd
+       * @description Dollar cost basis: each trade at the MEP rate of its day
+       */
+      average_cost_usd: number | null;
+      /** Unrealized Usd */
+      unrealized_usd: number | null;
+      /**
+       * Realized Usd
+       * @description Sells and their cost, each at the MEP rate of its own day
+       */
+      realized_usd: number | null;
+      /**
+       * Result Usd
+       * @description Realized + unrealized in dollars; None when a trade has no rate
+       */
+      result_usd: number | null;
+      /**
        * Alert Rules
        * @description Enabled alerts that cover the instrument
        * @default 0
@@ -2933,6 +2955,11 @@ export interface components {
        * @description Result day by day
        */
       history: components["schemas"]["ResultPoint"][];
+      /**
+       * History Usd
+       * @description Pesos instruments only: the result day by day in dollars (MEP)
+       */
+      history_usd: components["schemas"]["ResultPoint"][];
       /** Trades */
       trades: components["schemas"]["TradeRead"][];
       /** Closed Trades */
@@ -3243,6 +3270,8 @@ export interface components {
        * @description Everything held, in dollars: pesos lines at the MEP rate of their close
        */
       market_value_usd: number | null;
+      /** @description Everything held and traded, in dollars at the MEP rate of each trade's day; None when a line has no dollar result */
+      total_usd: components["schemas"]["CurrencyTotal"] | null;
       /**
        * Closed Trades
        * @description Newest first
