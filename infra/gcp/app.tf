@@ -239,6 +239,15 @@ resource "google_cloud_run_v2_service" "app" {
           value = env.value
         }
       }
+      env {
+        name = "DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = data.google_secret_manager_secret.database_url.secret_id
+            version = "latest"
+          }
+        }
+      }
       dynamic "env" {
         for_each = var.owner_email != "" ? [var.owner_email] : []
         content {

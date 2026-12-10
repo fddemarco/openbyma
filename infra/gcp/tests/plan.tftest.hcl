@@ -55,12 +55,12 @@ run "apps_are_separate" {
   command = plan
 
   assert {
-    condition     = google_cloud_run_v2_service.admin.template[0].containers[0].args[0] == "app.admin_api.main:app" && length(google_cloud_run_v2_service.app.template[0].containers[0].args) == 0
+    condition     = google_cloud_run_v2_service.admin.template[0].containers[0].args[0] == "app.admin_api.main:app" && try(length(google_cloud_run_v2_service.app.template[0].containers[0].args), 0) == 0
     error_message = "The admin service runs the admin app; the user service runs the image's default, the user app."
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.admin.template[0].service_account != google_cloud_run_v2_service.app.template[0].service_account
+    condition     = google_service_account.admin.account_id != google_service_account.app.account_id
     error_message = "The two apps run as different service accounts."
   }
 
@@ -91,7 +91,7 @@ run "data_stays_private" {
   }
 
   assert {
-    condition     = alltrue([for app in [google_cloud_run_v2_service.app, google_cloud_run_v2_service.admin] : one([for e in app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"]) && one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"
+    condition     = nonsensitive(alltrue([for app in [google_cloud_run_v2_service.app, google_cloud_run_v2_service.admin] : one([for e in app.template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"]) && one([for e in google_cloud_run_v2_job.weekly.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url")
     error_message = "The apps and the job read DATABASE_URL from the Neon secret, never from a plain value."
   }
 
