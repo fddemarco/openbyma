@@ -229,3 +229,22 @@ def test_the_real_apps_do_not_serve_each_other_s_routes() -> None:
     assert admin_paths & user_paths == {"/api/health"}
     assert "/api/pipelines" in admin_paths and "/api/pipelines" not in user_paths
     assert "/api/holdings" in user_paths and "/api/holdings" not in admin_paths
+
+
+def test_a_shared_database_waits_for_owner_email() -> None:
+    local_file = config.Settings(local_user_email="Me@Example.com")
+    assert local_file.legacy_owner() == "me@example.com"
+    shared = config.Settings(database_url="postgresql://neon/db")
+    assert shared.legacy_owner() is None, "a laptop must not hand Neon's data to its local user"
+    assert (
+        config.Settings(database_url="postgresql://neon/db", owner_email="A@x.com").legacy_owner()
+        == "a@x.com"
+    )
+    assert config.Settings(auth_mode="iap").legacy_owner() is None
+
+
+def test_the_user_app_can_keep_its_own_warehouse(tmp_path: Path) -> None:
+    settings = config.Settings(data_dir=tmp_path, warehouse_dir=tmp_path / "user")
+    assert settings.duckdb_path() == tmp_path / "user" / "warehouse.duckdb"
+    assert settings.dlt_dir() == tmp_path / "user" / "dlt"
+    assert settings.sqlite_path() == tmp_path / "app.sqlite", "the app database stays shared"

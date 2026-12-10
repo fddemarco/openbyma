@@ -60,6 +60,7 @@ SA="$SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
 POOL=github
 DB_SECRET=openbyma-database-url # var.database_url_secret in variables.tf
 GMAIL_SECRET=openbyma-gmail-app-password # var.gmail_password_secret
+TELEGRAM_SECRET=openbyma-telegram-bot-token # var.telegram_token_secret
 PROVIDER=github
 
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -140,6 +141,23 @@ if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
     --role=roles/secretmanager.admin >/dev/null
 fi
 
+echo "== Telegram alerts: secret $TELEGRAM_SECRET (optional)"
+if gcloud secrets describe "$TELEGRAM_SECRET" >/dev/null 2>&1; then
+  echo "It exists (to change it: gcloud secrets versions add $TELEGRAM_SECRET --data-file=-)."
+else
+  read -rsp "Telegram bot token from @BotFather (not shown; empty to skip Telegram): " TELEGRAM_BOT_TOKEN
+  echo
+  if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
+    gcloud secrets create "$TELEGRAM_SECRET" --replication-policy=user-managed --locations="$REGION"
+    printf '%s' "$TELEGRAM_BOT_TOKEN" | gcloud secrets versions add "$TELEGRAM_SECRET" --data-file=- >/dev/null
+  fi
+  unset TELEGRAM_BOT_TOKEN
+fi
+if gcloud secrets describe "$TELEGRAM_SECRET" >/dev/null 2>&1; then
+  gcloud secrets add-iam-policy-binding "$TELEGRAM_SECRET" --member="serviceAccount:$SA" \
+    --role=roles/secretmanager.admin >/dev/null
+fi
+
 echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
 # Enabling Compute creates a "default" network in every region, with firewall rules that admit SSH, RDP and ICMP from
 # anywhere, and a default service account that may hold Editor. OpenBYMA never enables Compute, so on a fresh project
@@ -201,10 +219,12 @@ None of these are secrets. Add each one:
   GCP_WIF_PROVIDER     projects/$NUMBER/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER
   GCP_DEPLOYER_SA      $SA
   TF_STATE_BUCKET      $BUCKET
-  WEB_ALLOWED_EMAILS   <the Google accounts that may open the app, comma-separated, e.g. you@gmail.com>
+  WEB_ALLOWED_EMAILS   <the Google accounts that may open the user app, comma-separated, e.g. you@gmail.com>
+  ADMIN_EMAILS         <the Google accounts that may open the admin app, comma-separated, e.g. you@gmail.com>
   GCP_REGION           $REGION
-  GMAIL_USER           <optional: the Gmail account that sends the weekly summary; needs the secret above>
-  SUMMARY_RECIPIENTS   <optional: comma-separated recipients; default GMAIL_USER>
+  OWNER_EMAIL          <optional: the account that gets the data saved before the app had users>
+  GMAIL_USER           <optional: the Gmail account that sends summaries and alerts; needs the secret above>
+  TELEGRAM_TOKEN_SECRET <optional: $TELEGRAM_SECRET, if you entered a Telegram bot token>
 
 Then run the "infra" workflow (Actions -> infra -> Run workflow) to see the plan.
 EOF

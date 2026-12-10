@@ -1,6 +1,6 @@
 """Move the warehouse to and from the private Hugging Face dataset (HF_DATASET, HF_TOKEN).
 
-Stop ``make dev-api`` first, or use the app's Data sync buttons instead.
+Stop ``make dev-admin-api`` first, or use the admin app's Data sync buttons instead.
 
     uv run python -m scripts.sync_data pull    # replace local tables with the snapshot
     uv run python -m scripts.sync_data push    # publish local tables as the snapshot

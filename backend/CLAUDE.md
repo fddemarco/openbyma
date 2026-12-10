@@ -2,13 +2,29 @@
 
 ```
 app/
-  main.py          app factory; routers mounted under /api
-  config.py        Settings (env / ../.env): DATA_DIR, CORS_ORIGINS, LOG_LEVEL
+  admin_api/       the admin app: create_app(), api_router() (every route behind access.require_admin,
+                   ADMIN_EMAILS), main.py (`uvicorn app.admin_api.main:app`), routers/ (pipelines, runs,
+                   data, calendar, transform, sync, schedule, cedears mapping). Never imports user data.
+  user_api/        the user app: create_app(), api_router() (every route behind access.current_user),
+                   main.py (`uvicorn app.user_api.main:app`), routers/ (me, holdings, instruments, alerts,
+                   strategies, summary, signals, indicators, search, spreads, portfolio). At start: claims
+                   rows saved before users (OWNER_EMAIL), restores its warehouse copy (RESTORE_ON_STARTUP)
+  web/             shared by both apps: new_app() (CORS + unauthenticated /api/health), finish()
+                   (mount the API and the built UI)
+  identity/        who is calling: Authenticator protocol, IapAuthenticator (verifies IAP's ES256 JWT:
+                   audience, issuer, expiry; GooglePublicKeys caches the keys for an hour),
+                   LocalAuthenticator (AUTH_MODE=local, refused on Cloud Run), current_identity dependency
+  users/           User rows (one per Google account, first subject kept) and their settings (Telegram
+                   chat, email recipients, weekly summary on/off); recipients(); claim_legacy_rows()
+  config.py        Settings (env / ../.env): DATA_DIR, WAREHOUSE_DIR, CORS_ORIGINS, LOG_LEVEL, AUTH_MODE,
+                   IAP_AUDIENCE, LOCAL_USER_EMAIL, ADMIN_EMAILS, OWNER_EMAIL, SNAPSHOT_FOLDER
   config.py        also DATABASE_URL (Neon), GCS_BUCKET / WEEKLY_JOB, HF_DATASET / HF_TOKEN,
                    GITHUB_DISPATCH_TOKEN, STATIC_DIR (built UI served at /), RESTORE_ON_STARTUP
   db.py            app DB engine (SQLite, or Postgres/Neon from DATABASE_URL), get_session, init_db
-                   (adds new nullable/defaulted columns), seed_pipelines (DEFAULT_PIPELINES)
-  models.py        SQLModel tables + Create/Update/Read schemas, HasId protocol, require_id
+                   (adds new nullable/defaulted columns and indexes), seed_pipelines (DEFAULT_PIPELINES),
+                   owned() (a row by id, only if it is the user's), claim_unowned()
+  models.py        SQLModel tables + Create/Update/Read schemas, HasId / Owned protocols, require_id,
+                   OWNED_TABLES (tables with user_id: each user's data)
   logs.py          configure_logging() (stderr + DATA_DIR/logs/app.log), capture_warnings()
   market/          MarketClock protocol, MarketCalendar (pendulum, injectable clock), BYMA, date helpers
   warehouse/       Warehouse / SQLEngine protocols, SQLWarehouse (portable SQL via sqlglot),
@@ -47,18 +63,17 @@ app/
                    benchmark, trials), TrialStore (StrategyTrialRow: rule fingerprints tried),
                    IncubationStore + Incubator (live track from the save day), sweep.py (1-D and 2-D grids, start years)
   alerts/          alert rules on My instruments and saved strategies: AlertEvaluator, AlertStore,
-                   run_checks(); channels.py: Notifier protocol (EmailNotifier, TelegramNotifier),
-                   AfterLoadCheck (etl.execute_run's `after`: checks and sends after BYMA/indicators loads)
+                   run_checks() (one user), check_everyone() (every user, after loads);
+                   channels.py: Notifier protocol (EmailNotifier, TelegramNotifier), Channels / Outbox
+                   (the app's Gmail account and bot, sending to each user's own destinations)
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
                    etl.exclusive()), DatasetHub protocol + GcsHub (gcp.py) / HuggingFaceHub,
                    WorkflowDispatcher: CloudRunJob (gcp.py) / GitHubActions (weekly.yml);
                    Google calls use REST (httpx) + a TokenSource (Application Default Credentials)
-  schedule/        DailyChain (byma-candles -> dbt build -> indicators + alert check, stops at the first
+  schedule/        DailyChain (byma-candles -> dbt build -> indicators, stops at the first
                    failure) and DailyScheduler (thread in the API: DAILY_RUN_AT on BYMA trading days; ran_on
                    reads scheduled runs so restarts don't repeat a day); `load_byma daily` for cron
   transform/       build(): `dbt build` in-process, one at a time (AlreadyRunning)
-  routers/         one module per resource; each exposes `router` (indicators also serves
-                   /indicators/{symbol}/targets; portfolio; search)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings, `after`
                    callback), expire_stale_runs (runs left running by a killed process -> failed)
     sources/       dlt source factories
@@ -77,25 +92,29 @@ app/
       indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators,
                      signal_groups and signal_counts (replace); params benchmark, horizons, method, significance
 scripts/
-  export_openapi.py  writes ../frontend/openapi.json (used by `make gen-api`)
+  export_openapi.py  writes ../frontend/openapi.{admin,user}.json (used by `make gen-api`)
   load_byma.py       typer CLI: candles, yahoo (both with --recover-from/--recover-to), seed,
-                     cedears-sync, indicators, daily, summary (--send); runs record trigger cli (github inside Actions)
+                     cedears-sync, indicators, daily; runs record trigger cli (github inside Actions)
+  users.py           typer CLI: alerts (--send), summary (--send, --user, --out), for every user
   sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
 typings/           local .pyi stubs for untyped dependencies (read by pyrefly)
-tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR (tests/app_runner.py)
+tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR serving both apps' routes, each
+                   with its own access check, as the local user (tests/app_runner.py: combined_app,
+                   local_user_id). test_users.py: a header authenticator for two-user tests.
+                   test_apps.py: the two apps import none of each other's code
                    `snapshots` fixture: data dirs that are slow to build (candles + dbt + indicators)
                    are built once per session by a pipeline_helpers.build_* function and copied per test
                    BYMA tests: `responses` + FakeByma (tests/byma_fixtures.py) over fixtures in
                    tests/fixtures/byma (MIT, keep the LICENSE file); `-m live` hits the real API
 ```
 
-Package interfaces: import the packages `app.market`, `app.warehouse`, `app.etl`, `app.etl.sources`, `app.etl.sources.byma`, `app.indicators` (`from app import indicators`), never their submodules. Imports are Google style and absolute (see "Imports" in the root CLAUDE.md).
+Package interfaces: import the packages `app.identity`, `app.users`, `app.web`, `app.market`, `app.warehouse`, `app.etl`, `app.etl.sources`, `app.etl.sources.byma`, `app.indicators` (`from app import indicators`), never their submodules. Imports are Google style and absolute (see "Imports" in the root CLAUDE.md).
 
 ## Conventions
 - Type every route's return value (`-> PipelineRead`) and return Read models explicitly. FastAPI derives OpenAPI from it, which feeds the frontend types.
 - Use sync `def` routes; they run in a threadpool and DuckDB/SQLite calls block.
 - Errors: `raise HTTPException(status, "message")`; the frontend shows `detail`.
-- New router: `app/routers/<name>.py` with `router = APIRouter(prefix="/<name>", tags=["<name>"])`, then add it to the tuple in `app/main.py`.
+- New router: `app/admin_api/routers/<name>.py` (loads, the warehouse, shared configuration) or `app/user_api/routers/<name>.py` (anything a user reads or saves) with `router = APIRouter(prefix="/<name>", tags=["<name>"])`, then add it to `ROUTERS` in that app's `__init__.py`. User routes take `user_id: int = fastapi.Depends(access.current_user_id)` (or `user: models.User = fastapi.Depends(access.current_user)`) and pass it to every store.
 - Reading analytical data: `from app import warehouse`, take `store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse)` and call `store.rows(Model, sql, **params)` (or `.frame()` / `.tables()`). Write portable SQL with named `:params` and quote identifiers with `warehouse.quote(schema, table)`. Pass only the params the query uses (build optional filters in Python). Do ranking, filtering and aggregation in SQL.
 - Date logic goes through a `MarketClock` (a `market`/`clock` argument in sources; the calendar router's `get_today` dependency) so tests can pin "today". `MarketCalendar.is_trading_day` / `holiday` use the `holidays` package (Argentina for BYMA, NYSE).
 - Recovery runs: a source in `etl.RECOVERABLE` takes `recover_from` / `recover_to` (ISO dates) and reloads that range without moving its cursors (BYMA: a bounded `dlt.sources.incremental`, which keeps no state; Yahoo: its own per-ticker state is left alone).

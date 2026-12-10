@@ -27,7 +27,7 @@ def get_snapshot() -> Snapshot:
         raise StorageNotConfiguredError(
             "Set GCS_BUCKET (or HF_DATASET and HF_TOKEN, or SNAPSHOT_FOLDER) in .env"
         )
-    return Snapshot(remote, settings.snapshot_dir(), settings.data_dir / "dlt")
+    return Snapshot(remote, settings.snapshot_dir(), settings.dlt_dir())
 
 
 def get_dispatcher() -> WorkflowDispatcher:

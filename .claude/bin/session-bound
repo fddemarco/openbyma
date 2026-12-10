@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a long-lived command (a dev server) that cannot outlive the Claude Code session.
 
-    .claude/bin/session-bound make dev-api
+    .claude/bin/session-bound make dev-admin-api
 
 The command runs in this process's group. Every second the wrapper checks the Claude Code
 process (CLAUDE_PID, matched by its start time so a reused pid doesn't count); when it is

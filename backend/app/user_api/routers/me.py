@@ -9,7 +9,7 @@ from app.user_api import access
 router = fastapi.APIRouter(prefix="/me", tags=["me"])
 
 
-class Channels(sqlmodel.SQLModel):
+class NotificationChannels(sqlmodel.SQLModel):
     model_config = models.SQLMODEL_READ_CONFIG
 
     email: bool = sqlmodel.Field(description="The app can send email (Gmail is set up)")
@@ -34,10 +34,10 @@ def save_settings(
 
 
 @router.get("/channels")
-def channels() -> Channels:
+def channels() -> NotificationChannels:
     """Which senders the app has, so Settings can say what will reach you."""
     settings = config.get_settings()
-    return Channels(
+    return NotificationChannels(
         email=bool(settings.gmail_user and settings.gmail_app_password),
         telegram=bool(settings.telegram_bot_token),
     )
