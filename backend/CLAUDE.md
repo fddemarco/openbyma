@@ -45,7 +45,7 @@ app/
                    at a decision date: momentum, weighting, cap, trend, volatility target), stats.py
                    (risk-first metrics, benchmark, bootstrap, deflated Sharpe), Replayer (blends,
                    benchmark, trials), TrialStore (StrategyTrialRow: rule fingerprints tried),
-                   IncubationStore + Incubator (live track from the save day), sweep.py (grids)
+                   IncubationStore + Incubator (live track from the save day), sweep.py (1-D and 2-D grids, start years)
   alerts/          alert rules on My instruments and saved strategies: AlertEvaluator, AlertStore,
                    run_checks(); channels.py: Notifier protocol (EmailNotifier, TelegramNotifier),
                    AfterLoadCheck (etl.execute_run's `after`: checks and sends after BYMA/indicators loads)

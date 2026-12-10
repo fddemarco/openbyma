@@ -4,13 +4,16 @@ import type {
   BacktestConfidence,
   BacktestMetrics,
   ComponentWeight,
+  GridResult,
   InvestmentStrategy,
   PeriodReturn,
   StrategyBacktest,
   SweepParameter,
   Weighting,
 } from "@/lib/api/client";
+import type { TopLevelSpec } from "vega-lite";
 import { SERIES_COLORS } from "@/lib/indicators";
+import type { ChartPalette } from "@/lib/theme";
 
 export const STRENGTH: Record<InvestmentStrategy["strength"], { label: string; tone: string }> = {
   strong: { label: "Strong evidence", tone: "bg-ok-soft text-ok" },
@@ -339,4 +342,72 @@ export function rank(results: StrategyBacktest[], by: RankBy): StrategyBacktest[
     if (right === null) return -1;
     return right - left;
   });
+}
+
+/** The 2-D sweep as a heatmap: Sharpe ratio per pair of values, the chosen pair outlined. */
+export function gridSpec(result: GridResult, palette: ChartPalette): TopLevelSpec {
+  const rowLabels = result.row_values.map((value) => formatParameter(result.rows, value));
+  const columnLabels = result.column_values.map((value) => formatParameter(result.columns, value));
+  const values = result.cells.map((cell) => ({
+    row: formatParameter(result.rows, cell.row_value),
+    column: formatParameter(result.columns, cell.column_value),
+    sharpe: cell.sharpe,
+    annual_return: cell.annual_return,
+    max_drawdown: cell.max_drawdown,
+    chosen: cell.chosen,
+    label: cell.sharpe === null ? "-" : cell.sharpe.toFixed(2),
+  }));
+  const x = {
+    field: "column",
+    type: "ordinal",
+    sort: columnLabels,
+    title: PARAMETERS[result.columns].label,
+    axis: { labelAngle: 0 },
+  } as const;
+  const y = {
+    field: "row",
+    type: "ordinal",
+    sort: rowLabels,
+    title: PARAMETERS[result.rows].label,
+  } as const;
+  // Symmetric around zero, so a grid of gains stays on the gain side of the colors.
+  const reach = Math.max(0.01, ...result.cells.map((cell) => Math.abs(cell.sharpe ?? 0)));
+  return {
+    data: { values },
+    encoding: { x, y },
+    layer: [
+      {
+        mark: { type: "rect" },
+        encoding: {
+          color: {
+            field: "sharpe",
+            type: "quantitative",
+            title: "Return / risk",
+            scale: {
+              domain: [-reach, 0, reach],
+              range: [palette.down, palette.surface, palette.up],
+            },
+          },
+          tooltip: [
+            { field: "row", type: "ordinal", title: PARAMETERS[result.rows].label },
+            { field: "column", type: "ordinal", title: PARAMETERS[result.columns].label },
+            { field: "sharpe", type: "quantitative", title: "Return / risk", format: ".2f" },
+            { field: "annual_return", type: "quantitative", title: "Per year", format: ".1%" },
+            { field: "max_drawdown", type: "quantitative", title: "Max. drawdown", format: ".1%" },
+          ],
+        },
+      },
+      {
+        transform: [{ filter: "datum.chosen" }],
+        mark: { type: "rect", fill: null, stroke: palette.textStrong, strokeWidth: 2 },
+      },
+      {
+        mark: { type: "text", fontSize: 11 },
+        encoding: {
+          text: { field: "label", type: "nominal" },
+          color: { value: palette.textStrong },
+        },
+      },
+    ],
+  } as TopLevelSpec;
 }

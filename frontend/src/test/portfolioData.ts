@@ -2,6 +2,8 @@
 import type {
   Incubation,
   PortfolioReview,
+  GridResult,
+  StartResult,
   SweepResult,
   StrategyBacktest,
   StrategyComparison,
@@ -195,5 +197,64 @@ export function sweepResult(): SweepResult {
       max_drawdown: -0.2,
       sharpe: value === 200 ? 0.8 : 0.2,
     })),
+  };
+}
+
+export function gridResult(): GridResult {
+  const rows = [150, 175, 200, 225, 250];
+  const columns = [0.2, 0.25, 0.3, 0.4, 0.5];
+  return {
+    rows: "trend_window",
+    columns: "position_cap",
+    years: 5,
+    row_values: rows,
+    column_values: columns,
+    fragile: false,
+    verdict: "Robust: the neighbouring cells give similar results.",
+    cells: rows.flatMap((row) =>
+      columns.map((column) => ({
+        row_value: row,
+        column_value: column,
+        chosen: row === 200 && column === 0.5,
+        status: "ok" as const,
+        reason: null,
+        annual_return: 0.05,
+        max_drawdown: -0.2,
+        sharpe: row === 150 ? null : (row - 200) / 100,
+      })),
+    ),
+  };
+}
+
+export function startResult(): StartResult {
+  return {
+    years: 3,
+    verdict: "Starting in 2024 gives 2.0% a year, starting in 2025 9.0%.",
+    points: [
+      {
+        start: "2023-01-01",
+        status: "no_result",
+        reason: "Only 10 trading days",
+        annual_return: null,
+        max_drawdown: null,
+        sharpe: null,
+      },
+      {
+        start: "2024-01-01",
+        status: "ok",
+        reason: null,
+        annual_return: 0.02,
+        max_drawdown: -0.3,
+        sharpe: 0.1,
+      },
+      {
+        start: "2025-01-01",
+        status: "ok",
+        reason: null,
+        annual_return: 0.09,
+        max_drawdown: -0.1,
+        sharpe: 0.7,
+      },
+    ],
   };
 }

@@ -2,7 +2,14 @@ import { fireEvent, render, screen } from "@testing-library/vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api } from "@/lib/api/client";
-import { backtest, detail, incubation, sweepResult } from "@/test/portfolioData";
+import {
+  backtest,
+  detail,
+  gridResult,
+  incubation,
+  startResult,
+  sweepResult,
+} from "@/test/portfolioData";
 import StrategyView from "@/views/StrategyView.vue";
 
 vi.mock("lightweight-charts", () => ({
@@ -41,10 +48,12 @@ beforeEach(() => {
     if (path === "/api/strategies/{key}/incubation") return { data: incubation("buy-and-hold") };
     return { data: backtest("buy-and-hold", "Buy and hold") };
   }) as never);
-  vi.mocked(api.POST).mockImplementation((async (path: string) =>
-    path === "/api/strategies/sweep"
-      ? { data: sweepResult() }
-      : { data: backtest("draft", "Draft", false) }) as never);
+  vi.mocked(api.POST).mockImplementation((async (path: string) => {
+    if (path === "/api/strategies/sweep") return { data: sweepResult() };
+    if (path === "/api/strategies/sweep-grid") return { data: gridResult() };
+    if (path === "/api/strategies/sweep-start") return { data: startResult() };
+    return { data: backtest("draft", "Draft", false) };
+  }) as never);
 });
 
 it("explains a predefined strategy and shows its backtest", async () => {
@@ -113,6 +122,41 @@ it("sweeps a rule the strategy uses", async () => {
     "/api/strategies/sweep",
     expect.objectContaining({ body: expect.objectContaining({ parameter: "trend_window" }) }),
   );
+});
+
+it("sweeps two rules as a heatmap and the start year as a table", async () => {
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/api/strategies/{key}") {
+      const found = detail("trend", "Trend");
+      found.strategy.trend_window = 200;
+      found.strategy.position_cap = 0.5;
+      return { data: found };
+    }
+    if (path === "/api/strategies/{key}/incubation")
+      return { data: incubation("trend", "on_track") };
+    return { data: backtest("trend", "Trend") };
+  }) as never);
+  await open("/strategies/trend");
+  const sweep = await screen.findByTestId("sweep");
+  await fireEvent.click(screen.getByRole("tab", { name: "Two rules" }));
+  expect((screen.getByLabelText("Rule in the columns") as HTMLSelectElement).value).toBe(
+    "position_cap",
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Run sweep" }));
+  expect((await screen.findByTestId("grid-verdict")).textContent).toContain("Robust");
+  expect(vi.mocked(api.POST)).toHaveBeenCalledWith(
+    "/api/strategies/sweep-grid",
+    expect.objectContaining({
+      body: expect.objectContaining({ rows: "trend_window", columns: "position_cap" }),
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(sweep.querySelectorAll(".mark-rect.role-mark path").length).toBeGreaterThan(0),
+  );
+  await fireEvent.click(screen.getByRole("tab", { name: "Start year" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Run sweep" }));
+  expect((await screen.findByTestId("start-verdict")).textContent).toContain("2024");
+  expect(sweep.textContent).toContain("No result: Only 10 trading days");
 });
 
 it("edits the new rules: weighting, momentum, volatility target, blends, failure rule", async () => {

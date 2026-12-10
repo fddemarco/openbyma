@@ -389,6 +389,63 @@ def test_sweep_verdicts() -> None:
     assert sweep.judge([point(2, 1.0, True)], 5)[0] is None
 
 
+def test_grid_sweep_varies_two_rules_around_the_chosen_pair(walks: TestClient) -> None:
+    strategy = custom(trend_window=200, position_cap=0.5)
+    body = {"strategy": strategy, "rows": "trend_window", "columns": "position_cap"}
+    grid = walks.post("/api/strategies/sweep-grid", params={"years": 2}, json=body).json()
+    assert grid["row_values"] == [150, 175, 200, 225, 250]
+    # 0.5 is the top of the cap grid: the window shifts to keep five values.
+    assert grid["column_values"] == [0.2, 0.25, 0.3, 0.4, 0.5]
+    assert len(grid["cells"]) == 25
+    (chosen,) = [cell for cell in grid["cells"] if cell["chosen"]]
+    assert (chosen["row_value"], chosen["column_value"]) == (200, 0.5)
+    assert grid["fragile"] in (True, False) and "cell" in grid["verdict"]
+    same = {**body, "columns": "trend_window"}
+    assert walks.post("/api/strategies/sweep-grid", json=same).status_code == 422
+    unused = {**body, "columns": "band"}
+    assert walks.post("/api/strategies/sweep-grid", json=unused).status_code == 422
+    after = walks.post("/api/strategies/preview", json=custom(key="draft")).json()
+    assert after["confidence"]["trials"] >= len(strategies.BUILTIN) + 25
+
+
+def test_grid_verdicts() -> None:
+    def cell(row: float, column: float, sharpe: float) -> strategies.GridCell:
+        return strategies.GridCell(
+            row_value=row,
+            column_value=column,
+            chosen=(row, column) == (2, 2),
+            status="ok",
+            sharpe=sharpe,
+        )
+
+    values = [1.0, 2.0, 3.0]
+    flat = [cell(row, column, 1.0) for row in values for column in values]
+    assert sweep.judge_grid(flat, values, values, 5)[0] is False
+    # A far corner doesn't count, a diagonal neighbour does.
+    corner = [cell(row, column, 1.0) for row in values for column in values]
+    corner[8] = cell(3, 3, -2.0)
+    assert sweep.judge_grid(corner, values, values, 5)[0] is True
+    far = [1.0, 2.0, 3.0, 4.0]
+    lonely = [cell(row, column, 1.0 if column < 4 else -2.0) for row in far for column in far]
+    assert sweep.judge_grid(lonely, far, far, 5)[0] is False
+
+
+def test_start_year_sweep(walks: TestClient) -> None:
+    found = walks.post(
+        "/api/strategies/sweep-start", params={"years": 3}, json={"strategy": custom()}
+    ).json()
+    starts = [point["start"] for point in found["points"]]
+    assert starts == [f"{TODAY.year - back}-01-01" for back in (2, 1, 0)]
+    assert found["verdict"]
+    assert sweep.describe_starts([]) == "Too few start years with a result to compare."
+    early = walks.post(
+        "/api/strategies/sweep-start", params={"years": 10}, json={"strategy": custom()}
+    ).json()["points"][0]
+    assert early["status"] == "no_result"
+    assert early["reason"].startswith("Prices start on")
+    assert early["annual_return"] is None
+
+
 def test_summary_lists_strong_trends_and_live_tracks(walks: TestClient) -> None:
     walks.post("/api/strategies", json=custom())
     with sqlmodel.Session(db.get_engine()) as session:

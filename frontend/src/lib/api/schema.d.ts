@@ -867,6 +867,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/strategies/sweep-grid": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sweep Grid
+     * @description Replay the strategy over a 5 x 5 grid of two rules around their chosen values; every
+     *     cell counts as a variant tried.
+     */
+    post: operations["sweep_grid_api_strategies_sweep_grid_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/strategies/sweep-start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sweep Start
+     * @description Replay the same rules from the first of January of each of the last ``years`` years
+     *     up to today. No rule changes, so nothing counts as a variant tried.
+     */
+    post: operations["sweep_start_api_strategies_sweep_start_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/strategies/{key}": {
     parameters: {
       query?: never;
@@ -2390,6 +2432,105 @@ export interface components {
       known: number;
       /** Trend */
       trend: string | null;
+    };
+    /** GridCell */
+    GridCell: {
+      /** Row Value */
+      row_value: number;
+      /** Column Value */
+      column_value: number;
+      /** Chosen */
+      chosen: boolean;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "no_result";
+      /** Reason */
+      reason: string | null;
+      /** Annual Return */
+      annual_return: number | null;
+      /** Max Drawdown */
+      max_drawdown: number | null;
+      /** Sharpe */
+      sharpe: number | null;
+    };
+    /** GridRequest */
+    GridRequest: {
+      strategy: components["schemas"]["InvestmentStrategy-Input"];
+      /**
+       * Rows
+       * @enum {string}
+       */
+      rows:
+        | "trend_window"
+        | "band"
+        | "position_cap"
+        | "momentum_top"
+        | "momentum_window"
+        | "target_volatility"
+        | "volatility_window"
+        | "risk_window";
+      /**
+       * Columns
+       * @enum {string}
+       */
+      columns:
+        | "trend_window"
+        | "band"
+        | "position_cap"
+        | "momentum_top"
+        | "momentum_window"
+        | "target_volatility"
+        | "volatility_window"
+        | "risk_window";
+    };
+    /** GridResult */
+    GridResult: {
+      /**
+       * Rows
+       * @enum {string}
+       */
+      rows:
+        | "trend_window"
+        | "band"
+        | "position_cap"
+        | "momentum_top"
+        | "momentum_window"
+        | "target_volatility"
+        | "volatility_window"
+        | "risk_window";
+      /**
+       * Columns
+       * @enum {string}
+       */
+      columns:
+        | "trend_window"
+        | "band"
+        | "position_cap"
+        | "momentum_top"
+        | "momentum_window"
+        | "target_volatility"
+        | "volatility_window"
+        | "risk_window";
+      /** Years */
+      years: number;
+      /** Row Values */
+      row_values: number[];
+      /** Column Values */
+      column_values: number[];
+      /**
+       * Cells
+       * @description Row by row
+       */
+      cells: components["schemas"]["GridCell"][];
+      /**
+       * Fragile
+       * @description A neighbouring cell's Sharpe ratio is lower by more than half its standard error; null when it can't be judged
+       */
+      fragile: boolean | null;
+      /** Verdict */
+      verdict: string;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -4441,6 +4582,43 @@ export interface components {
       cheapest: components["schemas"]["Spread"][];
       /** Priciest */
       priciest: components["schemas"]["Spread"][];
+    };
+    /** StartPoint */
+    StartPoint: {
+      /**
+       * Start
+       * Format: date
+       */
+      start: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ok" | "no_result";
+      /** Reason */
+      reason: string | null;
+      /** Annual Return */
+      annual_return: number | null;
+      /** Max Drawdown */
+      max_drawdown: number | null;
+      /** Sharpe */
+      sharpe: number | null;
+    };
+    /** StartRequest */
+    StartRequest: {
+      strategy: components["schemas"]["InvestmentStrategy-Input"];
+    };
+    /** StartResult */
+    StartResult: {
+      /** Years */
+      years: number;
+      /**
+       * Points
+       * @description Oldest start first
+       */
+      points: components["schemas"]["StartPoint"][];
+      /** Verdict */
+      verdict: string;
     };
     /** Step */
     Step: {
@@ -6818,6 +6996,76 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  sweep_grid_api_strategies_sweep_grid_post: {
+    parameters: {
+      query?: {
+        /** @description Replay the last this many years */
+        years?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GridRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GridResult"];
+        };
+      };
+      /** @description A rule the strategy doesn't use */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  sweep_start_api_strategies_sweep_start_post: {
+    parameters: {
+      query?: {
+        /** @description Replay the last this many years */
+        years?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
       };
     };
   };
