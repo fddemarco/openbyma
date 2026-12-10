@@ -16,5 +16,11 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["src/test/setup.ts"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,vue}"],
+      exclude: ["src/test/**", "src/**/*.test.ts", "src/lib/api/schema.d.ts"],
+      reporter: ["text-summary", "json-summary", "lcov"],
+    },
   },
 });

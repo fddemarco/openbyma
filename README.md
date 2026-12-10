@@ -1,5 +1,14 @@
 # OpenBYMA
 
+[![CI](https://github.com/fddemarco/openbyma/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fddemarco/openbyma/actions/workflows/ci.yml)
+[![Backend coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fddemarco/openbyma/badges/coverage-backend.json)](https://github.com/fddemarco/openbyma/actions/workflows/ci.yml)
+[![Frontend coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fddemarco/openbyma/badges/coverage-frontend.json)](https://github.com/fddemarco/openbyma/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](backend/pyproject.toml)
+[![Node 22](https://img.shields.io/badge/node-22-5FA04E?logo=nodedotjs&logoColor=white)](frontend/package.json)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![code style: prettier](https://img.shields.io/badge/code_style-prettier-ff69b4?logo=prettier&logoColor=white)](https://prettier.io)
+
 Track, analyze and alert on BYMA (Bolsas y Mercados Argentinos) market data.
 
 **Stack:** FastAPI · SQLModel/SQLite (config, run history) · dlt → DuckDB (market data) · dbt-duckdb · Vue 3 + TypeScript + Tailwind
@@ -281,6 +290,7 @@ Bugs, missing features and verification tasks are tracked in [`TODO.md`](TODO.md
 make help           # all targets
 make test           # pytest + vitest (offline; BYMA HTTP is mocked)
 make test-live      # BYMA live API smoke test (network)
+make coverage       # both test suites with coverage reports (backend/coverage.xml, frontend/coverage/)
 make lint           # ruff, ty, pyrefly, vue-tsc, prettier
 make precommit      # every pre-commit hook on all files
 make gen-api        # regenerate frontend API types after backend changes
@@ -293,6 +303,8 @@ make clean          # wipe local data (SQLite, DuckDB, dlt state, trackio runs)
 
 **Mandatory checks.** `make install` installs git hooks (`.pre-commit-config.yaml`): ruff, ruff format, **ty** and **pyrefly** (strict) and the frontend typecheck run on every commit; the test suites run on push. All Python is fully type-annotated, and checker suppressions (`# type: ignore`, `# noqa`, ...) are not used: untyped dependencies get stubs in `backend/typings/`.
 
+**Continuous integration.** `.github/workflows/ci.yml` runs on every pull request and push to `main`: ruff (lint and format), ty, pyrefly and pytest with coverage for the backend; prettier, vue-tsc, vitest with coverage and a production build for the frontend; and a check that `frontend/src/lib/api/schema.d.ts` matches `make gen-api`. Each run's summary shows the coverage totals, and the reports are kept as artifacts for 14 days. On `main` the totals are written to the `badges` branch, which the coverage badges above read.
+
 **Conventions.** The rules for new code (types, Protocol-based dependency inversion, package interfaces, pydantic over dicts, pendulum for dates, portable SQL through the warehouse layer, polars over pandas, typer for CLIs, naming and comments) are in `CLAUDE.md` under "Engineering conventions". `backend/CLAUDE.md` and `frontend/CLAUDE.md` cover each side; Claude Code skills live in `.claude/skills/`.
 
 ### Project layout
@@ -301,7 +313,7 @@ backend/    FastAPI app (app/: market, warehouse, etl, routers), CLI (scripts/),
 frontend/   Vue 3 + Vite
 transform/  dbt project on the same DuckDB file (staging views + marts over byma.*)
 data/       local state: app.sqlite, warehouse.duckdb, dlt/, trackio/ (gitignored)
-.github/    weekday live-API smoke test
+.github/    CI for pull requests, weekday live-API smoke test, weekly data load, GCP deploy
 .claude/    Claude Code skills + auto-format hook
 ```
 

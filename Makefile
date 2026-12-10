@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
+.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web coverage test-live lint fmt gen-api build clean dbt-build byma-candles yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
 
 API_PORT ?= 8000
 WEB_PORT ?= 5173
@@ -36,6 +36,10 @@ test-api:
 
 test-web:
 	cd frontend && pnpm test
+
+coverage: ## Run both test suites with coverage reports
+	cd backend && uv run pytest --cov --cov-report=term --cov-report=xml
+	cd frontend && pnpm test:coverage
 
 test-live: ## Smoke-test the live BYMA API (network)
 	cd backend && uv run pytest -m live

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EquityChart from "@/components/EquityChart.vue";
 import HelpTip from "@/components/HelpTip.vue";
@@ -123,6 +123,8 @@ onMounted(async () => {
   experiments.value = info.data ?? null;
   await previewUniverse();
 });
+
+onBeforeUnmount(() => clearTimeout(previewTimer));
 </script>
 
 <template>

@@ -1,0 +1,169 @@
+# Checks every pull request and every push to main: lint, format, type checks, tests with coverage for the backend and
+# the frontend, and that the generated TypeScript API types match the FastAPI routes. The same checks the pre-commit
+# hooks run locally (`make lint test`). On main, the coverage totals are also published to the `badges` branch as
+# shields.io endpoint files for the README badges.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # dlt's anonymous usage telemetry.
+      RUNTIME__DLTHUB_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - name: ruff check
+        run: uv run ruff check --output-format=github .
+      - name: ruff format
+        run: uv run ruff format --check .
+      - name: ty
+        run: uv run ty check
+      - name: pyrefly
+        run: uv run pyrefly check
+      - name: pytest with coverage
+        run: uv run pytest --cov --cov-report=term --cov-report=xml --cov-report=json
+      - name: Coverage summary
+        if: always() && hashFiles('backend/coverage.json') != ''
+        run: |
+          percent=$(jq '.totals.percent_covered' coverage.json)
+          printf '### Backend coverage: %.1f%%\n' "$percent" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('backend/coverage.json') != ''
+        with:
+          name: coverage-backend
+          path: |
+            backend/coverage.xml
+            backend/coverage.json
+          retention-days: 14
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: prettier
+        run: pnpm exec prettier --check .
+      - name: vue-tsc
+        run: pnpm exec vue-tsc --build
+      - name: vitest with coverage
+        run: pnpm test:coverage
+      - name: Coverage summary
+        if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
+        run: |
+          percent=$(jq '.total.lines.pct' coverage/coverage-summary.json)
+          printf '### Frontend coverage: %.1f%%\n' "$percent" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('frontend/coverage/coverage-summary.json') != ''
+        with:
+          name: coverage-frontend
+          path: |
+            frontend/coverage/coverage-summary.json
+            frontend/coverage/lcov.info
+          retention-days: 14
+      - name: Production build
+        run: pnpm exec vite build
+
+  api-types:
+    name: API types up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: cd backend && uv sync --locked
+      - run: cd frontend && pnpm install --frozen-lockfile
+      - run: make gen-api
+      - name: Compare with the committed types
+        run: |
+          if ! git diff --exit-code -- frontend/src/lib/api/schema.d.ts; then
+            echo "::error file=frontend/src/lib/api/schema.d.ts::The API types are stale. Run 'make gen-api' and commit the result."
+            exit 1
+          fi
+
+  coverage-badges:
+    name: Publish coverage badges
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+      - name: Write shields.io endpoint files
+        run: |
+          badge() {
+            local label=$1 percent=$2 color
+            color=$(awk -v p="$percent" 'BEGIN { print (p >= 90 ? "brightgreen" : p >= 80 ? "green" : p >= 70 ? "yellowgreen" : p >= 60 ? "yellow" : "red") }')
+            jq -n --arg label "$label" --arg message "$(printf '%.0f%%' "$percent")" --arg color "$color" \
+              '{schemaVersion: 1, label: $label, message: $message, color: $color}'
+          }
+          mkdir badges
+          badge "backend coverage" "$(jq '.totals.percent_covered' coverage-backend/coverage.json)" > badges/coverage-backend.json
+          badge "frontend coverage" "$(jq '.total.lines.pct' coverage-frontend/coverage-summary.json)" > badges/coverage-frontend.json
+          cat badges/*.json
+      - name: Push to the badges branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd badges
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Coverage badges for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
