@@ -61,8 +61,9 @@ class StrategyChecker:
                 lambda strategy: strategies.resolve(strategy, review, mapping),
                 benchmark=book.policy.benchmark,
             )
-            self.incubator = strategies.Incubator(replayer)
-            self.started = strategies.IncubationStore(self.session).started()
+            incubations = strategies.IncubationStore(self.session)
+            self.incubator = strategies.Incubator(replayer, incubations.weights())
+            self.started = incubations.started()
         return self.incubator
 
     def __call__(self, key: str) -> strategies.Incubation | None:

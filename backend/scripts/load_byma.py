@@ -331,6 +331,7 @@ def weekly_summary(
         book = holdings.load_book(session)
         playbook = strategies.StrategyStore(session).all()
         incubations = strategies.IncubationStore(session).started()
+        starting_weights = strategies.IncubationStore(session).weights()
         alert_events = alerts.for_email(session)
     filled = summary.SummaryBuilder(
         warehouse.get_warehouse(),
@@ -341,6 +342,7 @@ def weekly_summary(
         settings.app_url,
         incubations,
         alert_events,
+        starting_weights,
     )
     rendered = summary.render(filled.build(spec))
     if out:

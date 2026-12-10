@@ -7,6 +7,7 @@ decide beforehand what result means it has stopped working.
 """
 
 import datetime
+from collections.abc import Mapping
 from typing import Literal
 
 import pendulum
@@ -47,9 +48,25 @@ class Incubation(pydantic.BaseModel):
 
 
 class Incubator:
-    def __init__(self, replayer: replay.Replayer, history_years: int = HISTORY_YEARS) -> None:
+    def __init__(
+        self,
+        replayer: replay.Replayer,
+        starting_weights: Mapping[str, Mapping[str, float]] | None = None,
+        history_years: int = HISTORY_YEARS,
+    ) -> None:
+        """``starting_weights``: by strategy key, the weights stored on the start day (holdings
+        strategies), replayed instead of today's holdings."""
         self.replayer = replayer
+        self.starting_weights = {
+            key: dict(weights) for key, weights in (starting_weights or {}).items()
+        }
         self.history_years = history_years
+
+    def targets(self, strategy: spec.InvestmentStrategy) -> backtest.Targets | None:
+        weights = self.starting_weights.get(strategy.key)
+        if not weights or strategy.universe is not spec.Universe.holdings:
+            return None
+        return backtest.Targets(weights=weights)
 
     def evaluate(
         self, strategy: spec.InvestmentStrategy, started_on: pendulum.Date | None
@@ -67,7 +84,9 @@ class Incubator:
         found.status = "waiting"
         found.benchmark = self.replayer.benchmark
         found.lag_limit = strategy.failure_lag
-        result, curve = self.replayer.curve(strategy, started_on, min_days=2)
+        result, curve = self.replayer.curve(
+            strategy, started_on, min_days=2, targets=self.targets(strategy)
+        )
         if curve is None or len(curve.dates) < MIN_LIVE_DAYS:
             days = len(curve.dates) if curve else 0
             found.days = days
@@ -102,7 +121,11 @@ class Incubator:
     ) -> float | None:
         """The fall that only 5% of bootstrap paths as long as the live track exceed, from
         the replay of the years before the start."""
-        _, history = self.replayer.curve(strategy, started_on.subtract(years=self.history_years))
+        _, history = self.replayer.curve(
+            strategy,
+            started_on.subtract(years=self.history_years),
+            targets=self.targets(strategy),
+        )
         if history is None:
             return None
         before = sum(1 for day in history.dates if day <= started_on)

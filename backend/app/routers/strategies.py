@@ -75,17 +75,26 @@ class Runner:
 
     def incubation(self, strategy: strategies.InvestmentStrategy) -> strategies.Incubation:
         started = strategies.IncubationStore(self.session).started().get(strategy.key)
-        return strategies.Incubator(self.replayer).evaluate(
+        starting = strategies.IncubationStore(self.session).weights()
+        return strategies.Incubator(self.replayer, starting).evaluate(
             strategy, None if strategy.builtin else started
         )
 
 
 def save(
-    session: sqlmodel.Session, strategy: strategies.InvestmentStrategy, today: pendulum.Date
+    session: sqlmodel.Session,
+    store: warehouse.Warehouse,
+    strategy: strategies.InvestmentStrategy,
+    today: pendulum.Date,
 ) -> StrategyDetail:
     saved = strategies.StrategyStore(session).save(strategy)
     strategies.TrialStore(session).record(saved)
-    strategies.IncubationStore(session).sync(saved, today)
+    weights = (
+        Runner(session, store, today).targets_of(saved).weights
+        if saved.universe is strategies.Universe.holdings
+        else None
+    )
+    strategies.IncubationStore(session).sync(saved, today, weights)
     return detail(saved)
 
 
@@ -159,12 +168,13 @@ def sweep(
 def create_strategy(
     strategy: strategies.InvestmentStrategy,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
 ) -> StrategyDetail:
     """Save a new strategy; its live incubation track starts today."""
     if strategies.StrategyStore(session).get(strategy.key) is not None:
         raise fastapi.HTTPException(409, f"A strategy called {strategy.key!r} exists")
-    return save(session, strategy, today)
+    return save(session, store, strategy, today)
 
 
 @router.get("/{key}")
@@ -179,6 +189,7 @@ def update_strategy(
     key: str,
     strategy: strategies.InvestmentStrategy,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    store: warehouse.Warehouse = fastapi.Depends(warehouse.get_warehouse),
     today: pendulum.Date = fastapi.Depends(get_today),
 ) -> StrategyDetail:
     """Replace a custom strategy; changing any rule restarts its incubation today."""
@@ -188,7 +199,7 @@ def update_strategy(
         raise fastapi.HTTPException(404, f"No strategy {key!r}")
     if strategy.key != key:
         raise fastapi.HTTPException(422, "The key can't change")
-    return save(session, strategy, today)
+    return save(session, store, strategy, today)
 
 
 @router.delete("/{key}", status_code=204)

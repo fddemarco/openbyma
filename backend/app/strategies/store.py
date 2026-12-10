@@ -1,6 +1,7 @@
 """The predefined strategies plus the user's own, stored in the app database."""
 
 import logging
+from collections.abc import Mapping
 
 import pendulum
 import pydantic
@@ -97,8 +98,22 @@ class IncubationStore:
         rows = self.session.exec(sqlmodel.select(models.StrategyIncubationRow)).all()
         return {row.key: market.as_date(row.started_on) for row in rows}
 
-    def sync(self, strategy: spec.InvestmentStrategy, today: pendulum.Date) -> pendulum.Date:
-        """Start (or restart, when a rule changed) the live track today."""
+    def weights(self) -> dict[str, dict[str, float]]:
+        """Starting weights stored with the live track, by strategy key."""
+        rows = self.session.exec(sqlmodel.select(models.StrategyIncubationRow)).all()
+        return {row.key: dict(row.weights) for row in rows if row.weights}
+
+    def sync(
+        self,
+        strategy: spec.InvestmentStrategy,
+        today: pendulum.Date,
+        weights: Mapping[str, float] | None = None,
+    ) -> pendulum.Date:
+        """Start (or restart, when a rule changed) the live track today.
+
+        ``weights`` (a holdings strategy's starting weights today) are kept with the start;
+        an unchanged strategy keeps the weights of its start day.
+        """
         found = spec.fingerprint(strategy)
         row = self.row(strategy.key)
         if row is not None and row.fingerprint == found:
@@ -108,6 +123,7 @@ class IncubationStore:
         )
         row.fingerprint = found
         row.started_on = today
+        row.weights = dict(weights) if weights else None
         self.session.add(row)
         self.session.commit()
         return today

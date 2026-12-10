@@ -88,6 +88,7 @@ class SummaryBuilder:
         app_url: str | None = None,
         incubations: Mapping[str, pendulum.Date] | None = None,
         alert_events: Sequence[models.AlertEventRead] = (),
+        starting_weights: Mapping[str, Mapping[str, float]] | None = None,
     ) -> None:
         self.store = store
         self.mapping = mapping
@@ -97,6 +98,7 @@ class SummaryBuilder:
         self.app_url = app_url.rstrip("/") if app_url else None
         self.incubations = dict(incubations or {})
         self.alert_events = list(alert_events)
+        self.starting_weights = dict(starting_weights or {})
 
     def build(self, spec: template.Template) -> report.Summary:
         criteria = spec.criteria
@@ -210,7 +212,7 @@ class SummaryBuilder:
                 if filled.backtests
                 else "No strategies defined."
             )
-        incubator = strategies.Incubator(replayer)
+        incubator = strategies.Incubator(replayer, self.starting_weights)
         filled.incubations = [
             incubator.evaluate(strategy, self.incubations[strategy.key])
             for strategy in self.playbook

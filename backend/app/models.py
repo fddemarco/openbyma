@@ -280,6 +280,9 @@ class StrategyIncubationRow(SQLModel, table=True):
     key: str = Field(index=True, unique=True)
     fingerprint: str
     started_on: date
+    # A holdings strategy's starting weights (asset -> dollar value) on started_on, so the
+    # live track replays the holdings of that day, not today's.
+    weights: dict[str, float] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
 
 
 class Market(StrEnum):

@@ -78,6 +78,7 @@ def build(
         get_settings().app_url,
         incubations,
         alerts.for_email(session),
+        strategies.IncubationStore(session).weights(),
     )
     filled = builder.build(spec)
     return Preview(summary=filled, rendered=summary.render(filled))
