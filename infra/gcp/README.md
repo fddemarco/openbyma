@@ -112,6 +112,19 @@ cuts GitHub off from Google at once. Re-enable it only after checking the trust 
 (`gcloud iam workload-identity-pools providers describe github --location=global --workload-identity-pool=github
 --format='value(attributeCondition)'`) and the rulesets.
 
+## Why not AWS Amplify (checked December 2026)
+
+AWS Amplify was considered as a second deployment and turned down. Amplify Gen 3 (the $0 Basic plan) hosts the UI with
+serverless PostgreSQL and sign-in, but has no cron jobs, no standalone functions and runs custom server code in Node.js
+only, so the Python API (FastAPI, the DuckDB warehouse, dbt, the pipelines) and the weekly job would still need Cloud
+Run. Basic also caps builds and server code at 5 vCPU-hours a month, the database at 1 GB per branch, and pauses the
+backend after 7 days without activity. Amplify Gen 2 can run the API and the weekly job as Python Lambdas (billed as
+plain AWS services, not the Amplify plan), but it means replacing IAP sign-in with Cognito, starting UI pipelines as
+their own Lambda calls (Lambda freezes the process after each response) and building outside Amplify's Git builds. That
+is a second platform to maintain for no gain over this one. Sources: [Amplify plans and
+limits](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html), [the Gen 3
+backend](https://docs.aws.amazon.com/amplify/latest/userguide/backend-how-it-works.html).
+
 ## Security review of the pattern (from just-transit)
 
 Adopted as is: keyless CI (WIF with repository id, owner id, actor id, workflow, event and protected-ref checks), a
