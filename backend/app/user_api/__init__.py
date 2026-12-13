@@ -14,6 +14,7 @@ from app import config, db, identity, logs, storage, users, warehouse, web
 from app.user_api import access
 from app.user_api.routers import (
     alerts,
+    compare,
     holdings,
     indicators,
     instruments,
@@ -39,6 +40,7 @@ ROUTERS = (
     indicators,
     search,
     spreads,
+    compare,
     portfolio,
 )
 

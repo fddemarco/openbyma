@@ -102,3 +102,21 @@ it("watches and unwatches from the results without opening the ticker", async ()
   });
   expect(router.currentRoute.value.fullPath).toBe("/");
 });
+
+it("emits the pick instead of opening the ticker when navigation is off", async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/", component: { template: "<div />" } }],
+  });
+  await router.push("/");
+  const { emitted } = render(TickerSearch, {
+    props: { navigate: false, placeholder: "Add a ticker" },
+    global: { plugins: [router] },
+  });
+  const input = screen.getByPlaceholderText("Add a ticker");
+  await fireEvent.update(input, "gg");
+  await vi.advanceTimersByTimeAsync(200);
+  await fireEvent.keyDown(input, { key: "Enter" });
+  expect(emitted().pick?.[0]).toEqual([result("GGAL")]);
+  expect(router.currentRoute.value.fullPath).toBe("/");
+});

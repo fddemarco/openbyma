@@ -170,6 +170,15 @@ watch([targetMethod, confidence, asOf], loadTargets);
           {{ VOLATILITY_BADGES[latest.vol_regime].text }}
         </span>
       </template>
+      <RouterLink
+        v-if="market !== 'us'"
+        :to="{
+          path: '/compare',
+          query: { symbols: symbol, settlement: settlement === '24HS' ? undefined : settlement },
+        }"
+        class="btn ml-auto text-sm"
+        >Compare with&#x2026;</RouterLink
+      >
     </div>
 
     <div class="flex gap-1" role="tablist" aria-label="Ticker views">

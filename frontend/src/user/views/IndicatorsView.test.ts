@@ -33,6 +33,7 @@ async function renderView(query = "", expected = "GGAL") {
     routes: [
       { path: "/indicators", component: IndicatorsView },
       { path: "/indicators/:symbol", component: { template: "<div />" } },
+      { path: "/compare", component: { template: "<div />" } },
     ],
   });
   await router.push(`/indicators${query}`);
@@ -91,4 +92,16 @@ it("filters to My instruments and watches a ticker from the table", async () => 
   expect(api.POST).toHaveBeenCalledWith("/api/instruments/watch", {
     body: { symbol: "YPFD", market: "byma", note: "" },
   });
+});
+
+it("compares the ticked tickers", async () => {
+  const router = await renderView();
+  const compare = screen.getByRole("button", { name: "Compare (0)" }) as HTMLButtonElement;
+  expect(compare.disabled).toBe(true);
+  await fireEvent.click(screen.getByRole("checkbox", { name: "Pick YPFD to compare" }));
+  await fireEvent.click(screen.getByRole("checkbox", { name: "Pick GGAL to compare" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Compare (2)" }));
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.fullPath).toBe("/compare?symbols=YPFD,GGAL"),
+  );
 });
