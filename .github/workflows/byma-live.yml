@@ -7,15 +7,22 @@ on:
     - cron: "30 21 * * 1-5"
   workflow_dispatch:
 
+# No token permissions by default; each job grants only what it uses.
+permissions: {}
+
 jobs:
   live:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run pytest -m live -v

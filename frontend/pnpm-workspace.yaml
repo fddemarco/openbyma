@@ -8,3 +8,6 @@ onlyBuiltDependencies: # pnpm 10
 overrides:
   playwright: 1.64.1
   playwright-core: 1.64.1
+  # Security fixes for js-beautify's transitive deps (via @vue/test-utils), until it requires them itself.
+  "glob@>=13.0.0 <14.0.6": ^14.0.6
+  "minimatch@>=7.0.0 <11.0.8": ^11.0.8

@@ -14,7 +14,8 @@
 # It creates (and is safe to re-run; existing pieces are left as they are):
 #   - a versioned, private GCS bucket for the Terraform state;
 #   - a Secret Manager secret with the Neon connection string (asked for once, without echoing);
-#   - a "terraform-deployer" service account with only the roles the Terraform in this folder needs;
+#   - a "terraform-deployer" service account with only the roles the Terraform in this folder needs (on the secrets,
+#     a custom role that manages who reads them but can't read them);
 #   - a Workload Identity pool that trusts GitHub's OIDC tokens only from this repository's infra workflow, run by its
 #     owner, from a release or a manual run on main, on a protected ref (see "GitHub OIDC trust" below);
 #   - removes the auto-created default network (open SSH/RDP firewall rules) and disables the default compute account;
@@ -62,6 +63,8 @@ DB_SECRET=openbyma-database-url # var.database_url_secret in variables.tf
 GMAIL_SECRET=openbyma-gmail-app-password # var.gmail_password_secret
 TELEGRAM_SECRET=openbyma-telegram-bot-token # var.telegram_token_secret
 PROVIDER=github
+SECRET_ROLE_ID=openbymaSecretAccessManager
+SECRET_ROLE="projects/$PROJECT_ID/roles/$SECRET_ROLE_ID"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
@@ -106,9 +109,27 @@ gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAc
 gcloud billing accounts add-iam-policy-binding "$BILLING" --member="serviceAccount:$SA" \
   --role=roles/billing.costsManager >/dev/null
 
+echo "== Role $SECRET_ROLE: manage who reads a secret, without reading it"
+# Terraform only looks a secret up and grants the apps access to it. roles/secretmanager.admin would also let the
+# deployer read every value (the Neon connection string, the Gmail password, the Telegram token) and add new ones.
+SECRET_PERMISSIONS=secretmanager.secrets.get,secretmanager.secrets.getIamPolicy,secretmanager.secrets.setIamPolicy
+if gcloud iam roles describe "$SECRET_ROLE_ID" --project="$PROJECT_ID" >/dev/null 2>&1; then
+  gcloud iam roles update "$SECRET_ROLE_ID" --project="$PROJECT_ID" --permissions="$SECRET_PERMISSIONS" \
+    --stage=GA --quiet >/dev/null
+else
+  gcloud iam roles create "$SECRET_ROLE_ID" --project="$PROJECT_ID" --title="OpenBYMA secret access manager" \
+    --description="Look up a secret and manage its IAM policy; cannot read or add versions." \
+    --permissions="$SECRET_PERMISSIONS" --stage=GA >/dev/null
+fi
+grant_secret_iam() { # <secret>: the deployer manages who reads it; older versions of this script granted admin
+  gcloud secrets add-iam-policy-binding "$1" --member="serviceAccount:$SA" --role="$SECRET_ROLE" >/dev/null
+  gcloud secrets remove-iam-policy-binding "$1" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
+    >/dev/null 2>&1 || true
+}
+
 echo "== App database: secret $DB_SECRET (the Neon connection string)"
 # Kept out of Terraform on purpose: the value never reaches the state, a plan or GitHub. The deployer may only manage
-# who reads this one secret (it grants the app and the weekly job access).
+# who reads this one secret (it grants the apps and the weekly job access); it can't read the value itself.
 gcloud secrets describe "$DB_SECRET" >/dev/null 2>&1 ||
   gcloud secrets create "$DB_SECRET" --replication-policy=user-managed --locations="$REGION"
 if [ -z "$(gcloud secrets versions list "$DB_SECRET" --filter=state=enabled --format='value(name)' --limit=1)" ]; then
@@ -121,8 +142,7 @@ if [ -z "$(gcloud secrets versions list "$DB_SECRET" --filter=state=enabled --fo
 else
   echo "It already has a value (to change it: gcloud secrets versions add $DB_SECRET --data-file=-)."
 fi
-gcloud secrets add-iam-policy-binding "$DB_SECRET" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
-  >/dev/null
+grant_secret_iam "$DB_SECRET"
 
 echo "== Weekly summary email: secret $GMAIL_SECRET (optional)"
 if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
@@ -137,8 +157,7 @@ else
   unset GMAIL_APP_PASSWORD
 fi
 if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
-  gcloud secrets add-iam-policy-binding "$GMAIL_SECRET" --member="serviceAccount:$SA" \
-    --role=roles/secretmanager.admin >/dev/null
+  grant_secret_iam "$GMAIL_SECRET"
 fi
 
 echo "== Telegram alerts: secret $TELEGRAM_SECRET (optional)"
@@ -154,8 +173,7 @@ else
   unset TELEGRAM_BOT_TOKEN
 fi
 if gcloud secrets describe "$TELEGRAM_SECRET" >/dev/null 2>&1; then
-  gcloud secrets add-iam-policy-binding "$TELEGRAM_SECRET" --member="serviceAccount:$SA" \
-    --role=roles/secretmanager.admin >/dev/null
+  grant_secret_iam "$TELEGRAM_SECRET"
 fi
 
 echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
