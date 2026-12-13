@@ -10,8 +10,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+# No token permissions by default; each job grants only what it uses.
+permissions: {}
 
 # One CI run at a time across the whole repository: a new run, on any pull request or on main,
 # cancels the one in progress. Re-run a cancelled pull request's checks from its Checks tab.
@@ -22,6 +22,8 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 20
     defaults:
       run:
@@ -62,6 +64,8 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
     defaults:
       run:
@@ -104,6 +108,8 @@ jobs:
   api-types:
     name: API types up to date
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -138,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: write # force-pushes the badges branch
     steps:
       - uses: actions/download-artifact@v4
         with:

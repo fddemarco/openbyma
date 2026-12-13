@@ -63,7 +63,8 @@ steps the GitHub weekly workflow ran).
   previous four snapshots as noncurrent versions.
 - **Identities:** the app, the job and the scheduler each have their own service account with only what they use
   (bucket objects and the secret for the first two; the app may start the job with overrides; the scheduler may only
-  start it). The deployer may "act as" these three accounts and no others, and manages access to the one secret only.
+  start it). The deployer may "act as" these three accounts and no others, and manages who reads the
+  secrets through a custom role that cannot read their values.
 - **GitHub -> Google:** as in just-transit, Workload Identity Federation trusts only tokens from this repository (by
   numeric id) and owner, from `infra.yml`, started by your account, from a release on a `v*` tag or a manual run on
   `main`, on a protected ref. The `terraform-deployer` account has a fixed list of roles (no Owner or Editor). The state

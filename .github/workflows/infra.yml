@@ -22,9 +22,8 @@ on:
     types: [published]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  id-token: write # GitHub OIDC token for Workload Identity Federation
+# No token permissions by default; each job grants only what it uses.
+permissions: {}
 
 # One deploy at a time (the state is also locked in GCS); never cancel one half-way.
 concurrency:
@@ -50,6 +49,9 @@ jobs:
   plan:
     if: vars.GCP_PROJECT_ID != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC token for Workload Identity Federation
     timeout-minutes: 30
     outputs:
       changes: ${{ steps.plan.outputs.changes }}
@@ -98,6 +100,9 @@ jobs:
     timeout-minutes: 45
     # Add yourself as a required reviewer of this environment (Settings -> Environments -> gcp) to approve each deploy.
     environment: gcp
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC token for Workload Identity Federation
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
