@@ -576,6 +576,68 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/compare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare Tickers
+     * @description Prices rebased to 100 on the first shared day, the latest indicators, return
+     *     correlations and Yahoo fundamentals of every ticker.
+     */
+    get: operations["compare_tickers_api_compare_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/compare/indicator": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare Indicator
+     * @description One indicator column for every ticker (only columns without a price or volume unit).
+     */
+    get: operations["compare_indicator_api_compare_indicator_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/compare/pair": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare Pair
+     * @description Ratio of the first ticker to the second with rolling bands and z-score, rolling
+     *     correlation and beta, and whole-period fits (hedge ratio, cointegration, half-life).
+     */
+    get: operations["compare_pair_api_compare_pair_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/summary/template": {
     parameters: {
       query?: never;
@@ -1716,6 +1778,12 @@ export interface components {
        */
       high: number;
     };
+    /**
+     * Better
+     * @description Which way a fundamental reads as better (the members avoid ``str.lower``).
+     * @enum {string}
+     */
+    Better: "higher" | "lower";
     /** Calendar */
     Calendar: {
       /**
@@ -1993,6 +2061,20 @@ export interface components {
        * @description Annual Sharpe the best of this many variants with no edge would show
        */
       luck_sharpe: number;
+    };
+    /**
+     * CorrelationCell
+     * @description Correlation of two tickers' daily returns over the days both traded.
+     */
+    CorrelationCell: {
+      /** First */
+      first: string;
+      /** Second */
+      second: string;
+      /** Correlation */
+      correlation: number | null;
+      /** Observations */
+      observations: number;
     };
     /** CoverageDay */
     CoverageDay: {
@@ -2433,6 +2515,53 @@ export interface components {
       /** Trend */
       trend: string | null;
     };
+    /**
+     * FundamentalMetric
+     * @description A column of ``yahoo.fundamentals`` shown in the comparison.
+     */
+    FundamentalMetric: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      unit: components["schemas"]["FundamentalUnit"];
+      better: components["schemas"]["Better"] | null;
+      /** Definition */
+      definition: string;
+    };
+    /**
+     * FundamentalSnapshot
+     * @description The newest Yahoo profile of a compared ticker.
+     *
+     *     ``source_symbol`` is the Yahoo ticker the profile was read from: the US share of a
+     *     CEDEAR, or ``<symbol>.BA`` for a local stock.
+     */
+    FundamentalSnapshot: {
+      /** Symbol */
+      symbol: string;
+      /** Source Symbol */
+      source_symbol: string;
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Name */
+      name: string | null;
+      /** Sector */
+      sector: string | null;
+      /** Industry */
+      industry: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Values */
+      values: components["schemas"]["MetricValue"][];
+    };
+    /**
+     * FundamentalUnit
+     * @enum {string}
+     */
+    FundamentalUnit: "ratio" | "fraction" | "percent" | "money";
     /** GridCell */
     GridCell: {
       /** Row Value */
@@ -3015,6 +3144,16 @@ export interface components {
       percent: boolean;
     };
     /**
+     * IndicatorLines
+     * @description One indicator column for every compared ticker, ready to draw on one chart.
+     */
+    IndicatorLines: {
+      /** Column */
+      column: string;
+      /** Lines */
+      lines: components["schemas"]["TickerLine"][];
+    };
+    /**
      * InstrumentLine
      * @description One row of My instruments.
      */
@@ -3425,6 +3564,16 @@ export interface components {
      * @enum {string}
      */
     Kind: "overlay" | "bounded_oscillator" | "oscillator" | "statistic" | "test" | "label";
+    /** LinePoint */
+    LinePoint: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /** Value */
+      value: number;
+    };
     /**
      * MappingOrigin
      * @enum {string}
@@ -3440,6 +3589,13 @@ export interface components {
      * @enum {string}
      */
     Method: "volatility" | "trend" | "atr";
+    /** MetricValue */
+    MetricValue: {
+      /** Key */
+      key: string;
+      /** Value */
+      value: number | null;
+    };
     /**
      * Metrics
      * @description Out-of-sample backtest figures, annualized over 252 days; drawdown and CVaR are losses.
@@ -3496,6 +3652,150 @@ export interface components {
        * @description Newest first
        */
       closed_trades: components["schemas"]["ClosedTrade"][];
+    };
+    /** PairAnalysis */
+    PairAnalysis: {
+      /** First */
+      first: string;
+      /** Second */
+      second: string;
+      /** Settlement */
+      settlement: string;
+      currency: components["schemas"]["PriceCurrency"];
+      /** Window */
+      window: number;
+      stats: components["schemas"]["PairStats"];
+      /** Points */
+      points: components["schemas"]["PairPoint"][];
+    };
+    /**
+     * PairPoint
+     * @description One day of a pair: both prices, their ratio and its rolling statistics.
+     */
+    PairPoint: {
+      /**
+       * Trade Date
+       * Format: date
+       */
+      trade_date: string;
+      /**
+       * First
+       * @description First ticker rebased to 100 on the first day
+       */
+      first: number;
+      /**
+       * Second
+       * @description Second ticker rebased to 100 on the first day
+       */
+      second: number;
+      /**
+       * Ratio
+       * @description First price over second price
+       */
+      ratio: number;
+      /**
+       * Ratio Mean
+       * @description Rolling mean of the ratio
+       */
+      ratio_mean: number | null;
+      /**
+       * Ratio Upper
+       * @description Rolling mean plus two deviations
+       */
+      ratio_upper: number | null;
+      /**
+       * Ratio Lower
+       * @description Rolling mean minus two deviations
+       */
+      ratio_lower: number | null;
+      /**
+       * Gap
+       * @description Ratio over its rolling mean, minus 1
+       */
+      gap: number | null;
+      /**
+       * Zscore
+       * @description Ratio minus its mean, in deviations
+       */
+      zscore: number | null;
+      /**
+       * Spread
+       * @description log first - hedge ratio x log second - intercept (the cointegration residual)
+       */
+      spread: number | null;
+      /**
+       * Correlation
+       * @description Rolling correlation of returns
+       */
+      correlation: number | null;
+      /**
+       * Beta
+       * @description Rolling beta of the first on the second
+       */
+      beta: number | null;
+    };
+    /**
+     * PairStats
+     * @description The latest readings of a pair and the fits over the whole period.
+     */
+    PairStats: {
+      /** Observations */
+      observations: number;
+      /** Ratio */
+      ratio: number | null;
+      /** Ratio Mean */
+      ratio_mean: number | null;
+      /** Gap */
+      gap: number | null;
+      /**
+       * Typical Gap
+       * @description Mean absolute gap over the period: how far the ratio usually strays from its average
+       */
+      typical_gap: number | null;
+      /** Zscore */
+      zscore: number | null;
+      /**
+       * Correlation
+       * @description Correlation over the whole period
+       */
+      correlation: number | null;
+      /**
+       * Beta
+       * @description Beta over the whole period
+       */
+      beta: number | null;
+      /**
+       * Hedge Ratio
+       * @description Slope of log first on log second
+       */
+      hedge_ratio: number | null;
+      /** Intercept */
+      intercept: number | null;
+      /**
+       * Spread Zscore
+       * @description Latest cointegration residual in standard deviations
+       */
+      spread_zscore: number | null;
+      /**
+       * Half Life
+       * @description Bars for the residual to close half its distance to zero (AR(1) fit)
+       */
+      half_life: number | null;
+      /**
+       * Cointegration Pvalue
+       * @description Engle-Granger test; low (under 0.05) means the two move back together
+       */
+      cointegration_pvalue: number | null;
+      /**
+       * Relative Strength 20
+       * @description Change of the ratio over the last 20 shared days
+       */
+      relative_strength_20: number | null;
+      /**
+       * Relative Strength 60
+       * @description Change of the ratio over the last 60 shared days
+       */
+      relative_strength_60: number | null;
     };
     /**
      * Pane
@@ -3894,6 +4194,12 @@ export interface components {
       summary: components["schemas"]["Summary"];
       rendered: components["schemas"]["Rendered"];
     };
+    /**
+     * PriceCurrency
+     * @description What the compared prices are expressed in.
+     * @enum {string}
+     */
+    PriceCurrency: "ARS" | "USD";
     /**
      * Profile
      * @description A kind of company with its own fundamentals checks, matched on Yahoo's sector
@@ -5065,6 +5371,51 @@ export interface components {
        */
       consensus_haircut: number;
     };
+    /**
+     * TickerComparison
+     * @description Several tickers side by side over the same days.
+     */
+    TickerComparison: {
+      /** Symbols */
+      symbols: string[];
+      /** Settlement */
+      settlement: string;
+      currency: components["schemas"]["PriceCurrency"];
+      /**
+       * Start
+       * @description First day every found ticker has a price; prices are rebased to 100 there
+       */
+      start: string | null;
+      /** Prices */
+      prices: components["schemas"]["TickerLine"][];
+      /**
+       * Latest
+       * @description The newest bar with indicators of each ticker (empty before the indicators pipeline has run)
+       */
+      latest: components["schemas"]["IndicatorBar"][];
+      /** Correlations */
+      correlations: components["schemas"]["CorrelationCell"][];
+      /** Fundamental Metrics */
+      fundamental_metrics: components["schemas"]["FundamentalMetric"][];
+      /** Fundamentals */
+      fundamentals: components["schemas"]["FundamentalSnapshot"][];
+      /**
+       * Comparable Columns
+       * @description Indicator columns without price or volume units, which can share one chart
+       */
+      comparable_columns: string[];
+      /**
+       * Missing
+       * @description Requested tickers with no prices
+       */
+      missing: string[];
+      /**
+       * Usd Unavailable
+       * @description Dollar prices asked for but no MEP rate is loaded (run dbt)
+       * @default false
+       */
+      usd_unavailable: boolean;
+    };
     /** TickerDay */
     TickerDay: {
       /** Symbol */
@@ -5097,6 +5448,16 @@ export interface components {
       has_indicators: boolean;
       /** Bars */
       bars: components["schemas"]["IndicatorBar"][];
+    };
+    /**
+     * TickerLine
+     * @description One ticker's series on a merged chart.
+     */
+    TickerLine: {
+      /** Symbol */
+      symbol: string;
+      /** Points */
+      points: components["schemas"]["LinePoint"][];
     };
     /** TrackedSymbol */
     TrackedSymbol: {
@@ -6377,6 +6738,115 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Comparison"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_tickers_api_compare_get: {
+    parameters: {
+      query: {
+        /** @description Up to 6 BYMA tickers */
+        symbols: string[];
+        settlement?: string;
+        /** @description Calendar days back from today */
+        days?: number;
+        currency?: components["schemas"]["PriceCurrency"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TickerComparison"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_indicator_api_compare_indicator_get: {
+    parameters: {
+      query: {
+        column: string;
+        /** @description Up to 6 BYMA tickers */
+        symbols: string[];
+        settlement?: string;
+        /** @description Calendar days back from today */
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicatorLines"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_pair_api_compare_pair_get: {
+    parameters: {
+      query: {
+        first: string;
+        second: string;
+        settlement?: string;
+        /** @description Calendar days back from today */
+        days?: number;
+        currency?: components["schemas"]["PriceCurrency"];
+        window?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairAnalysis"];
         };
       };
       /** @description Validation Error */

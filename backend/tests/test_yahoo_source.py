@@ -1,14 +1,16 @@
 import datetime
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import dlt
 import duckdb
 import pendulum
+import polars as pl
 import pytest
 
-from app import market
+from app import market, warehouse
 from app.etl.sources import yahoo
 from tests.yahoo_fixtures import TODAY, FakeYahoo, quote
 
@@ -22,6 +24,7 @@ def make_source(fake: FakeYahoo, **options: Any) -> Any:
         "years": 1,
         "api": fake,
         "underlyings": lambda: ["BRK.B"],
+        "local_stocks": lambda: [],
         "clock": CLOCK,
         "delay": 0,
     }
@@ -42,6 +45,31 @@ def run(tmp_path: Path, source: Any) -> dlt.Pipeline:
 def query(tmp_path: Path, sql: str) -> list[tuple[Any, ...]]:
     with duckdb.connect(str(tmp_path / "w.duckdb"), read_only=True) as connection:
         return connection.execute(sql).fetchall()
+
+
+class FakeEngine:
+    """An in-memory DuckDB with a ``byma.instruments`` table."""
+
+    dialect = "duckdb"
+
+    def __init__(self) -> None:
+        self.connection = duckdb.connect()
+        self.connection.execute("CREATE SCHEMA byma")
+        self.connection.execute(
+            "CREATE TABLE byma.instruments "
+            "(symbol TEXT, settlement TEXT, panel TEXT, currency TEXT)"
+        )
+        self.connection.execute(
+            """
+            INSERT INTO byma.instruments VALUES
+              ('GGAL', '24HS', 'leading-equity', 'ARS'), ('GGAL', 'CI', 'leading-equity', 'ARS'),
+              ('GGALD', '24HS', 'leading-equity', 'USD'), ('BMA', '24HS', 'general-equity', 'ARS'),
+              ('AAPL', '24HS', 'cedears', 'ARS')
+            """
+        )
+
+    def fetch(self, sql: str, params: Mapping[str, object]) -> pl.DataFrame:
+        return self.connection.sql(sql, params=dict(params)).pl()
 
 
 QUOTES = [quote("AAPL", 200, 50e6), quote("PENNY", 1, 300e6), quote("MSFT", 400, 20e6)]
@@ -80,6 +108,24 @@ def test_load_writes_candles_universe_fundamentals_and_earnings(tmp_path: Path) 
     # ETFs have no earnings.
     assert sorted(fake.earnings_calls) == ["AAPL", "BRK-B", "MSFT"]
     assert query(tmp_path, "select surprise_pct from yahoo.earnings limit 1") == [(10.0,)]
+
+
+def test_local_stocks_get_fundamentals_but_no_yahoo_candles(tmp_path: Path) -> None:
+    fake = FakeYahoo(QUOTES)
+    run(tmp_path, make_source(fake, local_stocks=lambda: ["GGAL.BA"], earnings=False))
+    assert "GGAL.BA" in fake.fundamental_calls
+    assert query(tmp_path, "select name from yahoo.fundamentals where symbol = 'GGAL.BA'") == [
+        ("GGAL.BA Inc.",)
+    ]
+    assert query(tmp_path, "select count(*) from yahoo.candles where symbol = 'GGAL.BA'") == [(0,)]
+    fake.fundamental_calls.clear()
+    run(tmp_path, make_source(fake, local_stocks=lambda: ["GGAL.BA"], local_fundamentals=False))
+    assert fake.fundamental_calls == []
+
+
+def test_local_stocks_are_the_peso_lines_of_the_equity_panels() -> None:
+    store = warehouse.SQLWarehouse(FakeEngine())
+    assert yahoo.byma_local_stocks(store) == ["BMA.BA", "GGAL.BA"]
 
 
 def test_rerun_resumes_from_the_cursor_and_skips_fresh_snapshots(tmp_path: Path) -> None:

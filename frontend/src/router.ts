@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import AlertsView from "./views/AlertsView.vue";
+import CompareView from "@/views/CompareView.vue";
 import CedearsView from "./views/CedearsView.vue";
 import CalendarView from "./views/CalendarView.vue";
 import DataView from "./views/DataView.vue";
@@ -26,6 +27,7 @@ export const routes = [
   { path: "/signals", component: SignalsView, meta: { title: "Signals" } },
   { path: "/indicators", component: IndicatorsView, meta: { title: "Indicators" } },
   { path: "/indicators/:symbol", component: TickerView },
+  { path: "/compare", component: CompareView, meta: { title: "Compare" } },
   { path: "/spreads", component: SpreadsView, meta: { title: "Spreads" } },
   { path: "/cedears", component: CedearsView, meta: { title: "CEDEARs" } },
   { path: "/summary", component: SummaryView, meta: { title: "Summary" } },

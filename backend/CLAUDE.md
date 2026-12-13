@@ -32,6 +32,11 @@ app/
   cedears/         CEDEAR -> US ticker mapping (table CedearMapping): CedearMapper.sync takes the
                    US ticker from BYMA's security profile and infers ratios from C/D-line prices;
                    manual rows are never overwritten
+  compare/         tickers side by side (/api/compare): CompareBuilder (closes in pesos or MEP dollars,
+                   rebased lines, latest indicators, return correlations, one indicator per ticker for
+                   COMPARABLE_COLUMNS: no overlays, labels or price/volume units), FundamentalsReader
+                   (Yahoo snapshot of a CEDEAR's US share or <symbol>.BA), pair.analyse (ratio bands,
+                   z-score, rolling correlation and beta, hedge ratio, Engle-Granger, half-life)
   summary/         weekly summary email: Template (sections, Criteria, fundamentals Profiles; JSON in
                    SummaryTemplateRow via TemplateStore), SummaryBuilder (SQL + numpy over yahoo.*,
                    no LLM), render() (Jinja2 templates in summary/templates), GmailMailer (Mailer protocol)
@@ -73,6 +78,7 @@ app/
         models.py      ScreenedQuote, Candle, Fundamentals, EarningsEvent, Instrument (NaN -> None)
         client.py      YahooApi protocol, YFinanceClient
         universe.py    DEFAULT_ETFS, build_universe (top by traded value + ETFs + CEDEAR underlyings)
+        (source.py also reads fundamentals of BYMA's local stocks as <symbol>.BA: byma_local_stocks)
         source.py      Budget, CandleLoader, SnapshotLoader, the yahoo_market @dlt.source
       indicators.py  indicators @dlt.source: IndicatorBuilder -> analytics.indicators,
                      signal_groups and signal_counts (replace); params benchmark, horizons, method, significance

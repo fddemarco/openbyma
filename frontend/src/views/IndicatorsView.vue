@@ -14,6 +14,7 @@ import {
   groupByFamily,
   valueOf,
 } from "@/lib/indicators";
+import { MAX_SYMBOLS, serializeSymbols } from "@/lib/compare";
 import { useWatchlist } from "@/lib/watchlist";
 
 // The at-a-glance columns: one or two per family.
@@ -77,6 +78,18 @@ const visible = computed(() => {
     );
 });
 
+const picked = ref<string[]>([]);
+
+function togglePick(symbol: string) {
+  picked.value = picked.value.includes(symbol)
+    ? picked.value.filter((item) => item !== symbol)
+    : [...picked.value, symbol].slice(-MAX_SYMBOLS);
+}
+
+function compareSelected() {
+  router.push({ path: "/compare", query: { symbols: serializeSymbols(picked.value) } });
+}
+
 function go(query: Record<string, string | undefined>) {
   router.replace({ query: { ...route.query, ...query } });
 }
@@ -135,6 +148,20 @@ onMounted(async () => {
         />
         My instruments only
       </label>
+      <button
+        type="button"
+        class="btn"
+        :class="picked.length >= 2 ? 'btn-primary' : ''"
+        :disabled="picked.length < 2"
+        :title="
+          picked.length < 2
+            ? `Tick two to ${MAX_SYMBOLS} tickers to compare them`
+            : `Compare ${picked.join(', ')}`
+        "
+        @click="compareSelected"
+      >
+        Compare ({{ picked.length }})
+      </button>
     </div>
 
     <nav class="flex flex-wrap gap-1 border-b border-line text-sm" aria-label="Indicator family">
@@ -167,6 +194,7 @@ onMounted(async () => {
       <table class="table whitespace-nowrap">
         <thead>
           <tr>
+            <th><span class="sr-only">Pick to compare</span></th>
             <th><span class="sr-only">Watch</span></th>
             <th :aria-sort="ariaSort('symbol')">
               <button type="button" @click="sortBy('symbol')">Ticker</button>
@@ -202,6 +230,14 @@ onMounted(async () => {
         </thead>
         <tbody>
           <tr v-for="row in visible" :key="`${row.symbol}|${row.settlement}`">
+            <td class="w-6">
+              <input
+                type="checkbox"
+                :checked="picked.includes(row.symbol)"
+                :aria-label="`Pick ${row.symbol} to compare`"
+                @change="togglePick(row.symbol)"
+              />
+            </td>
             <td class="w-6">
               <button
                 type="button"
@@ -252,7 +288,8 @@ onMounted(async () => {
     </div>
     <p class="text-xs text-ink-2">
       Latest traded bar per ticker ({{ visible.length }} of {{ rows.length }}). Click &varr; to
-      sort, and an underlined name for what the indicator means.
+      sort, and an underlined name for what the indicator means. Tick tickers and press Compare to
+      see them side by side.
     </p>
   </section>
 </template>
