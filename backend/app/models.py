@@ -4,6 +4,7 @@ from typing import Any, Protocol
 
 import pendulum
 import pydantic
+import sqlalchemy
 import sqlmodel
 from sqlmodel import _compat
 
@@ -51,6 +52,13 @@ class HasId(Protocol):
     """Any table model with an autoincrement primary key."""
 
     id: int | None
+
+
+class Owned(Protocol):
+    """A row that belongs to one user."""
+
+    id: int | None
+    user_id: int | None
 
 
 def require_id(model: HasId) -> int:
@@ -165,11 +173,55 @@ class CedearMappingRead(CedearMappingBase):
     updated_at: datetime.datetime
 
 
+class UserSettings(sqlmodel.SQLModel):
+    """Where a user's alerts and weekly summary go."""
+
+    telegram_chat_id: str | None = sqlmodel.Field(
+        default=None, description="Telegram chat the bot posts your alerts to (your user id)"
+    )
+    email_recipients: list[str] = sqlmodel.Field(
+        default_factory=list,
+        sa_column=sqlmodel.Column(sqlmodel.JSON, nullable=False, server_default="[]"),
+        description="Addresses for your alerts and summary; empty: your sign-in address",
+    )
+    weekly_summary: bool = sqlmodel.Field(
+        default=True, description="Email the weekly summary on Saturdays"
+    )
+
+
+class User(UserSettings, table=True):
+    """Someone who signs in to the user app with a Google account (through IAP)."""
+
+    id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    email: str = sqlmodel.Field(index=True, unique=True)
+    subject: str | None = sqlmodel.Field(
+        default=None, description="The Google account's stable id, from IAP"
+    )
+    created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
+
+
+class UserSettingsUpdate(sqlmodel.SQLModel):
+    telegram_chat_id: str | None = None
+    email_recipients: list[str] = []
+    weekly_summary: bool = True
+
+
+class UserRead(sqlmodel.SQLModel):
+    model_config = SQLMODEL_READ_CONFIG
+
+    id: int
+    email: str
+    telegram_chat_id: str | None
+    email_recipients: list[str]
+    weekly_summary: bool
+
+
 class SummaryTemplateRow(sqlmodel.SQLModel, table=True):
     """The weekly summary template edited in the web app (one row, JSON of
     ``app.summary.Template``), so the local app and the weekly job share it."""
 
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
     template: dict[str, Any] = sqlmodel.Field(
         default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
     )
@@ -213,6 +265,7 @@ class HoldingBase(sqlmodel.SQLModel):
 
 class Holding(HoldingBase, table=True):
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
     updated_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
@@ -252,6 +305,7 @@ class TradeBase(sqlmodel.SQLModel):
 
 class Trade(TradeBase, table=True):
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
 
 
 class TradeCreate(TradeBase):
@@ -269,6 +323,7 @@ class PortfolioPolicyRow(sqlmodel.SQLModel, table=True):
     ``app.holdings.Policy``), shared by the local app and the weekly job."""
 
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
     policy: dict[str, Any] = sqlmodel.Field(
         default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
     )
@@ -278,8 +333,11 @@ class PortfolioPolicyRow(sqlmodel.SQLModel, table=True):
 class StrategyRow(sqlmodel.SQLModel, table=True):
     """A strategy the user defined (JSON of ``app.strategies.InvestmentStrategy``)."""
 
+    __table_args__ = (sqlalchemy.Index("uq_strategyrow_user_key", "user_id", "key", unique=True),)
+
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
-    key: str = sqlmodel.Field(index=True, unique=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
+    key: str = sqlmodel.Field(index=True)
     strategy: dict[str, Any] = sqlmodel.Field(
         default_factory=dict, sa_column=sqlmodel.Column(sqlmodel.JSON)
     )
@@ -289,16 +347,28 @@ class StrategyRow(sqlmodel.SQLModel, table=True):
 class StrategyTrialRow(sqlmodel.SQLModel, table=True):
     """A distinct set of strategy rules that was backtested (for the deflated Sharpe ratio)."""
 
+    __table_args__ = (
+        sqlalchemy.Index(
+            "uq_strategytrialrow_user_fingerprint", "user_id", "fingerprint", unique=True
+        ),
+    )
+
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
-    fingerprint: str = sqlmodel.Field(index=True, unique=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
+    fingerprint: str = sqlmodel.Field(index=True)
     created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
 class StrategyIncubationRow(sqlmodel.SQLModel, table=True):
     """When a custom strategy's current rules were saved: its live track starts that day."""
 
+    __table_args__ = (
+        sqlalchemy.Index("uq_strategyincubationrow_user_key", "user_id", "key", unique=True),
+    )
+
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
-    key: str = sqlmodel.Field(index=True, unique=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
+    key: str = sqlmodel.Field(index=True)
     fingerprint: str
     started_on: datetime.date
     # A holdings strategy's starting weights (asset -> dollar value) on started_on, so the
@@ -323,6 +393,7 @@ class WatchedInstrument(WatchedInstrumentBase, table=True):
     """An instrument tracked on My instruments without holding or trading it."""
 
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
     added_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
 
 
@@ -379,6 +450,7 @@ class AlertRuleBase(sqlmodel.SQLModel):
 
 class AlertRule(AlertRuleBase, table=True):
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
     created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow)
     checked_at: datetime.datetime | None = None
     holding: list[str] = sqlmodel.Field(
@@ -418,6 +490,7 @@ class AlertEventBase(sqlmodel.SQLModel):
 
 class AlertEvent(AlertEventBase, table=True):
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
+    user_id: int | None = sqlmodel.Field(default=None, foreign_key="user.id", index=True)
     created_at: datetime.datetime = sqlmodel.Field(default_factory=utcnow, index=True)
 
 
@@ -426,3 +499,18 @@ class AlertEventRead(AlertEventBase):
 
     id: int
     created_at: datetime.datetime
+
+
+# Tables whose rows belong to one user (``user_id``); everything else is shared.
+OWNED_TABLES = (
+    "summarytemplaterow",
+    "holding",
+    "trade",
+    "portfoliopolicyrow",
+    "strategyrow",
+    "strategytrialrow",
+    "strategyincubationrow",
+    "watchedinstrument",
+    "alertrule",
+    "alertevent",
+)

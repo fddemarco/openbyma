@@ -17,18 +17,20 @@ fail() { echo "iap-oauth.sh: $*" >&2; echo "usage: PROJECT_ID=<project-id> REGIO
 MISSING=()
 for name in PROJECT_ID REGION; do [ -n "${!name:-}" ] || MISSING+=("$name"); done
 [ "${#MISSING[@]}" -eq 0 ] || fail "missing required variable(s): ${MISSING[*]}"
-SERVICE=openbyma # the Cloud Run service's name in app.tf; fixed, not an input
-IAP=(--project="$PROJECT_ID" --resource-type=cloud-run --region="$REGION" --service="$SERVICE")
+SERVICES=(openbyma openbyma-admin) # the user app and the admin app in app.tf; fixed, not inputs
+iap_flags() { echo --project="$PROJECT_ID" --resource-type=cloud-run --region="$REGION" --service="$1"; }
 
-gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(name)' >/dev/null ||
-  { echo "Cloud Run service $SERVICE not found in $REGION. Deploy first (publish a release), then run this."; exit 1; }
+for SERVICE in "${SERVICES[@]}"; do
+  gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(name)' >/dev/null ||
+    { echo "Cloud Run service $SERVICE not found in $REGION. Deploy first (publish a release), then run this."; exit 1; }
+done
 
 cat <<EOF
 
 == 1. Consent screen (skip if you already set it up)
 Open https://console.cloud.google.com/auth/overview?project=$PROJECT_ID and click Get started:
   - App name: OpenBYMA; support email and developer contact: your email.
-  - Audience: External. Leave it in Testing and add every WEB_ALLOWED_EMAILS address as a test user.
+  - Audience: External. Leave it in Testing and add every WEB_ALLOWED_EMAILS and ADMIN_EMAILS address as a test user.
 
 == 2. OAuth client
 Open https://console.cloud.google.com/auth/clients/create?project=$PROJECT_ID
@@ -61,15 +63,17 @@ trap 'rm -f "$SETTINGS"' EXIT
 printf 'accessSettings:\n  oauthSettings:\n    clientId: %s\n    clientSecret: %s\n' "$CLIENT_ID" "$CLIENT_SECRET" >"$SETTINGS"
 unset CLIENT_SECRET
 
-echo "== 4. Applying it to IAP on $SERVICE"
-gcloud iap settings set "$SETTINGS" "${IAP[@]}" >/dev/null
+for SERVICE in "${SERVICES[@]}"; do
+  echo "== 4. Applying it to IAP on $SERVICE"
+  # shellcheck disable=SC2046 # the flags are words without spaces
+  gcloud iap settings set "$SETTINGS" $(iap_flags "$SERVICE") >/dev/null
+  # shellcheck disable=SC2046
+  SET_ID="$(gcloud iap settings get $(iap_flags "$SERVICE") --format='value(accessSettings.oauthSettings.clientId)')"
+  if [ "$SET_ID" != "$CLIENT_ID" ]; then
+    echo "IAP on $SERVICE reports client ID '$SET_ID', not $CLIENT_ID. Check the output above for an error."
+    exit 1
+  fi
+done
 rm -f "$SETTINGS"
-
-SET_ID="$(gcloud iap settings get "${IAP[@]}" --format='value(accessSettings.oauthSettings.clientId)')"
-if [ "$SET_ID" = "$CLIENT_ID" ]; then
-  echo "Done. IAP now signs people in with $CLIENT_ID."
-  echo "Open the app in a private window: sign in with an allowed account and it loads (allow a couple of minutes)."
-else
-  echo "IAP reports client ID '$SET_ID', not $CLIENT_ID. Check the output above for an error."
-  exit 1
-fi
+echo "Done. IAP now signs people in with $CLIENT_ID on both apps."
+echo "Open each app in a private window: sign in with an allowed account and it loads (allow a couple of minutes)."

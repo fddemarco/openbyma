@@ -32,8 +32,3 @@ class GmailMailer:
         with smtplib.SMTP_SSL(self.host, self.port, context=context, timeout=30) as server:
             server.login(self.user, self.app_password)
             server.send_message(message)
-
-
-def recipients_from(user: str | None, configured: Sequence[str]) -> list[str]:
-    """Configured recipients, or the sending account itself."""
-    return list(configured) or ([user] if user else [])

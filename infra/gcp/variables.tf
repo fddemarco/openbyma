@@ -31,7 +31,7 @@ variable "image" {
 }
 
 variable "web_allowed_emails" {
-  description = "Comma-separated Google accounts allowed to open the app, e.g. \"you@gmail.com\"."
+  description = "Comma-separated Google accounts allowed to open the user app, e.g. \"you@gmail.com, friend@gmail.com\"."
   type        = string
   sensitive   = true # kept out of plan output, which shows up in the workflow's run summary
 
@@ -41,6 +41,24 @@ variable "web_allowed_emails" {
   }
 }
 
+variable "admin_emails" {
+  description = "Comma-separated Google accounts allowed to open the admin app (loads, dbt, the snapshot), e.g. \"you@gmail.com\"."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length([for e in split(",", var.admin_emails) : e if can(regex("^[^@,\\s]+@[^@,\\s]+$", trimspace(e)))]) > 0 && alltrue([for e in split(",", var.admin_emails) : trimspace(e) == "" || can(regex("^[^@,\\s]+@[^@,\\s]+$", trimspace(e)))])
+    error_message = "admin_emails must hold at least one email, separated by commas (repository variable ADMIN_EMAILS)."
+  }
+}
+
+variable "owner_email" {
+  description = "The Google account that gets the holdings, trades, alerts and strategies saved before the app had users. Empty: nobody (they stay hidden)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "database_url_secret" {
   description = "Secret Manager secret (made by bootstrap.sh) that holds the Neon connection string, DATABASE_URL."
   type        = string
@@ -48,23 +66,22 @@ variable "database_url_secret" {
 }
 
 variable "gmail_user" {
-  description = "Gmail account that sends the weekly summary email. Empty: no email. Its app password is the secret gmail_password_secret (bootstrap.sh)."
+  description = "Gmail account that sends the weekly summaries and alert emails. Empty: no email. Its app password is the secret gmail_password_secret (bootstrap.sh)."
   type        = string
   default     = ""
   sensitive   = true # kept out of plan output, which shows up in the workflow's run summary
-}
-
-variable "summary_recipients" {
-  description = "Comma-separated recipients of the weekly summary. Empty: gmail_user."
-  type        = string
-  default     = ""
-  sensitive   = true
 }
 
 variable "gmail_password_secret" {
   description = "Secret Manager secret (made by bootstrap.sh) with the Gmail app password."
   type        = string
   default     = "openbyma-gmail-app-password"
+}
+
+variable "telegram_token_secret" {
+  description = "Secret Manager secret (made by bootstrap.sh) with the Telegram bot token. Empty: no Telegram alerts."
+  type        = string
+  default     = ""
 }
 
 variable "weekly_schedule" {

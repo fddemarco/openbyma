@@ -1,6 +1,6 @@
 import functools
 import pathlib
-from typing import Annotated
+from typing import Annotated, Literal
 
 import pydantic
 import pydantic_settings
@@ -15,6 +15,9 @@ class Settings(pydantic_settings.BaseSettings):
     )
 
     data_dir: pathlib.Path = PROJECT_DIR / "data"
+    # The warehouse (DuckDB file, snapshot copy, dlt state); unset: DATA_DIR. The local user
+    # app keeps its own copy, since DuckDB allows one process per file.
+    warehouse_dir: pathlib.Path | None = None
     cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
     # Where `make trackio` serves the experiment dashboard; the Portfolio page links to it.
@@ -41,15 +44,28 @@ class Settings(pydantic_settings.BaseSettings):
     github_dispatch_token: str | None = None
     github_repository: str = "fddemarco/openbyma"
     github_workflow: str = "weekly.yml"
-    # Gmail account that sends the weekly summary, with an app password (not the account
-    # password). Recipients (comma-separated) default to the account itself.
+    # Gmail account that sends the weekly summary and alert emails, with an app password (not
+    # the account password). Each user picks their recipients in Settings.
     gmail_user: str | None = None
     gmail_app_password: str | None = None
-    summary_recipients: Annotated[list[str], pydantic_settings.NoDecode] = []
-    # Telegram bot that posts the alerts that fire (token from @BotFather) and the chat it
-    # posts to (your user id, or a group's id).
+    # Telegram bot that posts the alerts that fire (token from @BotFather); each user sets
+    # the chat it posts to in Settings.
     telegram_bot_token: str | None = None
-    telegram_chat_id: str | None = None
+    # Who is signed in. "local": everyone is LOCAL_USER_EMAIL (your laptop, never deployed).
+    # "iap": the Google account in the IAP header, verified against IAP_AUDIENCE.
+    auth_mode: Literal["local", "iap"] = "local"
+    iap_audience: str | None = None
+    local_user_email: str = "owner@localhost"
+    # The admin app turns away everyone else (IAP's allow-list is the first gate).
+    admin_emails: Annotated[list[str], pydantic_settings.NoDecode] = []
+    # Gets the holdings, trades, alerts and strategies saved before the app had users.
+    # Unset: LOCAL_USER_EMAIL with the local SQLite file; otherwise nobody until it is set.
+    owner_email: str | None = None
+    # Set by Cloud Run; the apps refuse to start in local mode there.
+    k_service: str | None = None
+    # A folder that stands in for the snapshot bucket, so the local user app can restore
+    # what the local admin app pushed. GCS_BUCKET and HF_DATASET win over it.
+    snapshot_folder: pathlib.Path | None = None
     # Public address of the web app; the weekly email links rules and strategies to it.
     app_url: str | None = None
     # When the API runs the daily chain (BYMA candles, dbt build, indicators) on BYMA trading
@@ -66,17 +82,35 @@ class Settings(pydantic_settings.BaseSettings):
             raise ValueError(f"DAILY_RUN_AT must be HH:MM, got {value!r}")
         return f"{int(hours):02d}:{int(minutes):02d}"
 
-    @pydantic.field_validator("data_dir")
+    @pydantic.field_validator("data_dir", "warehouse_dir")
     @classmethod
-    def _resolve_relative_to_project(cls, value: pathlib.Path) -> pathlib.Path:
-        return value if value.is_absolute() else (PROJECT_DIR / value).resolve()
+    def _resolve_relative_to_project(cls, value: pathlib.Path | None) -> pathlib.Path | None:
+        if value is None or value.is_absolute():
+            return value
+        return (PROJECT_DIR / value).resolve()
 
-    @pydantic.field_validator("summary_recipients", mode="before")
+    @pydantic.field_validator("admin_emails", mode="before")
     @classmethod
     def _split_addresses(cls, value: object) -> object:
         if isinstance(value, str):
-            return [address.strip() for address in value.split(",") if address.strip()]
+            return [address.strip().lower() for address in value.split(",") if address.strip()]
         return value
+
+    @pydantic.field_validator("snapshot_folder")
+    @classmethod
+    def _resolve_folder(cls, value: pathlib.Path | None) -> pathlib.Path | None:
+        if value is None or value.is_absolute():
+            return value
+        return (PROJECT_DIR / value).resolve()
+
+    def legacy_owner(self) -> str | None:
+        """Who gets the rows saved before the app had users: OWNER_EMAIL, else the local user
+        of a local SQLite file. A shared database (Neon) waits for OWNER_EMAIL, so a laptop
+        that starts first can't hand the data to its local user."""
+        if self.owner_email:
+            return self.owner_email.strip().lower()
+        local_file = self.auth_mode == "local" and not self.database_url
+        return self.local_user_email.strip().lower() if local_file else None
 
     def sqlite_path(self) -> pathlib.Path:
         return self.data_dir / "app.sqlite"
@@ -90,12 +124,18 @@ class Settings(pydantic_settings.BaseSettings):
                 return "postgresql+psycopg://" + self.database_url.removeprefix(prefix)
         return self.database_url
 
+    def warehouse_root(self) -> pathlib.Path:
+        return self.warehouse_dir or self.data_dir
+
     def snapshot_dir(self) -> pathlib.Path:
         """Local copy of the published snapshot (Parquet per table)."""
-        return self.data_dir / "snapshot"
+        return self.warehouse_root() / "snapshot"
 
     def duckdb_path(self) -> pathlib.Path:
-        return self.data_dir / "warehouse.duckdb"
+        return self.warehouse_root() / "warehouse.duckdb"
+
+    def dlt_dir(self) -> pathlib.Path:
+        return self.warehouse_root() / "dlt"
 
     def trackio_dir(self) -> pathlib.Path:
         return self.data_dir / "trackio"
@@ -105,4 +145,5 @@ class Settings(pydantic_settings.BaseSettings):
 def get_settings() -> Settings:
     settings = Settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    settings.warehouse_root().mkdir(parents=True, exist_ok=True)
     return settings

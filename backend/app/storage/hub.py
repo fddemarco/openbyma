@@ -2,6 +2,7 @@
 
 import logging
 import pathlib
+import shutil
 from typing import Protocol
 
 import huggingface_hub
@@ -60,3 +61,32 @@ class HuggingFaceHub:
         )
         self.api.super_squash_history(repo_id=self.repo_id, repo_type="dataset")
         log.info("Pushed the warehouse snapshot to %s", self.repo_id)
+
+
+class FolderHub:
+    """A folder on this machine standing in for the bucket: the local admin app pushes to
+    it and the local user app restores from it."""
+
+    def __init__(self, folder: pathlib.Path) -> None:
+        self.folder = folder
+
+    def pull(self, directory: pathlib.Path) -> None:
+        if not self.folder.is_dir():
+            log.info("%s doesn't exist yet: starting from an empty warehouse", self.folder)
+            return
+        for path in sorted(self.folder.glob("*/*.parquet")):
+            target = directory / path.relative_to(self.folder)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+
+    def push(self, directory: pathlib.Path, message: str) -> None:
+        staging = self.folder.with_name(self.folder.name + ".new")
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True)
+        for path in sorted(directory.glob("*/*.parquet")):
+            target = staging / path.relative_to(directory)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+        shutil.rmtree(self.folder, ignore_errors=True)
+        staging.rename(self.folder)
+        log.info("Pushed the warehouse snapshot to %s (%s)", self.folder, message)

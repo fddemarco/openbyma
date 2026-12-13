@@ -8,9 +8,9 @@ import sqlmodel
 from fastapi.testclient import TestClient
 
 from app import db, models, warehouse
-from app.routers import holdings as holdings_router
-from app.routers import strategies as strategies_router
-from app.routers import summary as summary_router
+from app.user_api.routers import holdings as holdings_router
+from app.user_api.routers import strategies as strategies_router
+from app.user_api.routers import summary as summary_router
 
 TODAY = pendulum.date(2026, 12, 8)
 DAYS = 300

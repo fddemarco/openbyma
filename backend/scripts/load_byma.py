@@ -8,14 +8,13 @@ writer process per file.
     uv run python -m scripts.load_byma yahoo --top 500 --budget-minutes 30
     uv run python -m scripts.load_byma cedears-sync
     uv run python -m scripts.load_byma indicators
-    uv run python -m scripts.load_byma alerts --send
-    uv run python -m scripts.load_byma summary --send
+
+Each user's alerts and weekly summary are in ``scripts.users``.
 """
 
 import datetime
 import logging
 import os
-import pathlib
 from typing import Annotated, Any
 
 import pydantic
@@ -23,18 +22,13 @@ import sqlmodel
 import typer
 
 from app import (
-    alerts,
     cedears,
-    config,
     db,
     etl,
-    holdings,
     logs,
     market,
     models,
     schedule,
-    strategies,
-    summary,
     warehouse,
 )
 from app.etl.sources import byma
@@ -117,23 +111,6 @@ def recovery_range(start: str | None, end: str | None) -> models.DateRange | Non
     )
 
 
-def configured_notifiers() -> list[alerts.Notifier]:
-    """Email (GMAIL_USER, GMAIL_APP_PASSWORD), Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)."""
-    settings = config.get_settings()
-    mailer = (
-        summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
-        if settings.gmail_user and settings.gmail_app_password
-        else None
-    )
-    return alerts.configured(
-        mailer,
-        summary.recipients_from(settings.gmail_user, settings.summary_recipients),
-        settings.telegram_bot_token,
-        settings.telegram_chat_id,
-        settings.app_url,
-    )
-
-
 def new_session() -> sqlmodel.Session:
     return sqlmodel.Session(db.get_engine())
 
@@ -162,11 +139,7 @@ def load(
         typer.echo(f"Pipeline {pipeline.name!r} (id {pipeline.id}) params={pipeline.params}")
         run_id = models.require_id(etl.create_run(session, pipeline, current_trigger(), recover))
 
-    # BYMA and indicators loads are followed by the alert check (sent where configured).
-    after = alerts.AfterLoadCheck(
-        new_session, warehouse.get_warehouse, market.NYSE.today, configured_notifiers()
-    )
-    etl.execute_run(run_id, refresh="drop_sources" if full_refresh else None, after=after)
+    etl.execute_run(run_id, refresh="drop_sources" if full_refresh else None)
 
     with sqlmodel.Session(db.get_engine()) as session:
         run = session.get(models.Run, run_id)
@@ -307,99 +280,20 @@ def daily(
     force: Annotated[bool, typer.Option(help="Run on a weekend or holiday too.")] = False,
     verbose: Verbose = False,
 ) -> None:
-    """The daily chain after the close: BYMA candles, dbt build, then indicators and the alert
-    check. For cron or Cloud Scheduler; the API runs it itself when DAILY_RUN_AT is set."""
+    """The daily chain after the close: BYMA candles, dbt build, then indicators. For cron or
+    Cloud Scheduler; the admin API runs it itself when DAILY_RUN_AT is set. Check the
+    alerts after it with ``scripts.users alerts --send``."""
     setup_logging(verbose)
     db.init_db()
     today = market.BYMA.today()
     if not force and not market.BYMA.is_trading_day(today):
         typer.echo(f"{today} is not a BYMA trading day: nothing to load (--force runs anyway).")
         return
-    after = alerts.AfterLoadCheck(
-        new_session, warehouse.get_warehouse, market.NYSE.today, configured_notifiers()
-    )
-    result = schedule.DailyChain(new_session, after=after).run()
+    result = schedule.DailyChain(new_session).run()
     for step in result.steps:
         typer.echo(f"{step.name}: {step.status} {step.detail}".rstrip())
     if not result.success:
         raise typer.Exit(1)
-
-
-@cli.command("alerts")
-def check_alerts(
-    send: Annotated[
-        bool,
-        typer.Option(
-            help="Send the alerts that fire by email (GMAIL_USER, GMAIL_APP_PASSWORD) "
-            "and Telegram (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)."
-        ),
-    ] = False,
-    verbose: Verbose = False,
-) -> None:
-    """Check the alert rules (edited on the Alerts page) against the loaded data."""
-    setup_logging(verbose)
-    db.init_db()
-    with sqlmodel.Session(db.get_engine()) as session:
-        rules = alerts.AlertStore(session).rules()
-        fired = alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
-    for event in fired:
-        typer.echo(event.message)
-    typer.echo(f"{len(fired)} alerts fired from {sum(rule.enabled for rule in rules)} rules")
-    if send and fired:
-        sent, delivered = alerts.send(fired, rules, configured_notifiers())
-        typer.echo(f"sent {sent} alerts by {', '.join(delivered) or 'no channel'}")
-
-
-@cli.command("summary")
-def weekly_summary(
-    send: Annotated[bool, typer.Option(help="Email it (GMAIL_USER, GMAIL_APP_PASSWORD).")] = False,
-    out: Annotated[
-        pathlib.Path | None, typer.Option(help="Also write the HTML to this file.")
-    ] = None,
-    verbose: Verbose = False,
-) -> None:
-    """Fill the saved summary template (edited on the Summary page) and print or send it."""
-    setup_logging(verbose)
-    db.init_db()
-    settings = config.get_settings()
-    with sqlmodel.Session(db.get_engine()) as session:
-        if send:
-            alerts.run_checks(session, warehouse.get_warehouse(), market.NYSE.today())
-        spec = summary.TemplateStore(session).load()
-        mapping = list(session.exec(sqlmodel.select(models.CedearMapping)).all())
-        book = holdings.load_book(session)
-        playbook = strategies.StrategyStore(session).all()
-        alerts.StrategyChecker(
-            session, warehouse.get_warehouse(), market.NYSE.today()
-        ).track_builtin()
-        incubations = strategies.IncubationStore(session).started()
-        starting_weights = strategies.IncubationStore(session).weights()
-        alert_events = alerts.for_email(session)
-    filled = summary.SummaryBuilder(
-        warehouse.get_warehouse(),
-        mapping,
-        market.NYSE.today(),
-        book,
-        playbook,
-        settings.app_url,
-        incubations,
-        alert_events,
-        starting_weights,
-    )
-    rendered = summary.render(filled.build(spec))
-    if out:
-        out.write_text(rendered.html)
-    typer.echo(rendered.text)
-    typer.echo(f"{rendered.words} words, about {rendered.minutes} minutes to read")
-    if not send:
-        return
-    recipients = summary.recipients_from(settings.gmail_user, settings.summary_recipients)
-    if not (settings.gmail_user and settings.gmail_app_password and recipients):
-        typer.echo("GMAIL_USER and GMAIL_APP_PASSWORD are not set: not sent", err=True)
-        raise typer.Exit(1)
-    mailer = summary.GmailMailer(settings.gmail_user, settings.gmail_app_password)
-    mailer.send(rendered.subject, rendered.html, rendered.text, recipients)
-    typer.echo(f"sent to {', '.join(recipients)}")
 
 
 if __name__ == "__main__":

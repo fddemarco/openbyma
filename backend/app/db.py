@@ -29,6 +29,7 @@ def init_db(engine: sqlalchemy.Engine | None = None) -> None:
     engine = engine or get_engine()
     sqlmodel.SQLModel.metadata.create_all(engine)
     add_missing_columns(engine)
+    sync_indexes(engine)
     add_missing_enum_values(engine)
 
 
@@ -111,6 +112,45 @@ def add_missing_columns(
                 log.info("Added column %s.%s to %s", table.name, column.name, engine.url)
 
 
+def sync_indexes(engine: sqlalchemy.Engine, metadata: sqlalchemy.MetaData | None = None) -> None:
+    """Create the indexes the models gained since the database was created, and drop an
+    index that was unique but no longer is (a key unique per user, not across users), so
+    ``create_all`` can make it again. Not a migration tool either: indexes only."""
+    existing = sqlalchemy.inspect(engine)
+    with engine.begin() as connection:
+        for table in (metadata or sqlmodel.SQLModel.metadata).sorted_tables:
+            if not existing.has_table(table.name):
+                continue
+            present = {index["name"]: index for index in existing.get_indexes(table.name)}
+            for index in table.indexes:
+                found = present.get(index.name or "")
+                if found is not None and bool(found["unique"]) != bool(index.unique):
+                    connection.execute(sqlalchemy.text(f'DROP INDEX "{index.name}"'))
+                    log.info("Dropped index %s to make it again", index.name)
+                    found = None
+                if found is None:
+                    index.create(connection)
+                    log.info("Created index %s on %s", index.name, table.name)
+
+
+def claim_unowned(session: sqlmodel.Session, user_id: int) -> int:
+    """Give rows saved before the app had users (``user_id`` empty) to ``user_id``.
+
+    Returns how many rows changed hands.
+    """
+    claimed = 0
+    for name in models.OWNED_TABLES:
+        table = sqlmodel.SQLModel.metadata.tables[name]
+        statement = (
+            sqlalchemy.update(table).where(table.c.user_id.is_(None)).values(user_id=user_id)
+        )
+        claimed += session.connection().execute(statement).rowcount
+    session.commit()
+    if claimed:
+        log.info("Gave %d rows saved before sign-in to user %d", claimed, user_id)
+    return claimed
+
+
 def enum_statements(metadata: sqlalchemy.MetaData) -> list[str]:
     """``ALTER TYPE`` statements that give each native enum every value its model has."""
     found: dict[str, list[str]] = {}
@@ -137,6 +177,15 @@ def add_missing_enum_values(
     with engine.begin() as connection:
         for statement in enum_statements(metadata or sqlmodel.SQLModel.metadata):
             connection.execute(sqlalchemy.text(statement))
+
+
+def owned[T: models.Owned](
+    session: sqlmodel.Session, model: type[T], row_id: int, user_id: int
+) -> T | None:
+    """Row ``row_id`` of ``model`` if it belongs to ``user_id``; someone else's row is
+    reported missing, the same as one that doesn't exist."""
+    row = session.get(model, row_id)
+    return row if row is not None and row.user_id == user_id else None
 
 
 def get_session() -> Iterator[sqlmodel.Session]:

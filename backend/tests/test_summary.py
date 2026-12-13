@@ -12,8 +12,8 @@ import pytest
 import typer.testing
 from fastapi.testclient import TestClient
 
-from app import summary, warehouse
-from app.routers import summary as summary_router
+from app import config, summary, warehouse
+from app.user_api.routers import summary as summary_router
 
 TODAY = pendulum.date(2026, 12, 8)
 DAYS = 260
@@ -227,7 +227,7 @@ def test_send_needs_gmail(seeded: TestClient) -> None:
 
 
 def test_send_mails_the_saved_template(seeded: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GMAIL_USER", "me@example.com")
+    monkeypatch.setenv("GMAIL_USER", "sender@example.com")
     from app.config import get_settings
 
     get_settings.cache_clear()
@@ -235,10 +235,11 @@ def test_send_mails_the_saved_template(seeded: TestClient, monkeypatch: pytest.M
     app_of(seeded).dependency_overrides[summary_router.get_mailer] = lambda: mailer
     options = seeded.get("/api/summary/options").json()
     assert options["mail_configured"] is True
-    assert options["recipients"] == ["me@example.com"]
+    assert options["recipients"] == [get_settings().local_user_email], "your sign-in address"
     assert "forward_pe" in options["metrics"]
+    seeded.put("/api/me/settings", json={"email_recipients": ["inbox@example.com"]})
     result = seeded.post("/api/summary/send").json()
-    assert result["recipients"] == ["me@example.com"]
+    assert result["recipients"] == ["inbox@example.com"]
     (sent,) = mailer.sent
     assert sent.subject == result["subject"]
     assert "<html>" in sent.html and "Notable movers" in sent.text
@@ -261,28 +262,27 @@ def test_profiles_match_in_order() -> None:
 def test_cli_prints_the_summary_and_refuses_to_send_without_gmail(
     client: TestClient, tmp_path: pathlib.Path
 ) -> None:
-    from scripts import load_byma
+    from scripts import users as users_cli
 
     seed_warehouse()
     runner = typer.testing.CliRunner()
     out = tmp_path / "summary.html"
-    printed = runner.invoke(load_byma.cli, ["summary", "--out", str(out)])
+    email = config.get_settings().local_user_email
+    printed = runner.invoke(users_cli.cli, ["summary", "--user", email, "--out", str(out)])
     assert printed.exit_code == 0, printed.output
     assert "Notable movers" in printed.output
     assert "<html>" in out.read_text()
-    refused = runner.invoke(load_byma.cli, ["summary", "--send"])
+    refused = runner.invoke(users_cli.cli, ["summary", "--send"])
     assert refused.exit_code == 1
+    unknown = runner.invoke(users_cli.cli, ["summary", "--user", "nobody@example.com"])
+    assert unknown.exit_code != 0
 
 
-def test_recipients_are_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.config import Settings
-
-    monkeypatch.setenv("SUMMARY_RECIPIENTS", "a@example.com, b@example.com")
-    assert Settings().summary_recipients == ["a@example.com", "b@example.com"]
-    monkeypatch.setenv("SUMMARY_RECIPIENTS", "")
-    assert summary.recipients_from("me@example.com", Settings().summary_recipients) == [
-        "me@example.com"
-    ]
+def test_admin_emails_are_comma_separated_and_lowercase(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADMIN_EMAILS", "A@example.com, b@example.com")
+    assert config.Settings().admin_emails == ["a@example.com", "b@example.com"]
+    monkeypatch.setenv("ADMIN_EMAILS", "")
+    assert config.Settings().admin_emails == []
 
 
 def test_email_colors_come_from_the_identity_palette() -> None:

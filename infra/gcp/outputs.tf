@@ -1,6 +1,11 @@
 output "app_url" {
-  description = "The app (sign in with an allowed Google account)."
+  description = "The user app (sign in with an allowed Google account)."
   value       = google_cloud_run_v2_service.app.uri
+}
+
+output "admin_url" {
+  description = "The admin app (sign in with an admin's Google account)."
+  value       = google_cloud_run_v2_service.admin.uri
 }
 
 output "image_repository" {

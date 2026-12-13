@@ -2,7 +2,7 @@
 (no language model), rendered as an email and sent through Gmail."""
 
 from app.summary.builder import SummaryBuilder
-from app.summary.mail import GmailMailer, Mailer, recipients_from
+from app.summary.mail import GmailMailer, Mailer
 from app.summary.render import (
     PALETTE,
     WORDS_PER_MINUTE,
@@ -70,7 +70,6 @@ __all__ = [
     "Threshold",
     "default_template",
     "profile_for",
-    "recipients_from",
     "render",
     "with_new_sections",
 ]

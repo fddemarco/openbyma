@@ -6,7 +6,7 @@ from typing import Protocol
 
 import httpx
 
-from app import models, summary
+from app import models, summary, users
 from app.alerts import notify
 
 log = logging.getLogger(__name__)
@@ -85,6 +85,36 @@ def configured(
     if telegram_token and telegram_chat_id:
         notifiers.append(TelegramNotifier(telegram_token, telegram_chat_id, app_url))
     return notifiers
+
+
+class Outbox(Protocol):
+    def for_user(self, user: models.User) -> list[Notifier]:
+        """The channels that reach this user."""
+        ...
+
+
+class Channels:
+    """The app's senders (the Gmail account, the Telegram bot), sending to where each user
+    asked in Settings."""
+
+    def __init__(
+        self,
+        mailer: summary.Mailer | None,
+        telegram_token: str | None,
+        app_url: str | None = None,
+    ) -> None:
+        self.mailer = mailer
+        self.telegram_token = telegram_token
+        self.app_url = app_url
+
+    def for_user(self, user: models.User) -> list[Notifier]:
+        return configured(
+            self.mailer,
+            users.recipients(user),
+            self.telegram_token,
+            user.telegram_chat_id,
+            self.app_url,
+        )
 
 
 def deliver(events: list[models.AlertEventRead], notifiers: Sequence[Notifier]) -> list[str]:

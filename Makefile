@@ -1,9 +1,15 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks precommit dev dev-api dev-web test test-api test-web coverage test-live lint fmt gen-api build clean dbt-build byma-candles daily yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
+.PHONY: help install hooks precommit dev dev-admin-api dev-user-api dev-admin-web dev-user-web test test-api test-web coverage test-live lint fmt gen-api build clean dbt-build byma-candles daily yahoo cedears-sync seed pull-data push-data indicators trackio infra-check
 
 API_PORT ?= 8000
+USER_API_PORT ?= 8001
 WEB_PORT ?= 5173
-export API_PORT
+USER_WEB_PORT ?= 5174
+export API_PORT USER_API_PORT
+# Locally the admin app publishes the warehouse to this folder and the user app restores it at
+# start (GCS_BUCKET or HF_DATASET in .env win over it).
+SNAPSHOT_FOLDER ?= data/published
+export SNAPSHOT_FOLDER
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -20,14 +26,21 @@ hooks: ## Install the pre-commit / pre-push git hooks
 precommit: ## Run every pre-commit hook on all files
 	cd backend && uv run pre-commit run --all-files
 
-dev: ## Run API and UI together (Ctrl+C stops both)
-	@$(MAKE) -j2 --no-print-directory dev-api dev-web
+dev: ## Run both apps, API and UI (admin :5173, user :5174; Ctrl+C stops all)
+	@$(MAKE) -j4 --no-print-directory dev-admin-api dev-user-api dev-admin-web dev-user-web
 
-dev-api: ## Run the FastAPI server with reload
-	cd backend && uv run uvicorn app.main:app --reload --port $(API_PORT)
+dev-admin-api: ## Run the admin API (loads, dbt, sync, CEDEAR mapping) with reload
+	cd backend && uv run uvicorn app.admin_api.main:app --reload --port $(API_PORT)
 
-dev-web: ## Run the Vite dev server (proxies /api to the API)
-	cd frontend && pnpm dev --port $(WEB_PORT)
+dev-user-api: ## Run the user API on its own warehouse copy, restored from SNAPSHOT_FOLDER
+	cd backend && WAREHOUSE_DIR=data/user RESTORE_ON_STARTUP=true \
+	  uv run uvicorn app.user_api.main:app --reload --port $(USER_API_PORT)
+
+dev-admin-web: ## Run the admin UI's Vite dev server (proxies /api to the admin API)
+	cd frontend && pnpm dev:admin --port $(WEB_PORT)
+
+dev-user-web: ## Run the user UI's Vite dev server (proxies /api to the user API)
+	cd frontend && pnpm dev --port $(USER_WEB_PORT)
 
 test: test-api test-web ## Run all tests
 
@@ -60,31 +73,31 @@ gen-api: ## Regenerate the typed frontend API client from FastAPI's OpenAPI sche
 build: ## Production build of the frontend
 	cd frontend && pnpm build
 
-dbt-build: ## Run dbt build directly (stop `make dev-api` first: DuckDB is single-writer)
+dbt-build: ## Run dbt build directly (stop `make dev-admin-api` first: DuckDB is single-writer)
 	cd backend && uv run dbt build --project-dir ../transform --profiles-dir ../transform
 
-byma-candles: ## Load BYMA candles (stop dev-api first), e.g. ARGS="--symbols GGAL --resolution D,5"
+byma-candles: ## Load BYMA candles (stop dev-admin-api first), e.g. ARGS="--symbols GGAL --resolution D,5"
 	cd backend && uv run python -m scripts.load_byma candles $(ARGS)
 
-daily: ## The daily chain: BYMA candles, dbt build, indicators (stop dev-api first; skips non-trading days)
-	cd backend && uv run python -m scripts.load_byma daily $(ARGS)
+daily: ## The daily chain: BYMA candles, dbt build, indicators, then everyone's alerts (stop the APIs first; skips non-trading days)
+	cd backend && uv run python -m scripts.load_byma daily $(ARGS) && uv run python -m scripts.users alerts --send
 
-yahoo: ## Load Yahoo US candles, fundamentals and earnings (stop dev-api first), e.g. ARGS="--top 100"
+yahoo: ## Load Yahoo US candles, fundamentals and earnings (stop dev-admin-api first), e.g. ARGS="--top 100"
 	cd backend && uv run python -m scripts.load_byma yahoo $(ARGS)
 
 seed: ## Create the default pipelines that are missing (byma-candles, yahoo-market, indicators)
 	cd backend && uv run python -m scripts.load_byma seed
 
-pull-data: ## Replace the local warehouse with the Hugging Face snapshot (stop dev-api first)
+pull-data: ## Replace the local warehouse with the Hugging Face snapshot (stop dev-admin-api first)
 	cd backend && uv run python -m scripts.sync_data pull
 
-push-data: ## Publish the local warehouse to the Hugging Face snapshot (stop dev-api first)
+push-data: ## Publish the local warehouse to the Hugging Face snapshot (stop dev-admin-api first)
 	cd backend && uv run python -m scripts.sync_data push
 
-cedears-sync: ## Map CEDEARs to US tickers and infer ratios (stop dev-api first)
+cedears-sync: ## Map CEDEARs to US tickers and infer ratios (stop dev-admin-api first)
 	cd backend && uv run python -m scripts.load_byma cedears-sync
 
-indicators: ## Rebuild analytics.indicators from the dbt marts (stop dev-api first; run dbt-build before)
+indicators: ## Rebuild analytics.indicators from the dbt marts (stop dev-admin-api first; run dbt-build before)
 	cd backend && uv run python -m scripts.load_byma indicators $(ARGS)
 
 trackio: ## Serve the trackio dashboard of portfolio experiments (http://localhost:7860)
