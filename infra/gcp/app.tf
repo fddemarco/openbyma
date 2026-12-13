@@ -158,10 +158,6 @@ resource "google_cloud_run_v2_service" "admin" {
         }
       }
       env {
-        name  = "ADMIN_EMAILS" # checked again by the app, behind IAP's own allow-list
-        value = var.admin_emails
-      }
-      env {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
@@ -246,13 +242,6 @@ resource "google_cloud_run_v2_service" "app" {
             secret  = data.google_secret_manager_secret.database_url.secret_id
             version = "latest"
           }
-        }
-      }
-      dynamic "env" {
-        for_each = var.owner_email != "" ? [var.owner_email] : []
-        content {
-          name  = "OWNER_EMAIL" # gets the data saved before the app had users
-          value = env.value
         }
       }
       dynamic "env" {

@@ -2,13 +2,13 @@
 
 ```
 app/
-  admin_api/       the admin app: create_app(), api_router() (every route behind access.require_admin,
-                   ADMIN_EMAILS), main.py (`uvicorn app.admin_api.main:app`), routers/ (pipelines, runs,
+  admin_api/       the admin app: create_app(), api_router() (every route behind access.require_admin: a
+                   verified caller; the admin role is IAP's IAM binding), main.py (`uvicorn app.admin_api.main:app`), routers/ (pipelines, runs,
                    data, calendar, transform, sync, schedule, cedears mapping). Never imports user data.
   user_api/        the user app: create_app(), api_router() (every route behind access.current_user),
                    main.py (`uvicorn app.user_api.main:app`), routers/ (me, holdings, instruments, alerts,
-                   strategies, summary, signals, indicators, search, spreads, portfolio). At start: claims
-                   rows saved before users (OWNER_EMAIL), restores its warehouse copy (RESTORE_ON_STARTUP)
+                   strategies, summary, signals, indicators, search, spreads, portfolio). At start: gives a
+                   local SQLite file's rows saved before users to LOCAL_USER_EMAIL, restores its warehouse copy (RESTORE_ON_STARTUP)
   web/             shared by both apps: new_app() (CORS + unauthenticated /api/health), finish()
                    (mount the API and the built UI)
   identity/        who is calling: Authenticator protocol, IapAuthenticator (verifies IAP's ES256 JWT:
@@ -17,7 +17,7 @@ app/
   users/           User rows (one per Google account, first subject kept) and their settings (Telegram
                    chat, email recipients, weekly summary on/off); recipients(); claim_legacy_rows()
   config.py        Settings (env / ../.env): DATA_DIR, WAREHOUSE_DIR, CORS_ORIGINS, LOG_LEVEL, AUTH_MODE,
-                   IAP_AUDIENCE, LOCAL_USER_EMAIL, ADMIN_EMAILS, OWNER_EMAIL, SNAPSHOT_FOLDER
+                   IAP_AUDIENCE, LOCAL_USER_EMAIL, SNAPSHOT_FOLDER
   config.py        also DATABASE_URL (Neon), GCS_BUCKET / WEEKLY_JOB, HF_DATASET / HF_TOKEN,
                    GITHUB_DISPATCH_TOKEN, STATIC_DIR (built UI served at /), RESTORE_ON_STARTUP
   db.py            app DB engine (SQLite, or Postgres/Neon from DATABASE_URL), get_session, init_db

@@ -30,33 +30,26 @@ variable "image" {
   type        = string
 }
 
-variable "web_allowed_emails" {
-  description = "Comma-separated Google accounts allowed to open the user app, e.g. \"you@gmail.com, friend@gmail.com\"."
+variable "user_access" {
+  description = "Who may open the user app (IAP's role on that service), comma-separated: Google accounts (you@gmail.com), Google Groups (group:friends@googlegroups.com) or domains (domain:example.com)."
   type        = string
   sensitive   = true # kept out of plan output, which shows up in the workflow's run summary
 
   validation {
-    condition     = length([for e in split(",", var.web_allowed_emails) : e if can(regex("^[^@,\\s]+@[^@,\\s]+$", trimspace(e)))]) > 0 && alltrue([for e in split(",", var.web_allowed_emails) : trimspace(e) == "" || can(regex("^[^@,\\s]+@[^@,\\s]+$", trimspace(e)))])
-    error_message = "web_allowed_emails must hold at least one email, separated by commas (repository variable WEB_ALLOWED_EMAILS)."
+    condition     = length([for e in split(",", var.user_access) : e if trimspace(e) != ""]) > 0 && alltrue([for e in split(",", var.user_access) : trimspace(e) == "" || can(regex("^((user:|group:)?[^@,\\s:]+@[^@,\\s:]+|domain:[^@,\\s:]+\\.[^@,\\s:]+)$", trimspace(e)))])
+    error_message = "user_access must hold at least one entry, separated by commas: an email, group:<group email> or domain:<domain> (repository variable USER_ACCESS)."
   }
 }
 
-variable "admin_emails" {
-  description = "Comma-separated Google accounts allowed to open the admin app (loads, dbt, the snapshot), e.g. \"you@gmail.com\"."
+variable "admin_access" {
+  description = "Who may open the admin app (loads, dbt, the snapshot), in the same form as user_access. Being let in by IAP is what makes someone an admin."
   type        = string
-  sensitive   = true
+  sensitive   = true # kept out of plan output, which shows up in the workflow's run summary
 
   validation {
-    condition     = length([for e in split(",", var.admin_emails) : e if can(regex("^[^@,\\s]+@[^@,\\s]+$", trimspace(e)))]) > 0 && alltrue([for e in split(",", var.admin_emails) : trimspace(e) == "" || can(regex("^[^@,\\s]+@[^@,\\s]+$", trimspace(e)))])
-    error_message = "admin_emails must hold at least one email, separated by commas (repository variable ADMIN_EMAILS)."
+    condition     = length([for e in split(",", var.admin_access) : e if trimspace(e) != ""]) > 0 && alltrue([for e in split(",", var.admin_access) : trimspace(e) == "" || can(regex("^((user:|group:)?[^@,\\s:]+@[^@,\\s:]+|domain:[^@,\\s:]+\\.[^@,\\s:]+)$", trimspace(e)))])
+    error_message = "admin_access must hold at least one entry, separated by commas: an email, group:<group email> or domain:<domain> (repository variable ADMIN_ACCESS)."
   }
-}
-
-variable "owner_email" {
-  description = "The Google account that gets the holdings, trades, alerts and strategies saved before the app had users. Empty: nobody (they stay hidden)."
-  type        = string
-  default     = ""
-  sensitive   = true
 }
 
 variable "database_url_secret" {

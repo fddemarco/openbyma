@@ -14,7 +14,7 @@ os.environ.setdefault("DO_NOT_TRACK", "1")
 os.environ.setdefault("DBT_SEND_ANONYMOUS_USAGE_STATS", "false")
 # The Makefile exports SNAPSHOT_FOLDER for the dev servers, and a shell may carry the deployed
 # apps' settings; tests choose their own storage and identity.
-for name in ("SNAPSHOT_FOLDER", "WAREHOUSE_DIR", "AUTH_MODE", "IAP_AUDIENCE", "ADMIN_EMAILS"):
+for name in ("SNAPSHOT_FOLDER", "WAREHOUSE_DIR", "AUTH_MODE", "IAP_AUDIENCE"):
     os.environ.pop(name, None)
 
 
