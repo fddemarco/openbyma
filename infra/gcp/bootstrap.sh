@@ -219,10 +219,9 @@ None of these are secrets. Add each one:
   GCP_WIF_PROVIDER     projects/$NUMBER/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER
   GCP_DEPLOYER_SA      $SA
   TF_STATE_BUCKET      $BUCKET
-  WEB_ALLOWED_EMAILS   <the Google accounts that may open the user app, comma-separated, e.g. you@gmail.com>
-  ADMIN_EMAILS         <the Google accounts that may open the admin app, comma-separated, e.g. you@gmail.com>
+  USER_ACCESS          <who may open the user app, comma-separated: you@gmail.com, group:<group email>, domain:<domain>>
+  ADMIN_ACCESS         <who may open the admin app, in the same form, e.g. you@gmail.com>
   GCP_REGION           $REGION
-  OWNER_EMAIL          <optional: the account that gets the data saved before the app had users>
   GMAIL_USER           <optional: the Gmail account that sends summaries and alerts; needs the secret above>
   TELEGRAM_TOKEN_SECRET <optional: $TELEGRAM_SECRET, if you entered a Telegram bot token>
 

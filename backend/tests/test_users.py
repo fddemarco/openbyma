@@ -7,9 +7,11 @@ import fastapi
 import pytest
 import sqlalchemy
 import sqlmodel
+import typer.testing
 from fastapi import testclient
 
 from app import admin_api, config, db, identity, models, user_api, users
+from app.admin_api import access
 
 USER_HEADER = "x-test-user"
 ANA = {USER_HEADER: "ana@example.com"}
@@ -130,37 +132,33 @@ def test_an_address_stays_with_its_first_google_account(two_users: testclient.Te
     assert two_users.get("/api/me", headers=other).status_code == 403
 
 
-def test_only_admins_use_the_admin_routes(
-    two_users: testclient.TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("AUTH_MODE", "iap")
-    monkeypatch.setenv("IAP_AUDIENCE", "/projects/1/locations/r/services/s")
-    monkeypatch.setenv("ADMIN_EMAILS", "Ana@example.com")
-    config.get_settings.cache_clear()
-    try:
-        assert two_users.get("/api/pipelines", headers=ANA).status_code == 200
-        assert two_users.get("/api/pipelines", headers=BRUNO).status_code == 403
-        assert two_users.post("/api/transform/run", headers=BRUNO).status_code == 403
-        assert two_users.post("/api/sync/push", headers=BRUNO).status_code == 403
-        assert two_users.get("/api/holdings", headers=BRUNO).status_code == 200
-    finally:
-        monkeypatch.delenv("AUTH_MODE")
-        config.get_settings.cache_clear()
+def test_the_admin_app_admits_whoever_iap_let_in(two_users: testclient.TestClient) -> None:
+    """Being an admin is IAP's role on the admin service: no second list in the app, but no
+    verified token, no access."""
+    assert two_users.get("/api/pipelines").status_code == 401
+    assert two_users.post("/api/transform/run").status_code == 401
+    assert two_users.get("/api/pipelines", headers=ANA).status_code == 200
+    caller = identity.Identity(email="ana@example.com")
+    assert access.require_admin(caller) is caller
 
 
-def test_no_admin_list_means_no_admin(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.admin_api import access
+def test_claim_gives_the_old_rows_to_one_account_once(client: testclient.TestClient) -> None:
+    from scripts import users as users_cli
 
-    monkeypatch.setenv("AUTH_MODE", "iap")
-    monkeypatch.setenv("ADMIN_EMAILS", "")
-    config.get_settings.cache_clear()
-    try:
-        with pytest.raises(fastapi.HTTPException) as refused:
-            access.require_admin(identity.Identity(email="ana@example.com"))
-        assert refused.value.status_code == 403
-    finally:
-        monkeypatch.delenv("AUTH_MODE")
-        config.get_settings.cache_clear()
+    with sqlmodel.Session(db.get_engine()) as session:
+        session.add(models.Holding(symbol="GGAL", sleeve="local_stocks", quantity=1))
+        session.commit()
+    runner = typer.testing.CliRunner()
+    first = runner.invoke(users_cli.cli, ["claim", "Owner@Example.com"])
+    assert first.exit_code == 0, first.output
+    assert "gave 1 rows to owner@example.com" in first.output
+    again = runner.invoke(users_cli.cli, ["claim", "someone@example.com"])
+    assert "gave 0 rows" in again.output
+    with sqlmodel.Session(db.get_engine()) as session:
+        owner = users.UserStore(session).by_email("owner@example.com")
+        assert owner is not None
+        held = session.exec(sqlmodel.select(models.Holding)).one()
+        assert held.user_id == owner.id
 
 
 def test_rows_saved_before_sign_in_go_to_the_owner(tmp_path: Path) -> None:
@@ -231,15 +229,11 @@ def test_the_real_apps_do_not_serve_each_other_s_routes() -> None:
     assert "/api/holdings" in user_paths and "/api/holdings" not in admin_paths
 
 
-def test_a_shared_database_waits_for_owner_email() -> None:
+def test_only_a_local_file_hands_old_rows_to_the_local_user() -> None:
     local_file = config.Settings(local_user_email="Me@Example.com")
     assert local_file.legacy_owner() == "me@example.com"
     shared = config.Settings(database_url="postgresql://neon/db")
     assert shared.legacy_owner() is None, "a laptop must not hand Neon's data to its local user"
-    assert (
-        config.Settings(database_url="postgresql://neon/db", owner_email="A@x.com").legacy_owner()
-        == "a@x.com"
-    )
     assert config.Settings(auth_mode="iap").legacy_owner() is None
 
 

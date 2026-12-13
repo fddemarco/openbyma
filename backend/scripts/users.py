@@ -4,6 +4,7 @@ after the loads). Data loads are in ``scripts.load_byma``.
     uv run python -m scripts.users alerts --send
     uv run python -m scripts.users summary --send
     uv run python -m scripts.users summary --user you@example.com --out summary.html
+    uv run python -m scripts.users claim you@example.com
 """
 
 import logging
@@ -163,6 +164,20 @@ def weekly_summary(
                 failed += 1
     if failed:
         raise typer.Exit(1)
+
+
+@cli.command("claim")
+def claim(
+    email: Annotated[str, typer.Argument(help="The Google account that gets the rows.")],
+    verbose: Verbose = False,
+) -> None:
+    """Give the holdings, trades, alerts and strategies saved before the app had users to one
+    account, once. Run it against the shared database (DATABASE_URL); later runs find nothing."""
+    setup_logging(verbose)
+    db.init_db()
+    with sqlmodel.Session(db.get_engine()) as session:
+        moved = users.claim_legacy_rows(session, email.strip().lower())
+    typer.echo(f"gave {moved} rows to {email.strip().lower()}")
 
 
 if __name__ == "__main__":

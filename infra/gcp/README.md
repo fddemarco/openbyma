@@ -29,9 +29,10 @@ steps the GitHub weekly workflow ran).
 - **Two apps, kept apart:** `openbyma` (the user app: each person's holdings, trades, alerts, strategies, summary,
   Settings) and `openbyma-admin` (loads, dbt, Data sync, Recover, the CEDEAR mapping). They run different code (the
   user app has no load, dbt or sync routes and the admin app none that read users' data), as different service
-  accounts, behind different IAP allow-lists (`WEB_ALLOWED_EMAILS`, `ADMIN_EMAILS`). Each app verifies IAP's signed
-  header against its own audience, so a token for one is refused by the other; the admin app also refuses any account
-  outside `ADMIN_EMAILS`. The user app may only read the snapshot bucket and can't start the job.
+  accounts, behind different IAP allow-lists (`USER_ACCESS`, `ADMIN_ACCESS`). Being let into the admin app by IAP (the
+  `roles/iap.httpsResourceAccessor` binding on that service) is what makes someone an admin; there is no second list
+  in the app. Each app verifies IAP's signed header against its own audience, so a token for one is refused by the
+  other. The user app may only read the snapshot bucket and can't start the job.
 - **Admin app:** Cloud Run service `openbyma-admin`, at most one instance (DuckDB has one writer, and the warehouse lives in the
   instance's in-memory disk). It scales to zero; on start it restores the warehouse from the snapshot bucket, so the
   first page after a pause waits for that. Pipelines, dbt and the Data sync buttons work as locally; a load started from
@@ -39,7 +40,8 @@ steps the GitHub weekly workflow ran).
   (`cpu_idle = false`) so pipelines running as background tasks aren't throttled.
 - **User app:** Cloud Run service `openbyma`, at most one instance. On start it restores its own copy of the warehouse
   from the snapshot, so new data reaches it when a new instance starts (after it scales to zero, or a deploy). It
-  creates a user on each account's first visit; data saved before the app had users goes to `OWNER_EMAIL`.
+  creates a user on each account's first visit. Data saved before the app had users stays hidden until you give it to
+  your account once (step 8).
 - **Sign-in:** IAP on each service. Only the accounts in its list get through; everyone else is turned away by Google
   before the app starts.
 - **Weekly load:** Cloud Scheduler starts the `openbyma-weekly` job on Saturdays at 09:00 Buenos Aires time. It
@@ -91,28 +93,32 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
    only accepts tokens from protected refs.
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
-   `WEB_ALLOWED_EMAILS`, `ADMIN_EMAILS`, optionally `OWNER_EMAIL` (your address: it keeps the data you saved before
-   there were users), and for email `GMAIL_USER`, for Telegram `TELEGRAM_TOKEN_SECRET`). None is a secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
+   `USER_ACCESS`, `ADMIN_ACCESS` (each a comma-separated list of Google accounts, `group:<group email>` or
+   `domain:<domain>`; a Google Group lets you add and remove people without a deploy), and for email `GMAIL_USER`, for Telegram `TELEGRAM_TOKEN_SECRET`). None is a secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
    Environments) to approve each deploy.
 5. **Dry run.** Actions -> **infra** -> Run workflow. The summary shows the plan.
 6. **Deploy.** Publish a release on a new `v*` tag. The run builds and pushes the image and applies in a few minutes;
    the summary shows the app's URL. If the first apply fails on a permission that was
    just granted, re-run the job: IAM changes take a minute to spread.
 7. **Sign-in client (once).** In Cloud Shell: `PROJECT_ID=<project-id> REGION=us-east1 openbyma/infra/gcp/iap-oauth.sh`,
-   and follow it (External consent screen in Testing with your emails as test users, a Web application OAuth client).
+   and follow it (an External consent screen, either in Testing with each person as a test user or published, which group and
+   domain entries need; and a Web application OAuth client).
 8. **Move the data over (once).**
    - Snapshot, from your laptop with the old `.env` (`HF_DATASET`, `HF_TOKEN`) and `gcloud auth application-default login`:
      `make pull-data`, then `GCS_BUCKET=<project-id>-openbyma-data make push-data` (GCS wins over Hugging Face when
      both are set).
-   - App database: nothing to move. Pipelines, runs and the manual CEDEAR mappings stay in Neon.
+   - App database: nothing to move. Pipelines, runs and the manual CEDEAR mappings stay in Neon. Give the holdings,
+     alerts and strategies saved before the app had users to your account, from your laptop:
+     `cd backend && DATABASE_URL=<the Neon URL> uv run python -m scripts.users claim you@gmail.com`.
    - Then retire the old setup: the `NEON_DATABASE_URL`, `HF_TOKEN`, `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets
      and the `HF_DATASET` variable in GitHub (`GMAIL_USER` moves to a variable), and the Hugging Face dataset. Keep
      the Neon project.
 9. **Check.** Open the URL and sign in; run the job once with `gcloud run jobs execute openbyma-weekly --region
    us-east1` and watch it on the Runs page.
 
-**Updates.** Merge to `main` and publish a release. **Users:** edit `WEB_ALLOWED_EMAILS` (user app) or `ADMIN_EMAILS`
-(admin app; both authoritative), add the address as a test user on the consent screen, and publish a release. Each
+**Updates.** Merge to `main` and publish a release. **Users:** with a Google Group in `USER_ACCESS` or `ADMIN_ACCESS`, add or
+remove the person in the group; it takes effect within minutes, no deploy. Otherwise edit the variable (both lists are
+authoritative), add the address as a test user if the consent screen is in Testing, and publish a release. Each
 person sets their alert and summary destinations on the user app's Settings page. **Logs:** Cloud Run -> openbyma (or the job) -> Logs.
 
 **Turning it off.** `terraform destroy` (from Cloud Shell, with `backend.hcl` and `terraform.tfvars` from the

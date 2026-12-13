@@ -18,8 +18,8 @@ variables {
   billing_account          = "000000-000000-000000"
   deployer_service_account = "terraform-deployer@openbyma-test.iam.gserviceaccount.com"
   image                    = "us-east1-docker.pkg.dev/openbyma-test/openbyma/app:abc123"
-  web_allowed_emails       = "me@example.com, friend@example.com"
-  admin_emails             = "me@example.com"
+  user_access              = "me@example.com, group:friends@example.com"
+  admin_access             = "group:openbyma-admins@example.com"
 }
 
 run "apps_are_private_and_behind_iap" {
@@ -31,13 +31,13 @@ run "apps_are_private_and_behind_iap" {
   }
 
   assert {
-    condition     = nonsensitive(google_iap_web_cloud_run_service_iam_binding.users.members) == toset(["user:me@example.com", "user:friend@example.com"])
-    error_message = "Exactly the allowed emails may open the user app."
+    condition     = nonsensitive(google_iap_web_cloud_run_service_iam_binding.users.members) == toset(["user:me@example.com", "group:friends@example.com"])
+    error_message = "Exactly the allowed accounts and groups may open the user app; a bare email is a user."
   }
 
   assert {
-    condition     = nonsensitive(google_iap_web_cloud_run_service_iam_binding.admins.members) == toset(["user:me@example.com"])
-    error_message = "Exactly the admin emails may open the admin app."
+    condition     = nonsensitive(google_iap_web_cloud_run_service_iam_binding.admins.members) == toset(["group:openbyma-admins@example.com"])
+    error_message = "Exactly the admin group may open the admin app."
   }
 
   assert {
@@ -75,8 +75,13 @@ run "apps_are_separate" {
   }
 
   assert {
-    condition     = nonsensitive(one([for e in google_cloud_run_v2_service.admin.template[0].containers[0].env : e.value if e.name == "ADMIN_EMAILS"])) == "me@example.com" && length([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e if e.name == "ADMIN_EMAILS" || e.name == "WEEKLY_JOB"]) == 0
-    error_message = "Only the admin app knows the admins and the weekly job."
+    condition     = length([for e in google_cloud_run_v2_service.app.template[0].containers[0].env : e if e.name == "WEEKLY_JOB"]) == 0
+    error_message = "Only the admin app knows the weekly job."
+  }
+
+  assert {
+    condition     = length([for app in [google_cloud_run_v2_service.app, google_cloud_run_v2_service.admin] : app if length([for e in app.template[0].containers[0].env : e if contains(["ADMIN_EMAILS", "OWNER_EMAIL"], e.name)]) > 0]) == 0
+    error_message = "Who is an admin lives in IAM only, not in the apps' settings."
   }
 }
 
@@ -196,24 +201,34 @@ run "summary_email_reads_the_password_from_secret_manager" {
   }
 }
 
-run "requires_an_allowed_email" {
+run "requires_someone_with_user_access" {
   command = plan
 
   variables {
-    web_allowed_emails = " , "
+    user_access = " , "
   }
 
-  expect_failures = [var.web_allowed_emails]
+  expect_failures = [var.user_access]
 }
 
-run "requires_an_admin_email" {
+run "requires_an_admin" {
   command = plan
 
   variables {
-    admin_emails = ""
+    admin_access = ""
   }
 
-  expect_failures = [var.admin_emails]
+  expect_failures = [var.admin_access]
+}
+
+run "rejects_an_unknown_member_kind" {
+  command = plan
+
+  variables {
+    admin_access = "serviceAccount:robot@example.iam.gserviceaccount.com"
+  }
+
+  expect_failures = [var.admin_access]
 }
 
 run "requires_a_service_account_deployer" {
