@@ -1,22 +1,19 @@
-"""Who may use the admin app: only the addresses in ADMIN_EMAILS."""
+"""Who may use the admin app: whoever IAP lets in, which is the admin role."""
 
 import fastapi
 
-from app import config, identity
+from app import identity
 
 
 def require_admin(
     caller: identity.Identity = fastapi.Depends(identity.current_identity),
 ) -> identity.Identity:
-    """FastAPI dependency on every admin route: the caller, if an admin; else 403.
+    """FastAPI dependency on every admin route: the verified caller; 401 without one.
 
-    On your laptop (AUTH_MODE=local) the one local user is the admin. Deployed, IAP's
-    allow-list already turned everyone else away; this check holds even if that list is
-    widened by mistake.
+    Being an admin is an IAM role, IAP's HTTPS resource accessor on the admin service
+    (Terraform's ``admin_access``, users or Google Groups), so the app keeps no list of its
+    own. What it does check is IAP's signed header, against this service's own audience: a
+    request that didn't pass the admin app's IAP has no valid token. On your laptop
+    (AUTH_MODE=local) the one local user is the admin.
     """
-    settings = config.get_settings()
-    if settings.auth_mode == "local":
-        return caller
-    if caller.email not in settings.admin_emails:
-        raise fastapi.HTTPException(403, f"{caller.email} is not an admin")
     return caller

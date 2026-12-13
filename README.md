@@ -28,10 +28,10 @@ make dev            # admin UI http://localhost:5173 (API :8000), user UI http:/
 
 OpenBYMA is two apps that share no routes or pages:
 
-- The **admin app** (Pipelines, Runs, Calendar, Data, CEDEARs) loads and rebuilds the data and publishes the warehouse snapshot. Only the accounts in `ADMIN_EMAILS` may use it.
+- The **admin app** (Pipelines, Runs, Calendar, Data, CEDEARs) loads and rebuilds the data and publishes the warehouse snapshot. Only the accounts or Google Groups that IAP lets into it (`ADMIN_ACCESS`) may use it.
 - The **user app** (Signals, Indicators, Spreads, Summary, Portfolio, Holdings, My instruments, Alerts, Strategies, Settings) is where each person keeps their own holdings, trades, watchlist, alerts, strategies, investment policy and summary template. Nobody sees or changes anyone else's. It reads its own copy of the warehouse, restored from the snapshot when it starts.
 
-Deployed, each app sits behind Google sign-in (IAP) with its own allow-list, and checks IAP's signed header itself. On your laptop (`AUTH_MODE=local`) you are the only user, `LOCAL_USER_EMAIL`, and the admin. Set it to the address you sign in with on Cloud Run to see the same data when both use the same `DATABASE_URL`. Data saved before the app had users belongs to `OWNER_EMAIL`. Locally the admin app's **Push** publishes to `data/published`, and the user app restores from there when it starts (unless `GCS_BUCKET` or `HF_DATASET` is set): restart `make dev-user-api` to see new data.
+Deployed, each app sits behind Google sign-in (IAP) with its own allow-list, and checks IAP's signed header itself. On your laptop (`AUTH_MODE=local`) you are the only user, `LOCAL_USER_EMAIL`, and the admin. Set it to the address you sign in with on Cloud Run to see the same data when both use the same `DATABASE_URL`. Data saved before the app had users goes to the local user of a local database; on a shared one (Neon), give it to your account once with `cd backend && uv run python -m scripts.users claim you@gmail.com`. Locally the admin app's **Push** publishes to `data/published`, and the user app restores from there when it starts (unless `GCS_BUCKET` or `HF_DATASET` is set): restart `make dev-user-api` to see new data.
 
 Admin app pages:
 - **Pipelines** page: the configured BYMA pipelines. Click **Run** to refresh, or edit the params (JSON).

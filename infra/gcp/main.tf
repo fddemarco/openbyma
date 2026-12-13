@@ -5,15 +5,17 @@
 #   Cloud Scheduler (Sat 09:00 ART) --> Cloud Run job "openbyma-weekly" -------------+
 #   gs://<project>-openbyma-data (the warehouse snapshot): the admin app and the job write it, the user app reads it
 #
-# Only the Google accounts in var.web_allowed_emails get past IAP to the user app, and only those in var.admin_emails to
-# the admin app. The app database stays on Neon: its connection string lives in a Secret Manager secret that
-# bootstrap.sh creates and fills (Terraform never sees the value), readable only by the two apps and the job.
+# IAP lets only var.user_access (accounts, groups or domains) into the user app, and only var.admin_access into the admin
+# app; that IAM role is the whole admin check. The app database stays on Neon: its connection string lives in a Secret
+# Manager secret that bootstrap.sh creates and fills (Terraform never sees the value), readable only by the two apps and
+# the job.
 
 data "google_project" "this" {}
 
 locals {
-  web_members   = [for e in split(",", var.web_allowed_emails) : "user:${trimspace(e)}" if trimspace(e) != ""]
-  admin_members = [for e in split(",", var.admin_emails) : "user:${trimspace(e)}" if trimspace(e) != ""]
+  # A bare email is a Google account; group: and domain: entries pass through as IAM members.
+  web_members   = [for e in split(",", var.user_access) : strcontains(trimspace(e), ":") ? trimspace(e) : "user:${trimspace(e)}" if trimspace(e) != ""]
+  admin_members = [for e in split(",", var.admin_access) : strcontains(trimspace(e), ":") ? trimspace(e) : "user:${trimspace(e)}" if trimspace(e) != ""]
   services = [
     "run.googleapis.com",
     "iam.googleapis.com",

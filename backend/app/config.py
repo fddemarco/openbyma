@@ -1,6 +1,6 @@
 import functools
 import pathlib
-from typing import Annotated, Literal
+from typing import Literal
 
 import pydantic
 import pydantic_settings
@@ -56,11 +56,6 @@ class Settings(pydantic_settings.BaseSettings):
     auth_mode: Literal["local", "iap"] = "local"
     iap_audience: str | None = None
     local_user_email: str = "owner@localhost"
-    # The admin app turns away everyone else (IAP's allow-list is the first gate).
-    admin_emails: Annotated[list[str], pydantic_settings.NoDecode] = []
-    # Gets the holdings, trades, alerts and strategies saved before the app had users.
-    # Unset: LOCAL_USER_EMAIL with the local SQLite file; otherwise nobody until it is set.
-    owner_email: str | None = None
     # Set by Cloud Run; the apps refuse to start in local mode there.
     k_service: str | None = None
     # A folder that stands in for the snapshot bucket, so the local user app can restore
@@ -89,13 +84,6 @@ class Settings(pydantic_settings.BaseSettings):
             return value
         return (PROJECT_DIR / value).resolve()
 
-    @pydantic.field_validator("admin_emails", mode="before")
-    @classmethod
-    def _split_addresses(cls, value: object) -> object:
-        if isinstance(value, str):
-            return [address.strip().lower() for address in value.split(",") if address.strip()]
-        return value
-
     @pydantic.field_validator("snapshot_folder")
     @classmethod
     def _resolve_folder(cls, value: pathlib.Path | None) -> pathlib.Path | None:
@@ -104,11 +92,9 @@ class Settings(pydantic_settings.BaseSettings):
         return (PROJECT_DIR / value).resolve()
 
     def legacy_owner(self) -> str | None:
-        """Who gets the rows saved before the app had users: OWNER_EMAIL, else the local user
-        of a local SQLite file. A shared database (Neon) waits for OWNER_EMAIL, so a laptop
-        that starts first can't hand the data to its local user."""
-        if self.owner_email:
-            return self.owner_email.strip().lower()
+        """Who gets the rows saved before the app had users on start: the local user of a local
+        SQLite file. On a shared database (Neon) nobody does: a laptop that starts first must
+        not hand the data to its local user, so they wait for ``scripts.users claim``."""
         local_file = self.auth_mode == "local" and not self.database_url
         return self.local_user_email.strip().lower() if local_file else None
 

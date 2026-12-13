@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup of the Google sign-in client that IAP uses in front of the web app. Needed when your Google account is
 # outside the project's organization (a personal Gmail, for example); without it IAP answers "You don't have access"
-# even to the accounts in WEB_ALLOWED_EMAILS. Run it in Cloud Shell after the first deploy (the web app must exist):
+# even to the accounts in USER_ACCESS. Run it in Cloud Shell after the first deploy (the web app must exist):
 #
 #   PROJECT_ID=<project-id> REGION=us-east1 openbyma/infra/gcp/iap-oauth.sh
 #
@@ -30,7 +30,9 @@ cat <<EOF
 == 1. Consent screen (skip if you already set it up)
 Open https://console.cloud.google.com/auth/overview?project=$PROJECT_ID and click Get started:
   - App name: OpenBYMA; support email and developer contact: your email.
-  - Audience: External. Leave it in Testing and add every WEB_ALLOWED_EMAILS and ADMIN_EMAILS address as a test user.
+  - Audience: External. Either leave it in Testing and add every person in USER_ACCESS and ADMIN_ACCESS as a test
+    user, or (needed for group: and domain: entries) press Publish app: IAP asks only for name and email, which need
+    no review by Google, and IAP still decides who gets in.
 
 == 2. OAuth client
 Open https://console.cloud.google.com/auth/clients/create?project=$PROJECT_ID

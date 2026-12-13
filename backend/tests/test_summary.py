@@ -278,13 +278,6 @@ def test_cli_prints_the_summary_and_refuses_to_send_without_gmail(
     assert unknown.exit_code != 0
 
 
-def test_admin_emails_are_comma_separated_and_lowercase(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ADMIN_EMAILS", "A@example.com, b@example.com")
-    assert config.Settings().admin_emails == ["a@example.com", "b@example.com"]
-    monkeypatch.setenv("ADMIN_EMAILS", "")
-    assert config.Settings().admin_emails == []
-
-
 def test_email_colors_come_from_the_identity_palette() -> None:
     template = pathlib.Path(summary.__file__).parent / "templates" / "email.html.jinja"
     assert re.findall(r"#[0-9a-fA-F]{6}", template.read_text()) == []
