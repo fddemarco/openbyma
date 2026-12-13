@@ -18,6 +18,73 @@ class Strategy(enum.StrEnum):
     max_diversification = "max_diversification"
     hrp = "hrp"
     herc = "herc"
+    max_return_capped = "max_return_capped"
+
+
+class RiskMeasure(enum.StrEnum):
+    """What a risk cap limits."""
+
+    volatility = "volatility"
+    cvar = "cvar"
+    cdar = "cdar"
+
+
+class RiskProfile(enum.StrEnum):
+    conservative = "conservative"
+    moderate = "moderate"
+    aggressive = "aggressive"
+
+
+class RiskCap(pydantic.BaseModel):
+    """A ceiling on portfolio risk, enforced on every training window. ``limit`` is in the
+    measure's unit: annualized volatility, the average daily loss on the worst 5 % of days
+    (CVaR 95), or the average of the worst 5 % of drawdowns (CDaR 95); 0.3 means 30 %."""
+
+    measure: RiskMeasure = RiskMeasure.volatility
+    limit: float = pydantic.Field(gt=0, le=5)
+
+
+class Reference(pydantic.BaseModel):
+    model_config = app_models.READ_CONFIG
+
+    title: str
+    url: str
+
+
+class RiskPreset(pydantic.BaseModel):
+    model_config = app_models.READ_CONFIG
+
+    profile: RiskProfile
+    label: str
+    limit: float
+
+
+class RiskMeasureInfo(pydantic.BaseModel):
+    model_config = app_models.READ_CONFIG
+
+    measure: RiskMeasure
+    label: str
+    method: str  # the optimization behind the cap
+    definition: str
+    interpretation: str
+    presets: list[RiskPreset]  # conservative to aggressive, ascending limits
+    references: list[Reference]
+
+
+class RiskCheck(pydantic.BaseModel):
+    """How a strategy's portfolios compare with the requested cap."""
+
+    model_config = app_models.READ_CONFIG
+
+    measure: RiskMeasure
+    limit: float
+    enforced: bool  # the strategy takes the cap as a constraint
+    realized: float | None  # the measure over the out-of-sample backtest
+    breached: bool  # realized above the limit
+    windows: int  # rebalances in the backtest
+    # Rebalances whose weights were above the cap on their own training window: for an
+    # enforced strategy, windows where no mix met the cap and it held the least risky one.
+    windows_over_cap: int
 
 
 class StrategyInfo(pydantic.BaseModel):
@@ -26,6 +93,8 @@ class StrategyInfo(pydantic.BaseModel):
     strategy: Strategy
     label: str
     description: str
+    enforces_cap: bool  # takes the risk cap as a hard constraint
+    needs_cap: bool  # only runs with a risk cap
 
 
 class UniverseFilter(pydantic.BaseModel):
@@ -64,6 +133,7 @@ class PortfolioRequest(pydantic.BaseModel):
     train_bars: int = pydantic.Field(120, ge=20, le=500)
     test_bars: int = pydantic.Field(20, ge=1, le=250)
     max_weight: float = pydantic.Field(0.25, gt=0, le=1)
+    risk_cap: RiskCap | None = None
     benchmark: str = "M"
 
 
@@ -78,6 +148,7 @@ class Metrics(pydantic.BaseModel):
     sortino: float | None
     max_drawdown: float | None
     cvar_95: float | None
+    cdar_95: float | None
     calmar: float | None
     total_return: float | None
 
@@ -107,6 +178,7 @@ class StrategyResult(pydantic.BaseModel):
     # The last days, too few for a whole rebalance window: held at the weights the next refit
     # would pick, continuing `equity`, and left out of the metrics.
     partial_equity: list[EquityPoint] = []
+    risk: RiskCheck | None = None  # only with a risk cap
     error: str | None = None
 
 

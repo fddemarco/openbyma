@@ -1,11 +1,12 @@
 """The optimization strategies, as skfolio estimators."""
 
 from collections.abc import Callable
+from typing import Literal
 
 import skfolio
-from skfolio import optimization
+from skfolio import moments, optimization, prior
 
-from app.portfolio import models
+from app.portfolio import models, risk
 
 Estimator = optimization.BaseOptimization
 
@@ -50,12 +51,43 @@ STRATEGIES: dict[models.Strategy, tuple[str, str]] = {
         "Hierarchical equal risk contribution",
         "Like HRP, but each cluster contributes equal risk: more balanced across clusters.",
     ),
+    models.Strategy.max_return_capped: (
+        "Max return under the risk cap",
+        "The mix with the highest expected return whose risk stays under the cap: the "
+        "classic risk-budgeted portfolio. Expected returns are shrunk toward their common "
+        "mean (James-Stein, Jorion 1986), but return estimates stay noisy (DeMiguel et al. "
+        "2009), so the cap does most of the work. "
+        "Needs a risk cap.",
+    ),
+}
+
+# MeanRisk strategies take the cap as a hard constraint; the others size by heuristics.
+ENFORCE_CAP = frozenset(
+    {
+        models.Strategy.min_variance,
+        models.Strategy.max_sharpe,
+        models.Strategy.min_cvar,
+        models.Strategy.max_return_capped,
+    }
+)
+NEED_CAP = frozenset({models.Strategy.max_return_capped})
+
+RISK_MEASURES = {
+    models.RiskMeasure.volatility: skfolio.RiskMeasure.STANDARD_DEVIATION,
+    models.RiskMeasure.cvar: skfolio.RiskMeasure.CVAR,
+    models.RiskMeasure.cdar: skfolio.RiskMeasure.CDAR,
 }
 
 
-def estimator(strategy: models.Strategy, max_weight: float) -> Estimator:
+def estimator(
+    strategy: models.Strategy, max_weight: float, cap: models.RiskCap | None = None
+) -> Estimator:
     """A fresh, unfitted estimator. Long-only and fully invested; ``max_weight`` caps a ticker
-    where the method supports it."""
+    where the method supports it. With ``cap``, MeanRisk strategies take it as a constraint."""
+    if cap is not None and strategy in ENFORCE_CAP:
+        return capped(strategy, max_weight, cap)
+    if strategy in NEED_CAP:
+        raise ValueError("this strategy needs a risk cap")
     factories: dict[models.Strategy, Callable[[], Estimator]] = {
         models.Strategy.equal_weight: optimization.EqualWeighted,
         models.Strategy.inverse_volatility: optimization.InverseVolatility,
@@ -95,8 +127,94 @@ def estimator(strategy: models.Strategy, max_weight: float) -> Estimator:
     return factories[strategy]()
 
 
+def capped(strategy: models.Strategy, max_weight: float, cap: models.RiskCap) -> Estimator:
+    """A MeanRisk strategy under ``cap``. When no mix meets the cap on a window, it falls back to
+    the least risky mix on the cap's measure: the closest the window can get.
+
+    Risk stays on the sample covariance, the one the cap is checked and reported on: a
+    Ledoit-Wolf covariance under the constraint let concentrated mixes through that ran above
+    the cap on the sample. The long-only and weight caps already shrink (Jagannathan & Ma)."""
+    measure = RISK_MEASURES[cap.measure]
+    bounds = risk.limits(cap)
+    empirical = prior.EmpiricalPrior()
+    least_risky = mean_risk(
+        optimization.ObjectiveFunction.MINIMIZE_RISK, measure, empirical, max_weight, risk.Limits()
+    )
+    if strategy == models.Strategy.min_variance:
+        return mean_risk(
+            optimization.ObjectiveFunction.MINIMIZE_RISK,
+            skfolio.RiskMeasure.VARIANCE,
+            empirical,
+            max_weight,
+            bounds,
+            [least_risky],
+        )
+    if strategy == models.Strategy.max_sharpe:
+        # No maximum ratio when no capped mix has a positive expected return: then the capped
+        # minimum variance, then the least risky mix.
+        capped_min_variance = mean_risk(
+            optimization.ObjectiveFunction.MINIMIZE_RISK,
+            skfolio.RiskMeasure.VARIANCE,
+            empirical,
+            max_weight,
+            bounds,
+        )
+        return mean_risk(
+            optimization.ObjectiveFunction.MAXIMIZE_RATIO,
+            skfolio.RiskMeasure.VARIANCE,
+            empirical,
+            max_weight,
+            bounds,
+            [capped_min_variance, least_risky],
+        )
+    if strategy == models.Strategy.min_cvar:
+        return mean_risk(
+            optimization.ObjectiveFunction.MINIMIZE_RISK,
+            skfolio.RiskMeasure.CVAR,
+            empirical,
+            max_weight,
+            bounds,
+            [least_risky],
+        )
+    shrunk_returns = prior.EmpiricalPrior(mu_estimator=moments.ShrunkMu())
+    return mean_risk(
+        optimization.ObjectiveFunction.MAXIMIZE_RETURN,
+        measure,
+        shrunk_returns,
+        max_weight,
+        bounds,
+        [least_risky],
+    )
+
+
+def mean_risk(
+    objective: optimization.ObjectiveFunction,
+    measure: skfolio.RiskMeasure,
+    prior_estimator: prior.EmpiricalPrior,
+    max_weight: float,
+    bounds: risk.Limits,
+    fallback: list[Estimator | Literal["previous_weights"]] | None = None,
+) -> Estimator:
+    return optimization.MeanRisk(
+        objective_function=objective,
+        risk_measure=measure,
+        prior_estimator=prior_estimator,
+        max_weights=max_weight,
+        max_standard_deviation=bounds.max_standard_deviation,
+        max_cvar=bounds.max_cvar,
+        max_cdar=bounds.max_cdar,
+        fallback=fallback,
+    )
+
+
 def infos() -> list[models.StrategyInfo]:
     return [
-        models.StrategyInfo(strategy=strategy, label=label, description=description)
+        models.StrategyInfo(
+            strategy=strategy,
+            label=label,
+            description=description,
+            enforces_cap=strategy in ENFORCE_CAP,
+            needs_cap=strategy in NEED_CAP,
+        )
         for strategy, (label, description) in STRATEGIES.items()
     ]

@@ -2,7 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/vue";
 import { beforeEach, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { api, type PortfolioResult, type UniverseTicker } from "@/user/api/client";
+import {
+  api,
+  type PortfolioResult,
+  type RiskMeasureInfo,
+  type UniverseTicker,
+} from "@/user/api/client";
 import PortfolioView from "@/user/views/PortfolioView.vue";
 
 vi.mock("lightweight-charts", () => ({
@@ -70,11 +75,13 @@ const RESULT: PortfolioResult = {
         sortino: 1,
         max_drawdown: 0.1,
         cvar_95: 0.03,
+        cdar_95: 0.05,
         calmar: 2,
         total_return: 0.08,
       },
       equity: [{ trade_date: "2026-06-01", value: 1.01 }],
       partial_equity: [{ trade_date: "2026-06-02", value: 1.02 }],
+      risk: null,
       error: null,
     },
     {
@@ -84,28 +91,74 @@ const RESULT: PortfolioResult = {
       metrics: null,
       equity: [],
       partial_equity: [],
+      risk: null,
       error: "solver failed",
     },
   ],
 };
+
+function measure(name: RiskMeasureInfo["measure"], limits: number[]): RiskMeasureInfo {
+  const profiles = ["conservative", "moderate", "aggressive"] as const;
+  return {
+    measure: name,
+    label:
+      name === "volatility" ? "Volatility / yr" : name === "cvar" ? "CVaR 95 / day" : "CDaR 95",
+    method: `${name} method`,
+    definition: `${name} definition`,
+    interpretation: `${name} interpretation`,
+    references: [{ title: `${name} paper`, url: `https://doi.org/${name}` }],
+    presets: profiles.map((profile, index) => ({
+      profile,
+      label: profile[0]!.toUpperCase() + profile.slice(1),
+      limit: limits[index]!,
+    })),
+  };
+}
+
+const MEASURES = [
+  measure("volatility", [0.35, 0.45, 0.6]),
+  measure("cvar", [0.035, 0.045, 0.06]),
+  measure("cdar", [0.12, 0.2, 0.3]),
+];
 
 beforeEach(() => {
   vi.mocked(api.GET).mockImplementation((async (path: string) =>
     path === "/api/portfolio/strategies"
       ? {
           data: [
-            { strategy: "hrp", label: "Hierarchical risk parity", description: "Clusters." },
-            { strategy: "max_sharpe", label: "Maximum Sharpe", description: "Tangency." },
+            {
+              strategy: "hrp",
+              label: "Hierarchical risk parity",
+              description: "Clusters.",
+              enforces_cap: false,
+              needs_cap: false,
+            },
+            {
+              strategy: "max_sharpe",
+              label: "Maximum Sharpe",
+              description: "Tangency.",
+              enforces_cap: true,
+              needs_cap: false,
+            },
+            {
+              strategy: "max_return_capped",
+              label: "Max return under the risk cap",
+              description: "Needs a cap.",
+              enforces_cap: true,
+              needs_cap: true,
+            },
           ],
         }
-      : {
-          data: {
-            project: "openbyma-portfolio",
-            dashboard_url: "http://localhost:7860",
-            directory: "/data/trackio",
-            command: "make trackio",
-          },
-        }) as never);
+      : path === "/api/portfolio/risk-measures"
+        ? { data: MEASURES }
+        : {
+            data: {
+              project: "openbyma-portfolio",
+              dashboard_url: "http://localhost:7860",
+              directory: "/data/trackio",
+              command: "make trackio",
+            },
+          }) as never);
   vi.mocked(api.POST).mockReset();
   vi.mocked(api.POST).mockImplementation((async (path: string) =>
     path === "/api/portfolio/universe" ? { data: UNIVERSE } : { data: RESULT }) as never);
@@ -177,4 +230,84 @@ it("runs the backtest and shows metrics, weights, failures and the experiment", 
   expect(screen.getByRole("link", { name: "open it ↗" }).getAttribute("href")).toBe(
     "http://localhost:7860/?project=openbyma-portfolio",
   );
+});
+
+it("picks a risk profile, keeps it across measures and sends the cap", async () => {
+  const router = await renderView();
+  const capped = await screen.findByRole("checkbox", { name: /Max return under the risk cap/ });
+  expect((capped as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole("radio", { name: /None/ }).getAttribute("aria-checked")).toBe("true");
+
+  await fireEvent.click(screen.getByRole("radio", { name: /Moderate/ }));
+  await vi.waitFor(() => expect(router.currentRoute.value.query.risk_limit).toBe("0.45"));
+  expect(screen.getByTestId("risk-marker")).toBeTruthy();
+  expect((capped as HTMLInputElement).disabled).toBe(false);
+
+  await fireEvent.click(screen.getByRole("radio", { name: "CDaR 95" }));
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.query).toMatchObject({ risk: "cdar", risk_limit: "0.2" }),
+  );
+  expect(screen.getByRole("radio", { name: /Moderate/ }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("link", { name: "cdar paper" }).getAttribute("href")).toBe(
+    "https://doi.org/cdar",
+  );
+
+  await fireEvent.change(screen.getByRole("spinbutton", { name: /Limit/ }), {
+    target: { value: "25" },
+  });
+  await vi.waitFor(() => expect(router.currentRoute.value.query.risk_limit).toBe("0.25"));
+  expect(screen.getByText(/Custom limit/)).toBeTruthy();
+
+  await fireEvent.click(screen.getByRole("button", { name: "Run backtest" }));
+  expect(api.POST).toHaveBeenCalledWith("/api/portfolio/optimize", {
+    body: expect.objectContaining({ risk_cap: { measure: "cdar", limit: 0.25 } }),
+  });
+});
+
+it("colors each strategy's risk by profile against the cap", async () => {
+  const hrp = RESULT.strategies[0]!;
+  const capped: PortfolioResult = {
+    ...RESULT,
+    strategies: [
+      {
+        ...hrp,
+        risk: {
+          measure: "volatility",
+          limit: 0.45,
+          enforced: false,
+          realized: 0.52,
+          breached: true,
+          windows: 9,
+          windows_over_cap: 4,
+        },
+      },
+      {
+        ...hrp,
+        strategy: "max_sharpe",
+        label: "Maximum Sharpe",
+        risk: {
+          measure: "volatility",
+          limit: 0.45,
+          enforced: true,
+          realized: 0.3,
+          breached: false,
+          windows: 9,
+          windows_over_cap: 0,
+        },
+      },
+    ],
+  };
+  vi.mocked(api.POST).mockImplementation((async (path: string) =>
+    path === "/api/portfolio/universe" ? { data: UNIVERSE } : { data: capped }) as never);
+  await renderView("?risk_limit=0.45");
+  await fireEvent.click(screen.getByRole("button", { name: "Run backtest" }));
+  await screen.findByText("Risk vs cap");
+  const over = screen.getByText(/52.0% \u00b7/);
+  expect(over.textContent).toContain("Aggressive");
+  expect(over.className).toContain("text-danger");
+  const under = screen.getByText(/30.0% \u00b7 Conservative/);
+  expect(under.textContent).toContain("Conservative");
+  expect(under.className).toContain("text-ok");
+  expect(screen.getByText(/not capped \u00b7 over on 4 of 9 rebalances/)).toBeTruthy();
+  expect(screen.getByText(/\u2715 over the cap/)).toBeTruthy();
 });

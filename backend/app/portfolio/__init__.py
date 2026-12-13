@@ -8,6 +8,13 @@ from app.portfolio.models import (
     Metrics,
     PortfolioRequest,
     PortfolioResult,
+    Reference,
+    RiskCap,
+    RiskCheck,
+    RiskMeasure,
+    RiskMeasureInfo,
+    RiskPreset,
+    RiskProfile,
     Strategy,
     StrategyInfo,
     StrategyResult,
@@ -16,6 +23,7 @@ from app.portfolio.models import (
     Weight,
 )
 from app.portfolio.optimizer import PortfolioOptimizer
+from app.portfolio.risk import infos as risk_measures
 from app.portfolio.strategies import STRATEGIES, infos
 from app.portfolio.tracker import PROJECT, ExperimentTracker, NullTracker, TrackioTracker
 from app.portfolio.universe import MissingDataError, UniverseSelector
@@ -33,6 +41,13 @@ __all__ = [
     "PortfolioOptimizer",
     "PortfolioRequest",
     "PortfolioResult",
+    "Reference",
+    "RiskCap",
+    "RiskCheck",
+    "RiskMeasure",
+    "RiskMeasureInfo",
+    "RiskPreset",
+    "RiskProfile",
     "Strategy",
     "StrategyInfo",
     "StrategyResult",
@@ -42,4 +57,5 @@ __all__ = [
     "UniverseTicker",
     "Weight",
     "infos",
+    "risk_measures",
 ]

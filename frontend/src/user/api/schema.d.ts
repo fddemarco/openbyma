@@ -982,6 +982,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/portfolio/risk-measures": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Risk Measures
+     * @description What a risk cap can limit, with the method, presets per risk profile and references.
+     */
+    get: operations["risk_measures_api_portfolio_risk_measures_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/portfolio/universe": {
     parameters: {
       query?: never;
@@ -3125,6 +3145,8 @@ export interface components {
       max_drawdown: number | null;
       /** Cvar 95 */
       cvar_95: number | null;
+      /** Cdar 95 */
+      cdar_95: number | null;
       /** Calmar */
       calmar: number | null;
       /** Total Return */
@@ -3509,7 +3531,8 @@ export interface components {
        *       "risk_parity",
        *       "max_diversification",
        *       "hrp",
-       *       "herc"
+       *       "herc",
+       *       "max_return_capped"
        *     ]
        */
       strategies?: components["schemas"]["Strategy"][];
@@ -3528,6 +3551,7 @@ export interface components {
        * @default 0.25
        */
       max_weight?: number;
+      risk_cap?: components["schemas"]["RiskCap"] | null;
       /**
        * Benchmark
        * @default M
@@ -3702,6 +3726,13 @@ export interface components {
      * @enum {string}
      */
     Rebalance: "never" | "calendar" | "band";
+    /** Reference */
+    Reference: {
+      /** Title */
+      title: string;
+      /** Url */
+      url: string;
+    };
     /**
      * Relative
      * @description The strategy against the benchmark, on the days both have prices.
@@ -3799,6 +3830,72 @@ export interface components {
       positions: components["schemas"]["PositionLine"][];
       discipline: components["schemas"]["Discipline"];
     };
+    /**
+     * RiskCap
+     * @description A ceiling on portfolio risk, enforced on every training window. ``limit`` is in the
+     *     measure's unit: annualized volatility, the average daily loss on the worst 5 % of days
+     *     (CVaR 95), or the average of the worst 5 % of drawdowns (CDaR 95); 0.3 means 30 %.
+     */
+    RiskCap: {
+      /** @default volatility */
+      measure?: components["schemas"]["RiskMeasure"];
+      /** Limit */
+      limit: number;
+    };
+    /**
+     * RiskCheck
+     * @description How a strategy's portfolios compare with the requested cap.
+     */
+    RiskCheck: {
+      measure: components["schemas"]["RiskMeasure"];
+      /** Limit */
+      limit: number;
+      /** Enforced */
+      enforced: boolean;
+      /** Realized */
+      realized: number | null;
+      /** Breached */
+      breached: boolean;
+      /** Windows */
+      windows: number;
+      /** Windows Over Cap */
+      windows_over_cap: number;
+    };
+    /**
+     * RiskMeasure
+     * @description What a risk cap limits.
+     * @enum {string}
+     */
+    RiskMeasure: "volatility" | "cvar" | "cdar";
+    /** RiskMeasureInfo */
+    RiskMeasureInfo: {
+      measure: components["schemas"]["RiskMeasure"];
+      /** Label */
+      label: string;
+      /** Method */
+      method: string;
+      /** Definition */
+      definition: string;
+      /** Interpretation */
+      interpretation: string;
+      /** Presets */
+      presets: components["schemas"]["RiskPreset"][];
+      /** References */
+      references: components["schemas"]["Reference"][];
+    };
+    /** RiskPreset */
+    RiskPreset: {
+      profile: components["schemas"]["RiskProfile"];
+      /** Label */
+      label: string;
+      /** Limit */
+      limit: number;
+    };
+    /**
+     * RiskProfile
+     * @enum {string}
+     */
+    RiskProfile: "conservative" | "moderate" | "aggressive";
     /** RouteCheck */
     RouteCheck: {
       /** Byma Symbol */
@@ -4251,7 +4348,8 @@ export interface components {
       | "risk_parity"
       | "max_diversification"
       | "hrp"
-      | "herc";
+      | "herc"
+      | "max_return_capped";
     /** StrategyBacktest */
     StrategyBacktest: {
       /** Key */
@@ -4330,6 +4428,10 @@ export interface components {
       label: string;
       /** Description */
       description: string;
+      /** Enforces Cap */
+      enforces_cap: boolean;
+      /** Needs Cap */
+      needs_cap: boolean;
     };
     /** StrategyResult */
     StrategyResult: {
@@ -4346,6 +4448,7 @@ export interface components {
        * @default []
        */
       partial_equity: components["schemas"]["EquityPoint"][];
+      risk: components["schemas"]["RiskCheck"] | null;
       /** Error */
       error: string | null;
     };
@@ -6757,6 +6860,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["StrategyInfo"][];
+        };
+      };
+    };
+  };
+  risk_measures_api_portfolio_risk_measures_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RiskMeasureInfo"][];
         };
       };
     };

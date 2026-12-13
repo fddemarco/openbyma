@@ -1,5 +1,13 @@
 import type { LocationQuery } from "vue-router";
-import type { PortfolioRequest, Strategy, StrategyResult, UniverseFilter } from "@/user/api/client";
+import type {
+  PortfolioRequest,
+  RiskMeasure,
+  RiskMeasureInfo,
+  RiskProfile,
+  Strategy,
+  StrategyResult,
+  UniverseFilter,
+} from "@/user/api/client";
 import { SERIES_COLORS } from "@/user/lib/indicators";
 
 export const STRATEGY_ORDER: Strategy[] = [
@@ -12,7 +20,10 @@ export const STRATEGY_ORDER: Strategy[] = [
   "max_diversification",
   "hrp",
   "herc",
+  "max_return_capped",
 ];
+
+export const RISK_MEASURES: RiskMeasure[] = ["volatility", "cvar", "cdar"];
 
 export const PANEL_CHOICES = ["leading-equity", "general-equity", "cedears", "etf"];
 export const CURRENCY_CHOICES = ["ARS", "USD", "EXT"];
@@ -29,6 +40,9 @@ export interface PortfolioForm {
   trainBars: number;
   testBars: number;
   maxWeight: number;
+  riskMeasure: RiskMeasure;
+  /** The risk cap in the measure's unit; null is no cap. */
+  riskLimit: number | null;
 }
 
 export const DEFAULT_FORM: PortfolioForm = {
@@ -42,6 +56,8 @@ export const DEFAULT_FORM: PortfolioForm = {
   trainBars: 120,
   testBars: 20,
   maxWeight: 0.25,
+  riskMeasure: "volatility",
+  riskLimit: null,
 };
 
 const NUMBER_KEYS = {
@@ -67,6 +83,11 @@ export function formFromQuery(query: LocationQuery): PortfolioForm {
       STRATEGY_ORDER.includes(item as Strategy),
     ),
   };
+  if (RISK_MEASURES.includes(query.risk as RiskMeasure))
+    form.riskMeasure = query.risk as RiskMeasure;
+  const riskLimit = Number(query.risk_limit);
+  if (query.risk_limit !== undefined && Number.isFinite(riskLimit) && riskLimit > 0)
+    form.riskLimit = riskLimit;
   for (const [field, key] of Object.entries(NUMBER_KEYS) as [keyof typeof NUMBER_KEYS, string][]) {
     const value = Number(query[key]);
     if (query[key] !== undefined && Number.isFinite(value)) form[field] = value;
@@ -85,6 +106,8 @@ export function queryFromForm(form: PortfolioForm): Record<string, string> {
   for (const [field, key] of Object.entries(NUMBER_KEYS) as [keyof typeof NUMBER_KEYS, string][]) {
     if (form[field] !== DEFAULT_FORM[field]) query[key] = String(form[field]);
   }
+  if (form.riskMeasure !== DEFAULT_FORM.riskMeasure) query.risk = form.riskMeasure;
+  if (form.riskLimit !== null) query.risk_limit = String(form.riskLimit);
   return query;
 }
 
@@ -107,6 +130,7 @@ export function requestFromForm(form: PortfolioForm): PortfolioRequest {
     train_bars: form.trainBars,
     test_bars: form.testBars,
     max_weight: form.maxWeight,
+    risk_cap: form.riskLimit === null ? null : { measure: form.riskMeasure, limit: form.riskLimit },
     benchmark: "M",
   };
 }
@@ -119,6 +143,57 @@ export function strategyStyle(strategy: Strategy): { color: string; dashed: bool
     color: SERIES_COLORS[index % SERIES_COLORS.length] ?? "#2a78d6",
     dashed: index >= SERIES_COLORS.length,
   };
+}
+
+/** Where a risk value sits on the profile scale: at or under a preset's limit takes its
+ * profile; above the aggressive limit is "above". */
+export type RiskBand = RiskProfile | "above";
+
+export function riskBand(value: number, info: RiskMeasureInfo): RiskBand {
+  for (const preset of info.presets) if (value <= preset.limit) return preset.profile;
+  return "above";
+}
+
+/** Tailwind classes per band, from calm (ok) to past aggressive (solid danger). */
+export const RISK_BAND_CLASSES: Record<RiskBand | "none", string> = {
+  none: "border-line text-ink-2 bg-surface",
+  conservative: "border-ok text-ok bg-ok-soft",
+  moderate: "border-warn text-warn bg-warn-soft",
+  aggressive: "border-danger text-danger bg-danger-soft",
+  above: "border-danger text-on-accent bg-danger",
+};
+
+export const RISK_BAND_LABELS: Record<RiskBand, string> = {
+  conservative: "Conservative",
+  moderate: "Moderate",
+  aggressive: "Aggressive",
+  above: "Above aggressive",
+};
+
+/** The position of a risk value on the scale, 0 to 1: the presets sit at 1/4, 2/4 and 3/4,
+ * so the gradient's ok, warn and danger stops line up with them. */
+export function riskPosition(value: number, info: RiskMeasureInfo): number {
+  const limits = info.presets.map((preset) => preset.limit);
+  const stops = [0, ...limits];
+  const first = limits[0] ?? 1;
+  const last = limits.at(-1) ?? 1;
+  if (value >= last) return Math.min(1, 0.75 + (0.25 * (value - last)) / last);
+  for (let index = 1; index < stops.length; index++) {
+    const low = stops[index - 1] ?? 0;
+    const high = stops[index] ?? first;
+    if (value <= high) return (index - 1 + (value - low) / (high - low)) / 4;
+  }
+  return 1;
+}
+
+/** The preset a limit matches, or "custom". */
+export function riskProfileOf(
+  limit: number | null,
+  info: RiskMeasureInfo | undefined,
+): RiskProfile | "none" | "custom" {
+  if (limit === null) return "none";
+  const preset = info?.presets.find((item) => Math.abs(item.limit - limit) < 1e-9);
+  return preset?.profile ?? "custom";
 }
 
 export type MetricKey = keyof NonNullable<StrategyResult["metrics"]>;
@@ -186,6 +261,14 @@ export const METRICS: MetricInfo[] = [
     label: "CVaR 95",
     definition: "Average daily loss on the worst 5 % of days.",
     interpretation: "How bad the bad days were; lower is better.",
+    percent: true,
+    higherIsBetter: false,
+  },
+  {
+    key: "cdar_95",
+    label: "CDaR 95",
+    definition: "Average of the worst 5 % of drawdowns over the backtest.",
+    interpretation: "A steadier read of drawdown risk than the single worst one; lower is better.",
     percent: true,
     higherIsBetter: false,
   },

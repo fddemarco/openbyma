@@ -44,7 +44,8 @@ app/
   targets/         buy/sell targets per horizon: TargetMethod protocol + volatility / trend / ATR bands,
                    plan() (realized closes for past dates)
   portfolio/       universe filter (liquidity, panel, currency), skfolio strategies, walk-forward
-                   PortfolioOptimizer, ExperimentTracker protocol (TrackioTracker, NullTracker)
+                   PortfolioOptimizer, ExperimentTracker protocol (TrackioTracker, NullTracker),
+                   risk.py: RiskCap measures (volatility, CVaR, CDaR), presets, references, score()
   cedears/         CEDEAR -> US ticker mapping (table CedearMapping): CedearMapper.sync takes the
                    US ticker from BYMA's security profile and infers ratios from C/D-line prices;
                    manual rows are never overwritten
@@ -132,7 +133,7 @@ Package interfaces: import the packages `app.identity`, `app.users`, `app.web`, 
 - A new indicator: add the column to `IndicatorBar` (`indicators/models.py`), compute it in its family module, and add a `CATALOG` entry (family, kind, pane, plain-language definition and interpretation). `test_every_indicator_column_is_in_the_catalog` keeps the three in sync. Library calls (TA-Lib, arch, skfolio) take numpy arrays from `arrays.Prices` / `arrays.floats` and return through `arrays.column` (NaN -> null).
 - A new vote: add a `votes.Rule` to `RULES` (family, lookback `bars`, reading, standard rule, and a statistical rule when a significance test applies); the grouping and the counts pick it up on the next `indicators` run.
 - A new target method: implement `targets.TargetMethod.band` and register it in `METHODS` and the `Method` enum.
-- A new strategy: add it to `portfolio.Strategy`, `STRATEGIES` (label, description) and `estimator()`. Optimizer failures are reported per strategy, not raised.
+- A new strategy: add it to `portfolio.Strategy`, `STRATEGIES` (label, description) and `estimator()`; if it is a MeanRisk one, add it to `ENFORCE_CAP` and `capped()` so it honours the risk cap. Optimizer failures are reported per strategy, not raised.
 - A new named-strategy rule (`app.strategies`): add the parameter to `InvestmentStrategy` and `RULE_FIELDS` (so it changes the fingerprint), apply it in `weights.target()` using only rows up to the decision day, add its history to `lookback_days()`, describe it in `describe()`, and add it to `sweep.parameters()` / `GRIDS` if it is numeric. Every predefined strategy needs an evidence text, references and an honest `strength`.
 - trackio reads `TRACKIO_DIR` once at import: the tracker sets it to `DATA_DIR/trackio` before importing, and the test session pins it in `conftest.py`. Tests override `routers.portfolio.get_tracker`.
 

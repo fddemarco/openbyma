@@ -21,6 +21,12 @@ def strategies() -> list[portfolio.StrategyInfo]:
     return portfolio.infos()
 
 
+@router.get("/risk-measures")
+def risk_measures() -> list[portfolio.RiskMeasureInfo]:
+    """What a risk cap can limit, with the method, presets per risk profile and references."""
+    return portfolio.risk_measures()
+
+
 @router.post("/universe")
 def universe(
     universe_filter: portfolio.UniverseFilter,
