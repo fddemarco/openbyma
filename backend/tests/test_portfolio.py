@@ -89,9 +89,12 @@ def test_optimize_backtests_every_strategy(
     assert result["experiment"]["group"] == "g1"
     assert len(tracker.recorded) == 1
     by_strategy = {entry["strategy"]: entry for entry in result["strategies"]}
-    assert set(by_strategy) == {item.value for item in portfolio.Strategy}
+    # Without a risk cap, the strategy that needs one is skipped.
+    assert set(by_strategy) == {item.value for item in portfolio.Strategy} - {"max_return_capped"}
     for entry in by_strategy.values():
         assert entry["error"] is None, entry
+        assert entry["risk"] is None
+        assert entry["metrics"]["cdar_95"] >= 0
         assert sum(weight["weight"] for weight in entry["weights"]) == pytest.approx(1, abs=1e-3)
         assert all(weight["weight"] <= 0.6 + 1e-6 for weight in entry["weights"])
         assert {weight["symbol"] for weight in entry["weights"]} <= {"ALUA", "BBAR", "BMA"}
@@ -177,3 +180,101 @@ def test_optimize_has_no_partial_window_when_the_windows_fit(
     (entry,) = response.json()["strategies"]
     assert len(entry["equity"]) == returns - 60
     assert entry["partial_equity"] == []
+
+
+def test_risk_measures_list_presets_and_references(client: testclient.TestClient) -> None:
+    measures = client.get("/api/portfolio/risk-measures").json()
+    assert [entry["measure"] for entry in measures] == ["volatility", "cvar", "cdar"]
+    for entry in measures:
+        assert [preset["profile"] for preset in entry["presets"]] == [
+            "conservative",
+            "moderate",
+            "aggressive",
+        ]
+        limits = [preset["limit"] for preset in entry["presets"]]
+        assert limits == sorted(limits)
+        assert entry["references"]
+        assert all(reference["url"].startswith("https://") for reference in entry["references"])
+        assert entry["method"] and entry["definition"] and entry["interpretation"]
+
+
+def test_strategies_say_which_take_the_cap(client: testclient.TestClient) -> None:
+    strategies = {
+        entry["strategy"]: entry for entry in client.get("/api/portfolio/strategies").json()
+    }
+    assert strategies["min_variance"]["enforces_cap"]
+    assert not strategies["hrp"]["enforces_cap"]
+    assert strategies["max_return_capped"]["needs_cap"]
+    assert not strategies["max_sharpe"]["needs_cap"]
+
+
+@pytest.mark.parametrize("measure", ["volatility", "cvar", "cdar"])
+def test_a_loose_cap_holds_on_every_window(
+    loaded: testclient.TestClient, tracker: RecordingTracker, measure: str
+) -> None:
+    response = loaded.post(
+        "/api/portfolio/optimize",
+        json={
+            "universe": LIQUID,
+            "train_bars": 60,
+            "test_bars": 20,
+            "max_weight": 0.6,
+            "risk_cap": {"measure": measure, "limit": 5},
+        },
+    )
+    assert response.status_code == 200, response.text
+    by_strategy = {entry["strategy"]: entry for entry in response.json()["strategies"]}
+    assert set(by_strategy) == {item.value for item in portfolio.Strategy}
+    for name, entry in by_strategy.items():
+        assert entry["error"] is None, entry
+        check = entry["risk"]
+        assert check["measure"] == measure
+        assert check["limit"] == 5
+        assert check["enforced"] == (
+            name in {"min_variance", "max_sharpe", "min_cvar", "max_return_capped"}
+        )
+        assert check["windows"] == (BARS - 1 - 60) // 20
+        assert check["windows_over_cap"] == 0
+        assert check["realized"] > 0
+        assert not check["breached"]
+        assert sum(weight["weight"] for weight in entry["weights"]) == pytest.approx(1, abs=1e-3)
+
+
+def test_an_unreachable_cap_falls_back_to_the_least_risky_mix(
+    loaded: testclient.TestClient, tracker: RecordingTracker
+) -> None:
+    response = loaded.post(
+        "/api/portfolio/optimize",
+        json={
+            "universe": LIQUID,
+            "strategies": ["min_variance", "max_sharpe", "max_return_capped", "equal_weight"],
+            "train_bars": 60,
+            "test_bars": 20,
+            "max_weight": 0.6,
+            "risk_cap": {"measure": "volatility", "limit": 0.0001},
+        },
+    )
+    assert response.status_code == 200, response.text
+    by_strategy = {entry["strategy"]: entry for entry in response.json()["strategies"]}
+    for entry in by_strategy.values():
+        assert entry["error"] is None, entry
+        check = entry["risk"]
+        assert check["windows_over_cap"] == check["windows"]
+        assert check["breached"]
+    # Every enforced strategy lands on the same least risky mix.
+    weights = {
+        name: [round(weight["weight"], 3) for weight in by_strategy[name]["weights"]]
+        for name in ("min_variance", "max_sharpe", "max_return_capped")
+    }
+    assert weights["max_sharpe"] == weights["max_return_capped"]
+
+
+def test_risk_cap_validates_its_limit(
+    loaded: testclient.TestClient, tracker: RecordingTracker
+) -> None:
+    for limit in (0, -0.1, 6):
+        response = loaded.post(
+            "/api/portfolio/optimize",
+            json={"universe": LIQUID, "risk_cap": {"measure": "volatility", "limit": limit}},
+        )
+        assert response.status_code == 422

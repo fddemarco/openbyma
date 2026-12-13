@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EquityChart from "@/components/EquityChart.vue";
 import HelpTip from "@/components/HelpTip.vue";
+import RiskCapPicker from "@/components/RiskCapPicker.vue";
 import {
   api,
   errorMessage,
   type ExperimentInfo,
   type PortfolioResult,
+  type RiskMeasureInfo,
   type Strategy,
   type StrategyInfo,
   type UniverseTicker,
@@ -19,11 +21,14 @@ import {
   CURRENCY_CHOICES,
   METRICS,
   PANEL_CHOICES,
+  RISK_BAND_CLASSES,
+  RISK_BAND_LABELS,
   bestStrategy,
   formFromQuery,
   heldTickers,
   queryFromForm,
   requestFromForm,
+  riskBand,
   strategyStyle,
   universeFromForm,
   weightOf,
@@ -37,6 +42,7 @@ const router = useRouter();
 const form = computed(() => formFromQuery(route.query));
 
 const strategyInfos = ref<StrategyInfo[]>([]);
+const riskMeasures = ref<RiskMeasureInfo[]>([]);
 const universe = ref<UniverseTicker[]>([]);
 const universeError = ref<string | null>(null);
 const result = ref<PortfolioResult | null>(null);
@@ -54,6 +60,18 @@ const failed = computed(() =>
   (result.value?.strategies ?? []).filter((strategy) => strategy.error),
 );
 const held = computed(() => heldTickers(succeeded.value));
+// The cap of the shown result, which may differ from the form's after an edit.
+const resultCap = computed(() => succeeded.value.find((strategy) => strategy.risk)?.risk ?? null);
+const resultCapInfo = computed(() =>
+  riskMeasures.value.find((info) => info.measure === resultCap.value?.measure),
+);
+const runnable = computed(() =>
+  form.value.strategies.filter(
+    (strategy) =>
+      form.value.riskLimit !== null ||
+      !strategyInfos.value.find((info) => info.strategy === strategy)?.needs_cap,
+  ),
+);
 const dashboardUrl = computed(() => {
   const base = result.value?.experiment?.dashboard_url ?? experiments.value?.dashboard_url;
   const project = result.value?.experiment?.project ?? experiments.value?.project;
@@ -115,11 +133,13 @@ watch(
 );
 
 onMounted(async () => {
-  const [infos, info] = await Promise.all([
+  const [infos, info, measures] = await Promise.all([
     api.GET("/api/portfolio/strategies"),
     api.GET("/api/portfolio/experiments"),
+    api.GET("/api/portfolio/risk-measures"),
   ]);
   strategyInfos.value = infos.data ?? [];
+  riskMeasures.value = measures.data ?? [];
   experiments.value = info.data ?? null;
   await previewUniverse();
 });
@@ -293,6 +313,12 @@ onBeforeUnmount(() => clearTimeout(previewTimer));
               <input
                 type="checkbox"
                 :checked="form.strategies.includes(info.strategy)"
+                :disabled="info.needs_cap && form.riskLimit === null"
+                :title="
+                  info.needs_cap && form.riskLimit === null
+                    ? 'Pick a risk cap to run it'
+                    : undefined
+                "
                 @change="update({ strategies: toggleIn(form.strategies, info.strategy) })"
               />
               <span
@@ -355,18 +381,25 @@ onBeforeUnmount(() => clearTimeout(previewTimer));
             />
           </label>
         </div>
+        <RiskCapPicker
+          :measures="riskMeasures"
+          :strategies="strategyInfos"
+          :measure="form.riskMeasure"
+          :limit="form.riskLimit"
+          @change="update"
+        />
         <button
           type="button"
           class="btn btn-primary"
-          :disabled="running || included.length < 2 || !form.strategies.length"
+          :disabled="running || included.length < 2 || !runnable.length"
           @click="optimize"
         >
           {{ running ? "Optimizing…" : "Run backtest" }}
         </button>
         <p v-if="runError" class="text-danger">{{ runError }}</p>
         <p class="text-xs text-ink-2">
-          Long-only and fully invested. Backtests ignore commissions and taxes; past results don't
-          predict future ones.
+          Long-only and fully invested, with or without a risk cap (no cash sleeve). Backtests
+          ignore commissions and taxes; past results don't predict future ones.
         </p>
       </section>
     </div>
@@ -387,7 +420,18 @@ onBeforeUnmount(() => clearTimeout(previewTimer));
           <table class="table whitespace-nowrap">
             <thead>
               <tr>
-                <th>Strategy</th>
+                <th>
+                  Strategy
+                  <template v-if="resultCap && resultCapInfo">
+                    &middot;
+                    <HelpTip
+                      label="Risk vs cap"
+                      meta="Risk cap check"
+                      :definition="`${resultCapInfo.label} of the out-of-sample backtest, colored by the profile it falls in, against the cap of ${percent(resultCap.limit)}. Below it: how many rebalances were over the cap on their own training window.`"
+                      interpretation="Capped strategies are only over on windows where no mix could meet the cap; they then hold the least risky mix. Uncapped strategies are flagged, not changed. Out-of-sample risk can exceed the cap: the cap is set on past data, and drawdowns deepen over longer periods."
+                    />
+                  </template>
+                </th>
                 <th v-for="metric in METRICS" :key="metric.key" class="text-right">
                   <span class="inline-flex items-center gap-1">
                     <HelpTip
@@ -402,7 +446,31 @@ onBeforeUnmount(() => clearTimeout(previewTimer));
             </thead>
             <tbody>
               <tr v-for="item in succeeded" :key="item.strategy">
-                <td>{{ item.label }}</td>
+                <td>
+                  {{ item.label }}
+                  <div v-if="item.risk && resultCapInfo" class="mt-1">
+                    <span
+                      v-if="item.risk.realized !== null"
+                      class="rounded border px-1.5 py-0.5 text-xs num"
+                      :class="RISK_BAND_CLASSES[riskBand(item.risk.realized, resultCapInfo)]"
+                      :title="RISK_BAND_LABELS[riskBand(item.risk.realized, resultCapInfo)]"
+                    >
+                      {{ percent(item.risk.realized) }}
+                      &middot;
+                      {{ RISK_BAND_LABELS[riskBand(item.risk.realized, resultCapInfo)] }}
+                    </span>
+                    <span
+                      class="ml-1 text-xs"
+                      :class="item.risk.breached ? 'text-danger' : 'text-ok'"
+                    >
+                      {{ item.risk.breached ? "\u2715 over the cap" : "\u2713 under the cap" }}
+                    </span>
+                    <span class="block text-xs text-ink-2">
+                      {{ item.risk.enforced ? "capped" : "not capped" }} &middot; over on
+                      {{ item.risk.windows_over_cap }} of {{ item.risk.windows }} rebalances
+                    </span>
+                  </div>
+                </td>
                 <td v-for="metric in METRICS" :key="metric.key" class="text-right num">
                   {{
                     metric.percent

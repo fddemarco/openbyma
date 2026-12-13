@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { StrategyResult } from "@/lib/api/client";
+import type { RiskMeasureInfo, StrategyResult } from "@/lib/api/client";
 import {
   DEFAULT_FORM,
   METRICS,
@@ -9,8 +9,25 @@ import {
   partialWindow,
   queryFromForm,
   requestFromForm,
+  riskBand,
+  riskPosition,
+  riskProfileOf,
   strategyStyle,
 } from "@/lib/portfolio";
+
+const VOLATILITY: RiskMeasureInfo = {
+  measure: "volatility",
+  label: "Volatility / yr",
+  method: "Mean-variance",
+  definition: "Std",
+  interpretation: "Bumpy",
+  references: [],
+  presets: [
+    { profile: "conservative", label: "Conservative", limit: 0.35 },
+    { profile: "moderate", label: "Moderate", limit: 0.45 },
+    { profile: "aggressive", label: "Aggressive", limit: 0.6 },
+  ],
+};
 
 function result(strategy: StrategyResult["strategy"], sharpe: number | null): StrategyResult {
   return {
@@ -30,11 +47,13 @@ function result(strategy: StrategyResult["strategy"], sharpe: number | null): St
             sortino: 1,
             max_drawdown: sharpe / 10,
             cvar_95: 0.03,
+            cdar_95: 0.05,
             calmar: 1,
             total_return: 0.05,
           },
     equity: [],
     partial_equity: [],
+    risk: null,
     error: null,
   };
 }
@@ -64,9 +83,44 @@ it("builds the API request", () => {
   expect(request.train_bars).toBe(120);
 });
 
-it("gives nine strategies distinct styles without cycling colors alone", () => {
+it("gives every strategy a distinct style without cycling colors alone", () => {
   expect(strategyStyle("equal_weight")).toEqual({ color: "#2a78d6", dashed: false });
   expect(strategyStyle("herc")).toEqual({ color: "#2a78d6", dashed: true });
+  expect(strategyStyle("max_return_capped").dashed).toBe(true);
+  expect(strategyStyle("max_return_capped").color).toBe(strategyStyle("inverse_volatility").color);
+});
+
+it("round-trips the risk cap through the URL and the request", () => {
+  const form = { ...DEFAULT_FORM, riskMeasure: "cdar" as const, riskLimit: 0.2 };
+  const query = queryFromForm(form);
+  expect(query).toEqual({ risk: "cdar", risk_limit: "0.2" });
+  expect(formFromQuery(query)).toEqual(form);
+  expect(requestFromForm(form).risk_cap).toEqual({ measure: "cdar", limit: 0.2 });
+  expect(requestFromForm(DEFAULT_FORM).risk_cap).toBeNull();
+  expect(formFromQuery({ risk: "nope", risk_limit: "-1" })).toEqual(DEFAULT_FORM);
+});
+
+it("places risk values in profile bands", () => {
+  expect(riskBand(0.2, VOLATILITY)).toBe("conservative");
+  expect(riskBand(0.35, VOLATILITY)).toBe("conservative");
+  expect(riskBand(0.4, VOLATILITY)).toBe("moderate");
+  expect(riskBand(0.6, VOLATILITY)).toBe("aggressive");
+  expect(riskBand(0.61, VOLATILITY)).toBe("above");
+});
+
+it("puts the presets at quarter marks of the scale", () => {
+  expect(riskPosition(0, VOLATILITY)).toBe(0);
+  expect(riskPosition(0.35, VOLATILITY)).toBeCloseTo(0.25);
+  expect(riskPosition(0.4, VOLATILITY)).toBeCloseTo(0.375);
+  expect(riskPosition(0.6, VOLATILITY)).toBeCloseTo(0.75);
+  expect(riskPosition(1.2, VOLATILITY)).toBeCloseTo(1);
+  expect(riskPosition(5, VOLATILITY)).toBe(1);
+});
+
+it("names the profile a limit matches", () => {
+  expect(riskProfileOf(null, VOLATILITY)).toBe("none");
+  expect(riskProfileOf(0.45, VOLATILITY)).toBe("moderate");
+  expect(riskProfileOf(0.5, VOLATILITY)).toBe("custom");
 });
 
 it("finds the best strategy per metric direction", () => {

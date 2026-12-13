@@ -10,7 +10,7 @@ import skfolio
 from skfolio import model_selection
 
 from app import warehouse
-from app.portfolio import models, strategies, tracker, universe
+from app.portfolio import models, risk, strategies, tracker, universe
 
 log = logging.getLogger(__name__)
 
@@ -78,10 +78,13 @@ class PortfolioOptimizer:
             )
         matrix = returns.select(symbols).to_numpy()
         dates = returns["trade_date"]
-        results = [
-            self.backtest(strategy, request, matrix, symbols, dates)
+        # Without a cap, a strategy that needs one has nothing to optimize.
+        chosen = [
+            strategy
             for strategy in request.strategies
+            if request.risk_cap is not None or strategy not in strategies.NEED_CAP
         ]
+        results = [self.backtest(strategy, request, matrix, symbols, dates) for strategy in chosen]
         out_of_sample = dates[request.train_bars :]
         result = models.PortfolioResult(
             start=out_of_sample[0],
@@ -111,14 +114,14 @@ class PortfolioOptimizer:
                 # Solvers warn about inaccurate solutions on near-singular covariances.
                 warnings.simplefilter("ignore")
                 prediction = model_selection.cross_val_predict(
-                    strategies.estimator(strategy, request.max_weight),
+                    strategies.estimator(strategy, request.max_weight, request.risk_cap),
                     matrix,
                     cv=walk_forward,
                     portfolio_params={"compounded": True},
                 )
                 if not isinstance(prediction, skfolio.MultiPeriodPortfolio):
                     raise TypeError("a walk-forward backtest yields one multi-period portfolio")
-                current = strategies.estimator(strategy, request.max_weight)
+                current = strategies.estimator(strategy, request.max_weight, request.risk_cap)
                 current.fit(matrix[-request.train_bars :])
                 partial_rows, partial_returns = self.partial_window(strategy, request, matrix)
         # Solver and estimator failures come as many exception types; report them per strategy.
@@ -133,9 +136,10 @@ class PortfolioOptimizer:
                 error=str(error),
             )
         period_returns = np.asarray(prediction.returns, dtype=np.float64)
+        folds = list(walk_forward.split(matrix))
         # On a numpy matrix, skfolio numbers each fold's observations from 0; the folds' test
         # indices are the rows of `dates`.
-        observations = np.concatenate([test for _, test in walk_forward.split(matrix)])
+        observations = np.concatenate([test for _, test in folds])
         equity = np.cumprod(1 + period_returns)
         start = equity[-1] if len(equity) else 1.0
         partial_equity = start * np.cumprod(1 + partial_returns)
@@ -158,6 +162,7 @@ class PortfolioOptimizer:
                 sortino=finite(prediction.annualized_sortino_ratio),
                 max_drawdown=finite(prediction.max_drawdown),
                 cvar_95=finite(prediction.cvar),
+                cdar_95=finite(prediction.cdar),
                 calmar=finite(prediction.calmar_ratio),
                 total_return=finite(equity[-1] - 1) if len(equity) else None,
             ),
@@ -169,6 +174,7 @@ class PortfolioOptimizer:
                 models.EquityPoint(trade_date=dates[int(index)], value=float(value))
                 for index, value in zip(partial_rows, partial_equity, strict=True)
             ],
+            risk=risk_check(strategy, request.risk_cap, matrix, folds, prediction, period_returns),
         )
 
     def partial_window(
@@ -182,9 +188,40 @@ class PortfolioOptimizer:
         *_, (train, test) = folds
         if len(test) == request.test_bars:
             return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64)
-        estimator = strategies.estimator(strategy, request.max_weight)
+        estimator = strategies.estimator(strategy, request.max_weight, request.risk_cap)
         estimator.fit(matrix[train])
         return test, matrix[test] @ np.asarray(estimator.weights_, dtype=np.float64)
+
+
+def risk_check(
+    strategy: models.Strategy,
+    cap: models.RiskCap | None,
+    matrix: np.ndarray,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    prediction: skfolio.MultiPeriodPortfolio,
+    period_returns: np.ndarray,
+) -> models.RiskCheck | None:
+    """Each rebalance's weights scored on the training window they were fit on, and the
+    out-of-sample returns scored on the cap's measure."""
+    if cap is None:
+        return None
+    # Solvers meet a constraint within their tolerance; don't count that as over the cap.
+    tolerance = 1.001
+    over = sum(
+        risk.score(matrix[train] @ np.asarray(portfolio.weights, dtype=np.float64), cap.measure)
+        > cap.limit * tolerance
+        for (train, _), portfolio in zip(folds, prediction.portfolios, strict=True)
+    )
+    realized = finite(risk.score(period_returns, cap.measure)) if len(period_returns) > 1 else None
+    return models.RiskCheck(
+        measure=cap.measure,
+        limit=cap.limit,
+        enforced=strategy in strategies.ENFORCE_CAP,
+        realized=realized,
+        breached=realized is not None and realized > cap.limit,
+        windows=len(folds),
+        windows_over_cap=over,
+    )
 
 
 def finite(value: object) -> float | None:

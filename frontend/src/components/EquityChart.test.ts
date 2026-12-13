@@ -34,6 +34,7 @@ function strategy(partial: StrategyResult["partial_equity"]): StrategyResult {
       { trade_date: "2026-10-20", value: 1.01 },
     ],
     partial_equity: partial,
+    risk: null,
     error: null,
   };
 }
