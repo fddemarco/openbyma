@@ -8,11 +8,12 @@ import httpx
 import pendulum
 import polars as pl
 import pytest
+import sqlmodel
 from fastapi.testclient import TestClient
 
-from app import alerts, holdings, instruments, models, strategies, warehouse
-from app.routers import alerts as alerts_router
-from app.routers import summary as summary_router
+from app import alerts, config, db, holdings, instruments, models, strategies, users, warehouse
+from app.user_api.routers import alerts as alerts_router
+from app.user_api.routers import summary as summary_router
 from tests import portfolio_fixtures
 
 
@@ -351,16 +352,29 @@ def test_options_list_the_channels(seeded: TestClient) -> None:
     assert seeded.get("/api/alerts/options").json()["channels"] == ["telegram"]
 
 
-def test_alerts_are_checked_and_sent_after_a_byma_load(seeded: TestClient) -> None:
-    notifier = FakeNotifier("telegram")
-    app_of(seeded).dependency_overrides[alerts_router.get_notifiers] = lambda: [notifier]
-    after = alerts_router.get_after_run([notifier])
-    add_rule(seeded, condition="price_above", symbol="GGAL", value=7000)
+@dataclasses.dataclass
+class FakeOutbox:
+    notifier: "FakeNotifier"
+    asked: list[str] = dataclasses.field(default_factory=list)
 
-    after(models.Pipeline(name="yahoo-market", source="yahoo_market", dataset="yahoo"))
-    assert notifier.sent == []
-    after(models.Pipeline(name="byma-candles", source="byma_candles", dataset="byma"))
+    def for_user(self, user: models.User) -> list[alerts.Notifier]:
+        self.asked.append(user.email)
+        return [self.notifier]
+
+
+def test_everyone_s_alerts_are_checked_and_sent_after_a_load(seeded: TestClient) -> None:
+    notifier = FakeNotifier("telegram")
+    outbox = FakeOutbox(notifier)
+    add_rule(seeded, condition="price_above", symbol="GGAL", value=7000)
+    data = warehouse.get_warehouse()
+
+    with sqlmodel.Session(db.get_engine()) as session:
+        users.UserStore(session).ensure("idle@example.com")
+        (checked,) = alerts.check_everyone(session, data, portfolio_fixtures.TODAY, outbox)
+    assert checked.fired == 1 and checked.sent == 1 and checked.channels == ["telegram"]
+    assert outbox.asked == [config.get_settings().local_user_email], "users without rules skip"
     ((sent,),) = notifier.sent
     assert sent.symbol == "GGAL"
-    after(models.Pipeline(name="indicators", source="indicators", dataset="analytics"))
+    with sqlmodel.Session(db.get_engine()) as session:
+        alerts.check_everyone(session, data, portfolio_fixtures.TODAY, outbox)
     assert len(notifier.sent) == 1, "an alert fires once, when its condition starts"

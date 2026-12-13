@@ -30,7 +30,7 @@ def problem(command: str, background: bool) -> str | None:
     if background and WRAPPER not in command:
         return (
             f"Background commands must run through {WRAPPER} so they stop when the session "
-            f"ends, e.g. `{WRAPPER} make dev-api`."
+            f"ends, e.g. `{WRAPPER} make dev-admin-api`."
         )
     code = code_of(command)
     if DETACHERS.search(code) or "&" in NOT_BACKGROUND.sub(" ", code):

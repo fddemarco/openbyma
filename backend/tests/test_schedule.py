@@ -6,7 +6,7 @@ import sqlmodel
 from fastapi.testclient import TestClient
 
 from app import config, db, etl, market, models, schedule, transform
-from app.routers import schedule as schedule_router
+from app.admin_api.routers import schedule as schedule_router
 
 FRIDAY = pendulum.datetime(2026, 12, 11, tz=market.BUENOS_AIRES)
 EVENING = pendulum.time(18, 30)

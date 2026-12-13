@@ -138,7 +138,7 @@ def execute_run(
                     pipeline_name=f"pipeline_{pipeline.id}",
                     destination=dlt.destinations.duckdb(warehouse.get_connection()),
                     dataset_name=pipeline.dataset,
-                    pipelines_dir=str(config.get_settings().data_dir / "dlt"),
+                    pipelines_dir=str(config.get_settings().dlt_dir()),
                 )
                 if refresh is None:
                     dlt_pipeline.run(source)

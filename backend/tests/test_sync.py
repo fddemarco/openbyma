@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import storage, warehouse
+from app.admin_api.routers import sync
 from app.config import Settings
-from app.routers import sync
 
 
 class FolderHub:
@@ -120,3 +120,23 @@ def test_workflow_dispatch_passes_the_recovery_range(client: TestClient) -> None
 def test_app_database_url(database_url: str | None, expected: str, tmp_path: pathlib.Path) -> None:
     settings = Settings(data_dir=tmp_path, database_url=database_url)
     assert settings.app_database_url().startswith(expected)
+
+
+def test_a_folder_stands_in_for_the_bucket(tmp_path: pathlib.Path) -> None:
+    folder = tmp_path / "published"
+    hub = storage.FolderHub(folder)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    hub.pull(empty)
+    assert list(empty.iterdir()) == []
+
+    exported = tmp_path / "export" / "byma"
+    exported.mkdir(parents=True)
+    (exported / "candles.parquet").write_bytes(b"one")
+    hub.push(tmp_path / "export", "first")
+    (exported / "candles.parquet").write_bytes(b"two")
+    hub.push(tmp_path / "export", "second")
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    hub.pull(restored)
+    assert (restored / "byma" / "candles.parquet").read_bytes() == b"two"

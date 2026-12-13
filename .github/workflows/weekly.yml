@@ -3,10 +3,9 @@
 # pipelines are recorded in Neon (DATABASE_URL), so they show up in the local app.
 #
 # Secrets: NEON_DATABASE_URL, HF_TOKEN. Variable: HF_DATASET (e.g. fddemarco/openbyma-data).
-# Optional, for the summary email: secrets GMAIL_USER and GMAIL_APP_PASSWORD, variable
-# SUMMARY_RECIPIENTS (comma-separated; default GMAIL_USER). Optional, for alerts on Telegram:
-# secret TELEGRAM_BOT_TOKEN, variable TELEGRAM_CHAT_ID. Alerts are checked and sent after the
-# BYMA and indicators loads.
+# Optional, for the summary and alert emails: secrets GMAIL_USER and GMAIL_APP_PASSWORD.
+# Optional, for alerts on Telegram: secret TELEGRAM_BOT_TOKEN. Each user picks where theirs go
+# on the user app's Settings page. Everyone's alerts are checked and sent after the loads.
 # Started by hand (Actions tab or the app's Recover button) it can be a recovery run.
 name: Weekly data
 
@@ -49,9 +48,7 @@ jobs:
       HF_DATASET: ${{ vars.HF_DATASET }}
       GMAIL_USER: ${{ secrets.GMAIL_USER }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-      SUMMARY_RECIPIENTS: ${{ vars.SUMMARY_RECIPIENTS }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
       SOURCES: ${{ inputs.sources || 'both' }}
       RECOVER_FROM: ${{ inputs.recover_from }}
       RECOVER_TO: ${{ inputs.recover_to }}
@@ -104,16 +101,21 @@ jobs:
 
       - name: Publish the warehouse snapshot
         run: uv run python -m scripts.sync_data push --message "Weekly update ${{ github.run_id }}"
-      - name: Weekly summary email
+      - name: Everyone's alerts
+        id: alerts
+        if: env.RECOVER_FROM == ''
+        continue-on-error: true
+        run: uv run python -m scripts.users alerts --send
+      - name: Weekly summary emails
         id: summary
         if: env.RECOVER_FROM == '' && env.GMAIL_APP_PASSWORD != ''
         continue-on-error: true
-        run: uv run python -m scripts.load_byma summary --send
+        run: uv run python -m scripts.users summary --send
       - name: Fail if a step failed
         if: >-
           steps.byma.outcome == 'failure' || steps.yahoo.outcome == 'failure' ||
           steps.cedears.outcome == 'failure' || steps.transform.outcome == 'failure' ||
-          steps.summary.outcome == 'failure'
+          steps.alerts.outcome == 'failure' || steps.summary.outcome == 'failure'
         run: |
           echo "::error::A step failed (a failed load is marked failed in the app). The data that loaded was published."
           exit 1

@@ -5,45 +5,56 @@ push and apply on a published release). `bootstrap.sh` is the one-time setup run
 computer and there are no keys or secrets in GitHub: it signs in to Google with short-lived OIDC tokens.
 
 ```
-browser --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma" (API + UI) --+
-                                                                           +--TLS--> Neon Postgres (app database)
-Cloud Scheduler (Sat 09:00 ART) --> Cloud Run job "openbyma-weekly" -------+
-                                    both read and write gs://<project>-openbyma-data (warehouse snapshot)
+users  --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma" (user app) ---------+
+admins --HTTPS + Google sign-in (IAP)--> Cloud Run "openbyma-admin" (admin app) --+--TLS--> Neon Postgres (app database)
+Cloud Scheduler (Sat 09:00 ART) --> Cloud Run job "openbyma-weekly" --------------+
+gs://<project>-openbyma-data (warehouse snapshot): the admin app and the job read and write it, the user app reads it
 ```
 
 | File | What |
 |---|---|
 | `main.tf` | APIs, the database URL secret (read, not managed), the snapshot bucket, the image registry |
-| `app.tf` | Service accounts and their grants, the Cloud Run service behind IAP, the weekly job and its schedule |
+| `app.tf` | Service accounts and their grants, the two Cloud Run services behind IAP, the weekly job and its schedule |
 | `budget.tf` | Monthly budget alert on the billing account |
 | `bootstrap.sh` | One time, in Cloud Shell: state bucket, the Neon URL secret, deployer service account, GitHub trust, hardening |
 | `iap-oauth.sh` | One time, in Cloud Shell after the first deploy: the Google sign-in client IAP uses |
 | `tests/` | Offline plan tests with mocked providers: `make infra-check` (or `terraform init -backend=false && terraform test`) |
 
-The image is built from `deploy/Dockerfile`: one image for both the service (uvicorn, serving the built UI too) and the
-job (`deploy/weekly.sh`, the same steps the GitHub weekly workflow ran).
+The image is built from `deploy/Dockerfile`: one image for both services (uvicorn, serving the built UI too: the user
+app by default, the admin app with `app.admin_api.main:app` and `dist/admin`) and the job (`deploy/weekly.sh`, the same
+steps the GitHub weekly workflow ran).
 
 ## How it works
 
-- **App:** Cloud Run service `openbyma`, at most one instance (DuckDB has one writer, and the warehouse lives in the
+- **Two apps, kept apart:** `openbyma` (the user app: each person's holdings, trades, alerts, strategies, summary,
+  Settings) and `openbyma-admin` (loads, dbt, Data sync, Recover, the CEDEAR mapping). They run different code (the
+  user app has no load, dbt or sync routes and the admin app none that read users' data), as different service
+  accounts, behind different IAP allow-lists (`WEB_ALLOWED_EMAILS`, `ADMIN_EMAILS`). Each app verifies IAP's signed
+  header against its own audience, so a token for one is refused by the other; the admin app also refuses any account
+  outside `ADMIN_EMAILS`. The user app may only read the snapshot bucket and can't start the job.
+- **Admin app:** Cloud Run service `openbyma-admin`, at most one instance (DuckDB has one writer, and the warehouse lives in the
   instance's in-memory disk). It scales to zero; on start it restores the warehouse from the snapshot bucket, so the
   first page after a pause waits for that. Pipelines, dbt and the Data sync buttons work as locally; a load started from
   the UI changes only that instance's copy until you press **Push**. CPU stays allocated between requests
   (`cpu_idle = false`) so pipelines running as background tasks aren't throttled.
-- **Sign-in:** IAP on the service. Only the accounts in `WEB_ALLOWED_EMAILS` get through; everyone else is turned away
-  by Google before the app starts.
+- **User app:** Cloud Run service `openbyma`, at most one instance. On start it restores its own copy of the warehouse
+  from the snapshot, so new data reaches it when a new instance starts (after it scales to zero, or a deploy). It
+  creates a user on each account's first visit; data saved before the app had users goes to `OWNER_EMAIL`.
+- **Sign-in:** IAP on each service. Only the accounts in its list get through; everyone else is turned away by Google
+  before the app starts.
 - **Weekly load:** Cloud Scheduler starts the `openbyma-weekly` job on Saturdays at 09:00 Buenos Aires time. It
   restores the snapshot, loads BYMA and Yahoo, syncs the CEDEAR mapping, runs dbt and the indicators, and pushes the
-  snapshot back. The app's **Recover** button starts the same job with `SOURCES` / `RECOVER_FROM` / `RECOVER_TO`
+  snapshot back. The admin app's **Recover** button starts the same job with `SOURCES` / `RECOVER_FROM` / `RECOVER_TO`
   overrides. Runs are recorded in Neon with trigger `github` (the weekly job), so they show on the Runs page, here and
-  in a local app pointed at the same `DATABASE_URL`. On regular (not recovery) runs it then sends the weekly summary
-  email when `GMAIL_USER` is set: the app password comes from the Secret Manager secret `openbyma-gmail-app-password`
-  (made by `bootstrap.sh` from a hidden prompt; only the job may read it), the sender and recipients from the
-  repository variables `GMAIL_USER` and `SUMMARY_RECIPIENTS`. Its links point at the app (`APP_URL`, set to the service's URL).
+  in a local app pointed at the same `DATABASE_URL`. On regular (not recovery) runs it then checks everyone's alerts and
+  sends each user their weekly summary when `GMAIL_USER` is set, to where each user asked on Settings. The Gmail app
+  password comes from the Secret Manager secret `openbyma-gmail-app-password` and the Telegram bot token from
+  `openbyma-telegram-bot-token` (both made by `bootstrap.sh` from hidden prompts; only the user app and the job may read
+  them). Links point at the user app (`APP_URL`).
   Once `GCP_PROJECT_ID` is set, the GitHub `weekly.yml` workflow stops running.
 - **App database:** stays on Neon (free tier), reached over TLS. Its connection string lives in the Secret Manager
   secret `openbyma-database-url`, which `bootstrap.sh` creates and fills from a hidden prompt, so the value never passes
-  through Terraform, its state, a plan or GitHub. Only the app and the job may read it. To change it:
+  through Terraform, its state, a plan or GitHub. Only the two apps and the job may read it. To change it:
   `printf '%s' "<new url>" | gcloud secrets versions add openbyma-database-url --data-file=-`, then redeploy (or wait for
   the next instance: both read the `latest` version at start).
 - **Snapshot bucket:** private (public access prevention enforced), uniform access, versioned: each push keeps the
@@ -80,8 +91,8 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
    only accepts tokens from protected refs.
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
-   `WEB_ALLOWED_EMAILS`, and for the summary email `GMAIL_USER` and optionally `SUMMARY_RECIPIENTS`). None is a
-   secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
+   `WEB_ALLOWED_EMAILS`, `ADMIN_EMAILS`, optionally `OWNER_EMAIL` (your address: it keeps the data you saved before
+   there were users), and for email `GMAIL_USER`, for Telegram `TELEGRAM_TOKEN_SECRET`). None is a secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
    Environments) to approve each deploy.
 5. **Dry run.** Actions -> **infra** -> Run workflow. The summary shows the plan.
 6. **Deploy.** Publish a release on a new `v*` tag. The run builds and pushes the image and applies in a few minutes;
@@ -100,8 +111,9 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
 9. **Check.** Open the URL and sign in; run the job once with `gcloud run jobs execute openbyma-weekly --region
    us-east1` and watch it on the Runs page.
 
-**Updates.** Merge to `main` and publish a release. **Users:** edit `WEB_ALLOWED_EMAILS` (authoritative), add the address
-as a test user on the consent screen, and publish a release. **Logs:** Cloud Run -> openbyma (or the job) -> Logs.
+**Updates.** Merge to `main` and publish a release. **Users:** edit `WEB_ALLOWED_EMAILS` (user app) or `ADMIN_EMAILS`
+(admin app; both authoritative), add the address as a test user on the consent screen, and publish a release. Each
+person sets their alert and summary destinations on the user app's Settings page. **Logs:** Cloud Run -> openbyma (or the job) -> Logs.
 
 **Turning it off.** `terraform destroy` (from Cloud Shell, with `backend.hcl` and `terraform.tfvars` from the
 examples) removes everything Terraform made except the snapshot bucket's objects (`force_destroy = false`: empty it

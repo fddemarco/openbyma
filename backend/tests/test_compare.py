@@ -11,7 +11,7 @@ import pytest
 from fastapi import testclient
 
 from app import compare, warehouse
-from app.routers import compare as compare_router
+from app.user_api.routers import compare as compare_router
 from tests import app_runner, pipeline_helpers
 
 TODAY = pendulum.date(2026, 12, 10)

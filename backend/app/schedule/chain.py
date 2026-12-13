@@ -1,5 +1,6 @@
 """BYMA candles, then ``dbt build``, then the indicators: each step needs the one before,
-so the chain stops at the first failure. The alert check runs once, after the indicators."""
+so the chain stops at the first failure. An ``after`` hook, if given, runs once, after the
+indicators."""
 
 import logging
 from collections.abc import Callable
