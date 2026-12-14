@@ -7,9 +7,10 @@
 #   PROJECT_ID=<project-id> REGION=<region> GITHUB_REPO=<owner>/<repo> GITHUB_ACTOR=<your-github-login> \
 #     <repo>/infra/gcp/bootstrap.sh [--dry-run]
 #
-# --dry-run checks everything (GitHub ids and rulesets, the project, billing, APIs, the state bucket, existing roles,
-# accounts and secrets) and prints each change it would make, without making any and without asking for secret values.
-# Run it first after pulling a newer version.
+# --dry-run checks everything (GitHub ids, rulesets and the gcp environment, the project, billing, APIs, the state
+# bucket, existing roles, accounts and secrets) and prints each change it would make, without making any and without
+# asking for secret values. Run it first after pulling a newer version.
+#
 # Names are for you; Google trusts numeric ids, which survive renames (a recreated repository or account gets new ones,
 # so nobody can take over a name). The script looks up the repository's id, its owner's id and GITHUB_ACTOR's id on
 # GitHub's public API, shows them, and asks you to confirm before changing anything.
@@ -119,6 +120,32 @@ for target, (_, rules) in needs.items():
         print(f"bootstrap.sh: no active {target} ruleset with: {', '.join(missing)}", file=sys.stderr)
 sys.exit(0 if ok else 1)
 PY
+
+# The apply job runs in the "gcp" environment, whose required reviewer approves each deploy. GitHub creates a missing
+# environment on the first run, without reviewers, so the apply would go ahead unapproved: check it exists and that
+# GITHUB_ACTOR (or a team) must approve.
+python3 - "$GITHUB_REPO" "$GITHUB_ACTOR_ID" "$ACTOR" <<'PY' ||
+import json, sys, urllib.error, urllib.request
+
+repo, actor_id, actor = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+url = f"https://api.github.com/repos/{repo}/environments/gcp"
+try:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})) as r:
+        environment = json.load(r)
+except urllib.error.HTTPError as error:
+    sys.exit(f"bootstrap.sh: can't read the gcp environment of {repo} (HTTP {error.code}); it doesn't exist yet?")
+reviewers = [
+    reviewer
+    for rule in environment.get("protection_rules", [])
+    if rule.get("type") == "required_reviewers"
+    for reviewer in rule.get("reviewers", [])
+]
+if not any(r.get("type") == "Team" or r.get("reviewer", {}).get("id") == actor_id for r in reviewers):
+    sys.exit(f"bootstrap.sh: the gcp environment has no required reviewer {actor} (or team)")
+if not environment.get("deployment_branch_policy"):
+    print("Note: the gcp environment accepts any branch or tag; Google still only trusts main and v* tags.")
+PY
+  fail "create the gcp environment with you as a required reviewer first (README step 2), then re-run."
 
 WORKFLOW=.github/workflows/infra.yml # the only workflow that may sign in; fixed, not an input
 BUCKET="$PROJECT_ID-tfstate"

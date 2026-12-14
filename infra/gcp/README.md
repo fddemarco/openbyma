@@ -81,10 +81,11 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
 
 1. **Project.** In the [Google Cloud console](https://console.cloud.google.com/projectcreate), create a project, e.g.
    `openbyma`, linked to your billing account. Note its **project ID**.
-2. **Protect `main` and the release tags.** Settings -> Rules -> Rulesets: a branch ruleset for `main` (restrict
+2. **Protect `main`, the release tags and deploys.** Settings -> Rules -> Rulesets: a branch ruleset for `main` (restrict
    deletions, block force pushes), and a tag ruleset for `v*` that restricts creations, updates and deletions, with
-   Repository admin in the bypass list. Google only accepts tokens from protected refs, and the bootstrap checks these
-   rulesets (through GitHub's public API) before it changes anything.
+   Repository admin in the bypass list. Then Settings -> Environments -> New environment `gcp`, with yourself as a
+   required reviewer: you approve each deploy there. Google only accepts tokens from protected refs, and the bootstrap
+   checks the rulesets and the environment (through GitHub's public API) before it changes anything.
 3. **Bootstrap.** In [Cloud Shell](https://shell.cloud.google.com/?show=terminal):
    ```sh
    git clone https://github.com/<owner>/<repo>
@@ -92,7 +93,7 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
      <repo>/infra/gcp/bootstrap.sh
    ```
    It looks up the numeric ids Google will trust (the repository's, its owner's and your account's) on GitHub's public
-   API, shows them and asks you to confirm. Then it checks the rulesets, asks once for the Neon connection string (the
+   API, shows them and asks you to confirm. Then it checks the rulesets and the `gcp` environment, asks once for the Neon connection string (the
    one in your `.env` / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips either;
    none is echoed), then creates the state bucket, the secrets, the deployer account, the app's service accounts and
    the GitHub trust, and prints the repository variables. Add `--dry-run` to run every check and print what it would
@@ -103,8 +104,7 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
    `USER_ACCESS`, `ADMIN_ACCESS` (each a comma-separated list of Google accounts, `group:<group email>` or
-   `domain:<domain>`; a Google Group lets you add and remove people without a deploy), and for email `GMAIL_USER`, for Telegram `TELEGRAM_TOKEN_SECRET`). None is a secret. Add yourself as a required reviewer of the `gcp` environment (Settings ->
-   Environments) to approve each deploy.
+   `domain:<domain>`; a Google Group lets you add and remove people without a deploy), and for email `GMAIL_USER`, for Telegram `TELEGRAM_TOKEN_SECRET`). None is a secret.
 5. **Dry run.** Actions -> **infra** -> Run workflow. The summary shows the plan.
 6. **Deploy.** Publish a release on a new `v*` tag. The run builds and pushes the image and applies in a few minutes;
    the summary shows the app's URL. If the first apply fails on a permission that was
