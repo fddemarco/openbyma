@@ -14,13 +14,21 @@ name: infra
 
 # A manual run is a dry run: it builds the image and shows the Terraform plan, and pushes and changes nothing. A
 # published release builds and pushes the image (tagged with the commit SHA, skipped if that tag already exists), then
-# plans and applies. Pushes and pull requests never run it (infra-check.yml checks PRs offline).
+# plans and applies. A manual run with destroy_project set to the project id destroys everything Terraform made, after
+# the gcp environment's approval (the teardown; see "Turning it off" in infra/gcp/README.md). It lives in this file,
+# not its own, because Google trusts tokens from this workflow only. Pushes and pull requests never run it
+# (infra-check.yml checks PRs offline).
 # Never modifies the repository: the state lives in the GCS bucket, the image in Artifact Registry, the plan and
 # outputs in the run summary.
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      destroy_project:
+        description: "Teardown: type the project id (GCP_PROJECT_ID) to destroy everything Terraform made. Empty = dry run."
+        required: false
+        default: ""
 
 # No token permissions by default; each job grants only what it uses.
 permissions: {}
@@ -46,7 +54,7 @@ env:
 
 jobs:
   plan:
-    if: vars.GCP_PROJECT_ID != ''
+    if: vars.GCP_PROJECT_ID != '' && inputs.destroy_project == ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -149,3 +157,58 @@ jobs:
           terraform apply tfplan
           echo "App: $(terraform output -raw app_url)" >> "$GITHUB_STEP_SUMMARY"
           echo "Admin: $(terraform output -raw admin_url)" >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    if: vars.GCP_PROJECT_ID != '' && github.event_name == 'workflow_dispatch' && inputs.destroy_project != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The same approval as a deploy.
+    environment: gcp
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC token for Workload Identity Federation
+    steps:
+      - name: The typed project id matches
+        env:
+          TYPED: ${{ inputs.destroy_project }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          if [ "$TYPED" != "$PROJECT" ]; then
+            echo "::error::destroy_project is '$TYPED', not the project id '$PROJECT'. Nothing was destroyed."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+
+      - name: Init
+        working-directory: infra/gcp
+        run: terraform init -lockfile=readonly -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="prefix=openbyma"
+
+      # The deployer can't read or delete the snapshot's objects, so it can't delete a non-empty bucket. Terraform
+      # forgets the bucket here (its grants are still destroyed); teardown.sh deletes it with the data, as the owner.
+      - name: Leave the snapshot bucket to teardown.sh
+        working-directory: infra/gcp
+        run: |
+          if terraform state list | grep -qx google_storage_bucket.data; then
+            terraform state rm google_storage_bucket.data
+          fi
+
+      - name: Destroy
+        working-directory: infra/gcp
+        run: |
+          terraform plan -destroy -out=tfplan
+          { echo '### Destroyed'; echo '```'; terraform show -no-color tfplan | grep -E '^  # .* will be destroyed' | tail -c 60000; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          terraform apply tfplan
+          echo "Next: run infra/gcp/teardown.sh in Cloud Shell (see infra/gcp/README.md, Turning it off)." >> "$GITHUB_STEP_SUMMARY"
