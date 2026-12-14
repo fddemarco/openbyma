@@ -14,12 +14,11 @@ mock_provider "google" {
 
 
 variables {
-  project_id               = "openbyma-test"
-  billing_account          = "000000-000000-000000"
-  deployer_service_account = "terraform-deployer@openbyma-test.iam.gserviceaccount.com"
-  image                    = "us-east1-docker.pkg.dev/openbyma-test/openbyma/app:abc123"
-  user_access              = "me@example.com, group:friends@example.com"
-  admin_access             = "group:openbyma-admins@example.com"
+  project_id      = "openbyma-test"
+  billing_account = "000000-000000-000000"
+  image           = "us-east1-docker.pkg.dev/openbyma-test/openbyma/app:abc123"
+  user_access     = "me@example.com, group:friends@example.com"
+  admin_access    = "group:openbyma-admins@example.com"
 }
 
 run "apps_are_private_and_behind_iap" {
@@ -60,7 +59,7 @@ run "apps_are_separate" {
   }
 
   assert {
-    condition     = google_service_account.admin.account_id != google_service_account.app.account_id
+    condition     = data.google_service_account.admin.account_id != data.google_service_account.app.account_id
     error_message = "The two apps run as different service accounts."
   }
 
@@ -114,10 +113,9 @@ run "data_stays_private" {
 run "least_privilege" {
   command = plan
 
-  # The account's email is only known after apply; pin it so the scheduler check can run on a plan.
-  override_resource {
-    target          = google_service_account.scheduler
-    override_during = plan
+  # Pin the looked-up account's email so the scheduler check has a known value.
+  override_data {
+    target = data.google_service_account.scheduler
     values = {
       email = "openbyma-scheduler@openbyma-test.iam.gserviceaccount.com"
       name  = "projects/openbyma-test/serviceAccounts/openbyma-scheduler@openbyma-test.iam.gserviceaccount.com"
@@ -132,11 +130,6 @@ run "least_privilege" {
   assert {
     condition     = google_storage_bucket_iam_member.snapshot_reader.role == "roles/storage.objectViewer"
     error_message = "The user app may only read the snapshot."
-  }
-
-  assert {
-    condition     = length(google_service_account_iam_member.deployer_acts_as) == 4 && alltrue([for m in google_service_account_iam_member.deployer_acts_as : m.member == "serviceAccount:terraform-deployer@openbyma-test.iam.gserviceaccount.com"])
-    error_message = "The deployer may act as the four app service accounts only."
   }
 
   assert {
@@ -229,14 +222,4 @@ run "rejects_an_unknown_member_kind" {
   }
 
   expect_failures = [var.admin_access]
-}
-
-run "requires_a_service_account_deployer" {
-  command = plan
-
-  variables {
-    deployer_service_account = "me@gmail.com"
-  }
-
-  expect_failures = [var.deployer_service_account]
 }

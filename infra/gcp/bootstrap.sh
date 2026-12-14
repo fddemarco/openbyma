@@ -13,12 +13,15 @@
 #
 # It creates (and is safe to re-run; existing pieces are left as they are):
 #   - a versioned, private GCS bucket for the Terraform state;
-#   - a Secret Manager secret with the Neon connection string (asked for once, without echoing);
+#   - Secret Manager secrets with the Neon connection string and, optionally, the Gmail and Telegram credentials (asked
+#     for once, without echoing; asked again if a secret exists without a value);
+#   - the service accounts the apps, the weekly job and the scheduler run as;
 #   - a "terraform-deployer" service account with only the roles the Terraform in this folder needs (on the secrets,
 #     a custom role that manages who reads them but can't read them);
 #   - a Workload Identity pool that trusts GitHub's OIDC tokens only from this repository's infra workflow, run by its
 #     owner, from a release or a manual run on main, on a protected ref (see "GitHub OIDC trust" below);
-#   - removes the auto-created default network (open SSH/RDP firewall rules) and disables the default compute account;
+#   - offers to remove the auto-created default network (open SSH/RDP firewall rules) and disable the default compute
+#     account, asking before each;
 # and prints the repository variables to add in GitHub. Re-run it after pulling a newer version: it adds what is missing
 # (for example a role the Terraform now needs) and resets the GitHub trust condition to the one below.
 set -euo pipefail
@@ -52,7 +55,45 @@ IDS="$(github_field "repos/$GITHUB_REPO" 'j["id"], j["owner"]["id"]')" || fail "
 [ "$IDS" = "$GITHUB_REPO_ID $GITHUB_OWNER_ID" ] ||
   fail "GitHub says $GITHUB_REPO has repository id and owner id '$IDS', not '$GITHUB_REPO_ID $GITHUB_OWNER_ID'"
 ACTOR="$(github_field "user/$GITHUB_ACTOR_ID" 'j["login"]')" || fail "couldn't find a GitHub account with id $GITHUB_ACTOR_ID"
+# On a personal repository the owner is the only account that can be trusted to deploy. On an organization's, the
+# actor is a person in it, so the script can't tell more than that the account exists.
+OWNER_TYPE="$(github_field "repos/$GITHUB_REPO" 'j["owner"]["type"]')" || fail "couldn't read $GITHUB_REPO from GitHub"
+if [ "$OWNER_TYPE" = User ] && [ "$GITHUB_ACTOR_ID" != "$GITHUB_OWNER_ID" ]; then
+  fail "$GITHUB_REPO belongs to a person (id $GITHUB_OWNER_ID): GITHUB_ACTOR_ID must be that id, not $GITHUB_ACTOR_ID"
+fi
 echo "Trusting runs of $GITHUB_REPO (id $GITHUB_REPO_ID) started by $ACTOR (id $GITHUB_ACTOR_ID)."
+
+# Google only trusts protected refs (assertion.ref_protected below), but "protected" is whatever the rulesets say. Check
+# that main can't be deleted or force-pushed and that v* tags can't be created, moved or deleted except by bypass.
+RULESETS="$(curl -fsS -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPO/rulesets")" ||
+  fail "couldn't read the rulesets of $GITHUB_REPO from GitHub"
+python3 - "$GITHUB_REPO" "$RULESETS" <<'PY' || fail "protect main and the v* tags first (README step 2), then re-run."
+import json, sys, urllib.request
+
+repo, listed = sys.argv[1], json.loads(sys.argv[2])
+needs = {
+    "branch": ({"~ALL", "~DEFAULT_BRANCH", "refs/heads/main"}, {"deletion", "non_fast_forward"}),
+    "tag": ({"~ALL", "refs/tags/*", "refs/tags/v*"}, {"creation", "update", "deletion"}),
+}
+found = {target: set() for target in needs}
+for summary in listed:
+    if summary.get("enforcement") != "active" or summary.get("target") not in needs:
+        continue
+    url = f"https://api.github.com/repos/{repo}/rulesets/{summary['id']}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})) as r:
+        ruleset = json.load(r)
+    refs = ruleset.get("conditions", {}).get("ref_name", {})
+    patterns, rules = needs[ruleset["target"]]
+    if patterns & set(refs.get("include", [])) and not refs.get("exclude"):
+        found[ruleset["target"]] |= {rule["type"] for rule in ruleset.get("rules", [])} & rules
+ok = True
+for target, (_, rules) in needs.items():
+    missing = sorted(rules - found[target])
+    if missing:
+        ok = False
+        print(f"bootstrap.sh: no active {target} ruleset with: {', '.join(missing)}", file=sys.stderr)
+sys.exit(0 if ok else 1)
+PY
 
 WORKFLOW=.github/workflows/infra.yml # the only workflow that may sign in; fixed, not an input
 BUCKET="$PROJECT_ID-tfstate"
@@ -64,38 +105,70 @@ GMAIL_SECRET=openbyma-gmail-app-password # var.gmail_password_secret
 TELEGRAM_SECRET=openbyma-telegram-bot-token # var.telegram_token_secret
 PROVIDER=github
 SECRET_ROLE_ID=openbymaSecretAccessManager
+BUCKET_ROLE_ID=openbymaBucketManager
+# The accounts the apps, the job and the scheduler run as (data "google_service_account" in app.tf).
+APP_ACCOUNTS=(openbyma-admin openbyma-app openbyma-weekly openbyma-scheduler)
 SECRET_ROLE="projects/$PROJECT_ID/roles/$SECRET_ROLE_ID"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+
+echo "== APIs this script and the deployer need before Terraform can enable the rest"
+gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com \
+  iamcredentials.googleapis.com sts.googleapis.com storage.googleapis.com cloudbilling.googleapis.com \
+  billingbudgets.googleapis.com secretmanager.googleapis.com
+
 BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingAccountName)')"
 BILLING="${BILLING#billingAccounts/}"
 [ -n "$BILLING" ] || { echo "Project $PROJECT_ID has no billing account linked. Link it in the console (Billing) first."; exit 1; }
 
-echo "== APIs the deployer needs before Terraform can enable the rest"
-gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com \
-  iamcredentials.googleapis.com sts.googleapis.com storage.googleapis.com billingbudgets.googleapis.com \
-  secretmanager.googleapis.com
-
 echo "== State bucket gs://$BUCKET"
-if ! gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
+if STATE_BUCKET="$(gcloud storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null)"; then
+  # An existing bucket is checked, not trusted: it must be this project's, and a retention policy would stop Terraform
+  # from rewriting its state. Access settings and versioning are (re)applied below.
+  python3 - "$STATE_BUCKET" "$NUMBER" "$REGION" <<'PY' || fail "gs://$BUCKET can't hold the Terraform state (above)."
+import json, sys
+
+bucket, number, region = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
+if str(bucket.get("projectNumber")) != number:
+    sys.exit(f"bootstrap.sh: it belongs to project number {bucket.get('projectNumber')}, not {number}")
+if bucket.get("retentionPolicy"):
+    sys.exit("bootstrap.sh: it has a retention policy")
+if bucket.get("location", "").upper() != region.upper():
+    print(f"Note: it is in {bucket.get('location')}, not {region}; that is fine for the state.")
+PY
+else
   gcloud storage buckets create "gs://$BUCKET" --location="$REGION" \
     --uniform-bucket-level-access --public-access-prevention
 fi
-gcloud storage buckets update "gs://$BUCKET" --versioning >/dev/null
+gcloud storage buckets update "gs://$BUCKET" --versioning --uniform-bucket-level-access --public-access-prevention \
+  >/dev/null
 
 echo "== Service account $SA"
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 ||
   gcloud iam service-accounts create "$SA_NAME" --display-name="Terraform deployer (GitHub Actions)"
 
-# What infra/gcp/*.tf manages, and nothing else (no Owner/Editor). No project-wide "act as" (serviceAccountUser):
-# Terraform grants it on the app's three service accounts only. Note that serviceAccountAdmin could still grant it
-# elsewhere; the real boundary is the GitHub trust condition below.
+ensure_role() { # <role id> <title> <comma-separated permissions>: a custom role in this project, kept up to date
+  if gcloud iam roles describe "$1" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    gcloud iam roles update "$1" --project="$PROJECT_ID" --permissions="$3" --stage=GA --quiet >/dev/null
+  else
+    gcloud iam roles create "$1" --project="$PROJECT_ID" --title="$2" --permissions="$3" --stage=GA >/dev/null
+  fi
+}
+
+# Buckets, not their objects: Terraform creates the snapshot bucket and grants the apps access to it, but never reads
+# or writes the snapshot. The state bucket's objects come from a grant on that bucket alone (below).
+ensure_role "$BUCKET_ROLE_ID" "OpenBYMA bucket manager" \
+  storage.buckets.create,storage.buckets.get,storage.buckets.list,storage.buckets.update,storage.buckets.delete,storage.buckets.getIamPolicy,storage.buckets.setIamPolicy
+
+# What infra/gcp/*.tf manages, and nothing else (no Owner/Editor). The app's service accounts are made below, not by
+# Terraform, so it only looks them up (serviceAccountViewer): no role that creates accounts or changes who may use
+# them, and no project-wide "act as".
 for role in \
   roles/run.admin \
-  roles/storage.admin \
+  "projects/$PROJECT_ID/roles/$BUCKET_ROLE_ID" \
   roles/cloudscheduler.admin \
-  roles/iam.serviceAccountAdmin \
+  roles/iam.serviceAccountViewer \
   roles/artifactregistry.admin \
   roles/iap.admin \
   roles/serviceusage.serviceUsageAdmin \
@@ -103,92 +176,105 @@ for role in \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role="$role" \
     --condition=None --quiet >/dev/null
 done
+# Broader roles that older versions of this script granted.
+for role in roles/storage.admin roles/iam.serviceAccountAdmin; do
+  gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role="$role" \
+    --condition=None --quiet >/dev/null 2>&1 || true
+done
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" \
   --role=roles/storage.objectAdmin >/dev/null
 # The budget alert lives on the billing account.
 gcloud billing accounts add-iam-policy-binding "$BILLING" --member="serviceAccount:$SA" \
   --role=roles/billing.costsManager >/dev/null
 
+echo "== The app's service accounts: ${APP_ACCOUNTS[*]}"
+# The deployer may deploy Cloud Run and Scheduler resources that run as these accounts, and no others.
+for account in "${APP_ACCOUNTS[@]}"; do
+  gcloud iam service-accounts describe "$account@$PROJECT_ID.iam.gserviceaccount.com" >/dev/null 2>&1 ||
+    gcloud iam service-accounts create "$account" --display-name="OpenBYMA $account"
+  gcloud iam service-accounts add-iam-policy-binding "$account@$PROJECT_ID.iam.gserviceaccount.com" \
+    --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --condition=None --quiet >/dev/null
+done
+
 echo "== Role $SECRET_ROLE: manage who reads a secret, without reading it"
 # Terraform only looks a secret up and grants the apps access to it. roles/secretmanager.admin would also let the
 # deployer read every value (the Neon connection string, the Gmail password, the Telegram token) and add new ones.
-SECRET_PERMISSIONS=secretmanager.secrets.get,secretmanager.secrets.getIamPolicy,secretmanager.secrets.setIamPolicy
-if gcloud iam roles describe "$SECRET_ROLE_ID" --project="$PROJECT_ID" >/dev/null 2>&1; then
-  gcloud iam roles update "$SECRET_ROLE_ID" --project="$PROJECT_ID" --permissions="$SECRET_PERMISSIONS" \
-    --stage=GA --quiet >/dev/null
-else
-  gcloud iam roles create "$SECRET_ROLE_ID" --project="$PROJECT_ID" --title="OpenBYMA secret access manager" \
-    --description="Look up a secret and manage its IAM policy; cannot read or add versions." \
-    --permissions="$SECRET_PERMISSIONS" --stage=GA >/dev/null
-fi
+# Exactly what Terraform does with a secret: data "google_secret_manager_secret" (get) and
+# google_secret_manager_secret_iam_member (getIamPolicy, setIamPolicy). Cloud Run checks that the app's own account can
+# read a secret it mounts, not the deployer.
+ensure_role "$SECRET_ROLE_ID" "OpenBYMA secret access manager" \
+  secretmanager.secrets.get,secretmanager.secrets.getIamPolicy,secretmanager.secrets.setIamPolicy
 grant_secret_iam() { # <secret>: the deployer manages who reads it; older versions of this script granted admin
   gcloud secrets add-iam-policy-binding "$1" --member="serviceAccount:$SA" --role="$SECRET_ROLE" >/dev/null
   gcloud secrets remove-iam-policy-binding "$1" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
     >/dev/null 2>&1 || true
 }
 
+ensure_secret() { # <secret> <prompt> <required|optional> [<value prefix>...]: exists, has a value, deployer may share it
+  local secret="$1" prompt="$2" need="$3" value
+  shift 3
+  if [ -n "$(gcloud secrets versions list "$secret" --filter=state=enabled --format='value(name)' --limit=1 2>/dev/null)" ]; then
+    echo "It has a value (to change it: gcloud secrets versions add $secret --data-file=-)."
+  else
+    read -rsp "$prompt (not shown$([ "$need" = optional ] && echo "; empty to skip")): " value
+    echo
+    if [ -z "$value" ]; then
+      [ "$need" = optional ] || fail "$secret needs a value"
+      if gcloud secrets describe "$secret" >/dev/null 2>&1; then
+        echo "Warning: $secret exists but has no enabled version; leave its repository variable unset until it has one."
+      fi
+    else
+      if [ "$#" -gt 0 ]; then
+        local prefix ok=
+        for prefix in "$@"; do [[ "$value" == "$prefix"* ]] && ok=1; done
+        [ -n "$ok" ] || fail "that doesn't look like the right value for $secret"
+      fi
+      gcloud secrets describe "$secret" >/dev/null 2>&1 ||
+        gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"
+      printf '%s' "$value" | gcloud secrets versions add "$secret" --data-file=- >/dev/null
+    fi
+    unset value
+  fi
+  if gcloud secrets describe "$secret" >/dev/null 2>&1; then
+    grant_secret_iam "$secret"
+  fi
+}
+
+# Kept out of Terraform on purpose: the values never reach the state, a plan or GitHub. The deployer may only manage
+# who reads them (it grants the apps and the weekly job access); it can't read a value itself.
 echo "== App database: secret $DB_SECRET (the Neon connection string)"
-# Kept out of Terraform on purpose: the value never reaches the state, a plan or GitHub. The deployer may only manage
-# who reads this one secret (it grants the apps and the weekly job access); it can't read the value itself.
-gcloud secrets describe "$DB_SECRET" >/dev/null 2>&1 ||
-  gcloud secrets create "$DB_SECRET" --replication-policy=user-managed --locations="$REGION"
-if [ -z "$(gcloud secrets versions list "$DB_SECRET" --filter=state=enabled --format='value(name)' --limit=1)" ]; then
-  read -rsp "Neon connection string (postgresql://...; not shown): " DATABASE_URL
-  echo
-  [[ "$DATABASE_URL" == postgres://* || "$DATABASE_URL" == postgresql://* ]] ||
-    fail "that doesn't look like a Postgres connection string"
-  printf '%s' "$DATABASE_URL" | gcloud secrets versions add "$DB_SECRET" --data-file=- >/dev/null
-  unset DATABASE_URL
-else
-  echo "It already has a value (to change it: gcloud secrets versions add $DB_SECRET --data-file=-)."
-fi
-grant_secret_iam "$DB_SECRET"
+ensure_secret "$DB_SECRET" "Neon connection string (postgresql://...)" required postgres:// postgresql://
 
 echo "== Weekly summary email: secret $GMAIL_SECRET (optional)"
-if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
-  echo "It exists (to change it: gcloud secrets versions add $GMAIL_SECRET --data-file=-)."
-else
-  read -rsp "Gmail app password for the weekly summary (not shown; empty to skip the email): " GMAIL_APP_PASSWORD
-  echo
-  if [ -n "$GMAIL_APP_PASSWORD" ]; then
-    gcloud secrets create "$GMAIL_SECRET" --replication-policy=user-managed --locations="$REGION"
-    printf '%s' "$GMAIL_APP_PASSWORD" | gcloud secrets versions add "$GMAIL_SECRET" --data-file=- >/dev/null
-  fi
-  unset GMAIL_APP_PASSWORD
-fi
-if gcloud secrets describe "$GMAIL_SECRET" >/dev/null 2>&1; then
-  grant_secret_iam "$GMAIL_SECRET"
-fi
+ensure_secret "$GMAIL_SECRET" "Gmail app password for the weekly summary" optional
 
 echo "== Telegram alerts: secret $TELEGRAM_SECRET (optional)"
-if gcloud secrets describe "$TELEGRAM_SECRET" >/dev/null 2>&1; then
-  echo "It exists (to change it: gcloud secrets versions add $TELEGRAM_SECRET --data-file=-)."
-else
-  read -rsp "Telegram bot token from @BotFather (not shown; empty to skip Telegram): " TELEGRAM_BOT_TOKEN
-  echo
-  if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
-    gcloud secrets create "$TELEGRAM_SECRET" --replication-policy=user-managed --locations="$REGION"
-    printf '%s' "$TELEGRAM_BOT_TOKEN" | gcloud secrets versions add "$TELEGRAM_SECRET" --data-file=- >/dev/null
-  fi
-  unset TELEGRAM_BOT_TOKEN
-fi
-if gcloud secrets describe "$TELEGRAM_SECRET" >/dev/null 2>&1; then
-  grant_secret_iam "$TELEGRAM_SECRET"
-fi
+ensure_secret "$TELEGRAM_SECRET" "Telegram bot token from @BotFather" optional
+
+confirm() { local answer; read -rp "$1 [y/N] " answer; [[ "$answer" =~ ^[Yy]$ ]]; }
 
 echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
 # Enabling Compute creates a "default" network in every region, with firewall rules that admit SSH, RDP and ICMP from
 # anywhere, and a default service account that may hold Editor. OpenBYMA never enables Compute, so on a fresh project
-# there is nothing to remove; this cleans up projects where it was enabled before.
+# there is nothing to do. In a project where something else uses them, removing them could break it: each step asks.
 COMPUTE="$(gcloud services list --enabled --filter=config.name=compute.googleapis.com --format='value(config.name)')"
 if [ -n "$COMPUTE" ] && gcloud compute networks describe default >/dev/null 2>&1; then
-  for rule in $(gcloud compute firewall-rules list --filter="network ~ /global/networks/default$" --format="value(name)"); do
-    gcloud compute firewall-rules delete "$rule" --quiet
-  done
-  gcloud compute networks delete default --quiet
+  IN_USE="$(gcloud compute instances list --filter="networkInterfaces.network ~ /global/networks/default$" \
+    --format='value(name)')"
+  if [ -n "$IN_USE" ]; then
+    echo "Keeping the default network: these VMs use it: $(echo "$IN_USE" | tr '\n' ' ')"
+  elif confirm "Delete the default network and its firewall rules (no VM uses it)?"; then
+    for rule in $(gcloud compute firewall-rules list --filter="network ~ /global/networks/default$" --format="value(name)"); do
+      gcloud compute firewall-rules delete "$rule" --quiet
+    done
+    gcloud compute networks delete default --quiet
+  fi
 fi
 DEFAULT_SA="$NUMBER-compute@developer.gserviceaccount.com"
-if gcloud iam service-accounts describe "$DEFAULT_SA" >/dev/null 2>&1; then
+DEFAULT_SA_DISABLED="$(gcloud iam service-accounts describe "$DEFAULT_SA" --format='value(disabled)' 2>/dev/null ||
+  echo missing)"
+if [ -z "$DEFAULT_SA_DISABLED" ] &&
+  confirm "Disable the default compute service account and drop its Editor role (breaks anything else that runs as it)?"; then
   gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$DEFAULT_SA" --role=roles/editor \
     --condition=None --quiet >/dev/null 2>&1 || true # not bound when the org enforces no automatic grants
   gcloud iam service-accounts disable "$DEFAULT_SA" --quiet
