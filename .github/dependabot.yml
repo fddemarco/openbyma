@@ -1,0 +1,51 @@
+# Version updates wait 7 days after a release (cooldown), the same window as pnpm's minimumReleaseAge and uv's
+# exclude-newer, so a compromised release is usually caught and pulled before it reaches this repository.
+# Security updates (Dependabot alerts) ignore the cooldown and open at once. See docs/dependency-policy.md.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      frontend:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      backend:
+        patterns: ["*"]
+
+  # Base images, pinned by digest in deploy/Dockerfile.
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  # Actions, pinned by commit SHA in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Terraform providers (infra/gcp/.terraform.lock.hcl).
+  - package-ecosystem: terraform
+    directory: /infra/gcp
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

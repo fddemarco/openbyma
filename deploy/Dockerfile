@@ -3,7 +3,8 @@
 # /app/frontend/dist/admin) and the "openbyma-weekly" job (deploy/weekly.sh).
 # Build from the repository root: docker build -f deploy/Dockerfile .
 
-FROM node:22-slim AS web
+# Base images are pinned by digest (docs/dependency-policy.md); Dependabot proposes newer ones after a 7-day cooldown.
+FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS web
 WORKDIR /app/frontend
 RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
@@ -11,8 +12,8 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm exec vite build --mode admin && pnpm exec vite build --mode user
 
-FROM python:3.12-slim
-COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+COPY --from=ghcr.io/astral-sh/uv:0.9.30@sha256:538e0b39736e7feae937a65983e49d2ab75e1559d35041f9878b7b7e51de91e4 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv \
     PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 WORKDIR /app/backend
