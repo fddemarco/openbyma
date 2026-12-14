@@ -18,6 +18,7 @@ gs://<project>-openbyma-data (warehouse snapshot): the admin app and the job rea
 | `budget.tf` | Monthly budget alert on the billing account |
 | `bootstrap.sh` | One time, in Cloud Shell: state bucket, secrets, deployer and app service accounts, GitHub trust |
 | `harden-project.sh` | Optional, in Cloud Shell: removes the default network and default compute account if the project has them |
+| `teardown.sh` | When you're done, in Cloud Shell: removes what `bootstrap.sh` made and the snapshot bucket (see Turning it off) |
 | `iap-oauth.sh` | One time, in Cloud Shell after the first deploy: the Google sign-in client IAP uses |
 | `tests/` | Offline plan tests with mocked providers: `make infra-check` (or `terraform init -backend=false && terraform test`) |
 
@@ -130,9 +131,50 @@ remove the person in the group; it takes effect within minutes, no deploy. Other
 authoritative), add the address as a test user if the consent screen is in Testing, and publish a release. Each
 person sets their alert and summary destinations on the user app's Settings page. **Logs:** Cloud Run -> openbyma (or the job) -> Logs.
 
-**Turning it off.** `terraform destroy` (from Cloud Shell, with `backend.hcl` and `terraform.tfvars` from the
-examples) removes everything Terraform made except the snapshot bucket's objects (`force_destroy = false`: empty it
-first if you mean it). The Neon database is untouched. Or shut the project down (IAM & Admin -> Settings -> Shut down).
+## Turning it off
+
+Everything OpenBYMA uses, in the order to remove it. Steps 1 and 2 need the GitHub variables and the deployer, so the
+GitHub clean-up comes after them. Each step says what it costs if you skip it.
+
+1. **What Terraform made** (the apps, the weekly job and its schedule, the image registry and images, the budget, every
+   grant). Actions -> **infra** -> Run workflow, from `main`, with **destroy_project** set to the project id. It waits
+   for your approval in the `gcp` environment, like a deploy, and the summary lists what it destroyed. The snapshot
+   bucket is left for step 2: the deployer can't read or delete its objects.
+2. **What `bootstrap.sh` made, and the data.** In Cloud Shell, first with `--dry-run` to see the list:
+   ```sh
+   PROJECT_ID=<project-id> <repo>/infra/gcp/teardown.sh --dry-run
+   PROJECT_ID=<project-id> <repo>/infra/gcp/teardown.sh
+   ```
+   It refuses to start while the apps still exist (step 1 first), asks you to type the project id, then deletes the
+   snapshot bucket with every version, the GitHub trust (the `github` Workload Identity pool: GitHub can't sign in to
+   Google from then on), the deployer and its billing-account role, the app's four service accounts, the two custom
+   roles, the three secrets and, last, the Terraform state bucket.
+3. **The Google Cloud project.** Console -> IAM & Admin -> Settings -> **Shut down**. This removes everything left: the
+   enabled APIs, the IAP sign-in client and consent screen (`iap-oauth.sh`), the soft-deleted pool and roles, and any
+   project-level grants that name deleted accounts. Google keeps the project restorable for 30 days, then deletes it.
+   If you keep the project instead, delete the OAuth client under Google Auth Platform -> Clients, and unlink billing
+   (Billing -> Account management) if nothing else in it should be billed.
+4. **GitHub.** Settings -> Secrets and variables -> Actions:
+   - Variables: delete `GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`,
+     `TF_STATE_BUCKET`, `GCP_REGION`, `USER_ACCESS`, `ADMIN_ACCESS`, `GMAIL_USER`, `TELEGRAM_TOKEN_SECRET` (and the
+     older `WEB_ALLOWED_EMAILS`, `ADMIN_EMAILS` if set). Once `GCP_PROJECT_ID` is gone, the `infra` workflow does
+     nothing, and `weekly.yml` would run the weekly load on GitHub again.
+   - To stop the weekly load too: Actions -> **Weekly data** -> ... -> Disable workflow (and **BYMA live API**, the daily
+     smoke test, if you like), then delete the secrets `NEON_DATABASE_URL`, `HF_TOKEN`, `GMAIL_USER`,
+     `GMAIL_APP_PASSWORD`, `TELEGRAM_BOT_TOKEN` and the variable `HF_DATASET`.
+   - Settings -> Environments: delete `gcp`. The rulesets can stay; they only protect `main` and the tags.
+5. **Telegram.** The bot token was in Secret Manager (deleted in step 2) and maybe in a GitHub secret (step 4), but the
+   bot still exists. In Telegram, message [@BotFather](https://t.me/BotFather): `/revoke` makes the token useless, or
+   `/deletebot` removes the bot. Each person's chat id lived in Neon (step 7).
+6. **Gmail.** Delete the app password named for OpenBYMA at
+   [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Copies of it were in Secret Manager
+   (step 2) and maybe in GitHub (step 4); revoking it here makes any copy left anywhere useless.
+7. **Neon** (the app database: users, holdings, trades, alerts, strategies, settings, runs). Nothing above touches it.
+   To keep a copy first: `pg_dump "<connection string>" > openbyma.sql`. Then, in the Neon console, the project's
+   Settings -> **Delete project**. Remove the connection string from your local `.env` too.
+8. **Hugging Face** (only if you used the GitHub weekly load before Google Cloud): delete the private dataset
+   (`HF_DATASET`) and the write token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).
+9. **Your laptop.** `make clean` deletes `data/` (the local app database, warehouses and snapshot).
 
 **Locking it down in an emergency.** `gcloud iam service-accounts disable terraform-deployer@<project-id>.iam.gserviceaccount.com`
 cuts GitHub off from Google at once. Re-enable it only after checking the trust condition
