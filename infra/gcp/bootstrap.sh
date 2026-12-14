@@ -5,8 +5,11 @@
 #
 #   git clone https://github.com/<owner>/<repo>
 #   PROJECT_ID=<project-id> REGION=<region> GITHUB_REPO=<owner>/<repo> GITHUB_ACTOR=<your-github-login> \
-#     <repo>/infra/gcp/bootstrap.sh
+#     <repo>/infra/gcp/bootstrap.sh [--dry-run]
 #
+# --dry-run checks everything (GitHub ids and rulesets, the project, billing, APIs, the state bucket, existing roles,
+# accounts and secrets) and prints each change it would make, without making any and without asking for secret values.
+# Run it first after pulling a newer version.
 # Names are for you; Google trusts numeric ids, which survive renames (a recreated repository or account gets new ones,
 # so nobody can take over a name). The script looks up the repository's id, its owner's id and GITHUB_ACTOR's id on
 # GitHub's public API, shows them, and asks you to confirm before changing anything.
@@ -33,10 +36,26 @@ fail() { echo "bootstrap.sh: $*" >&2; exit 1; }
 
 confirm() { local answer; read -rp "$1 [y/N] " answer; [[ "$answer" =~ ^[Yy]$ ]]; }
 
+# --dry-run runs every check and lookup but no command that changes anything: change() prints those instead. Printed on
+# a copy of stderr, so the commands' own redirections don't hide it.
+exec 3>&2
+change() {
+  if [ -n "$DRY_RUN" ]; then
+    echo "  [dry run] would run: $*" >&3
+  else
+    "$@"
+  fi
+}
+
 # PROJECT_ID   the Google Cloud project              REGION        where the state bucket lives (= GCP_REGION in GitHub)
 # GITHUB_REPO  owner/name of the repository          GITHUB_ACTOR  login of the only account whose runs may sign in
 REQUIRED=(PROJECT_ID REGION GITHUB_REPO GITHUB_ACTOR)
-[ "$#" -eq 0 ] || { usage; fail "takes no arguments; pass every input as a variable (above)."; }
+DRY_RUN=
+case "$*" in
+  "") ;;
+  --dry-run) DRY_RUN=1 ;;
+  *) usage; fail "takes no arguments except --dry-run; pass every input as a variable (above)." ;;
+esac
 MISSING=()
 for name in "${REQUIRED[@]}"; do [ -n "${!name:-}" ] || MISSING+=("$name"); done
 [ "${#MISSING[@]}" -eq 0 ] || { usage; fail "missing required variable(s): ${MISSING[*]}"; }
@@ -118,17 +137,34 @@ BUCKET_ROLE_ID=openbymaBucketManager
 APP_ACCOUNTS=(openbyma-admin openbyma-app openbyma-weekly openbyma-scheduler)
 SECRET_ROLE="projects/$PROJECT_ID/roles/$SECRET_ROLE_ID"
 
-gcloud config set project "$PROJECT_ID" >/dev/null
-NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+# For this script's gcloud calls only; your gcloud configuration is left as it is.
+export CLOUDSDK_CORE_PROJECT="$PROJECT_ID"
+NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')" ||
+  fail "can't read project $PROJECT_ID (does it exist, and are you signed in as its owner?)"
+[ -n "$DRY_RUN" ] && echo "Dry run: nothing will be changed."
 
 echo "== APIs this script and the deployer need before Terraform can enable the rest"
-gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com \
-  iamcredentials.googleapis.com sts.googleapis.com storage.googleapis.com cloudbilling.googleapis.com \
-  billingbudgets.googleapis.com secretmanager.googleapis.com
+APIS=(serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com
+  sts.googleapis.com storage.googleapis.com cloudbilling.googleapis.com billingbudgets.googleapis.com
+  secretmanager.googleapis.com)
+ENABLED="$(gcloud services list --enabled --format='value(config.name)')"
+MISSING_APIS=()
+for api in "${APIS[@]}"; do grep -qx "$api" <<<"$ENABLED" || MISSING_APIS+=("$api"); done
+if [ "${#MISSING_APIS[@]}" -gt 0 ]; then
+  change gcloud services enable "${MISSING_APIS[@]}"
+else
+  echo "All enabled."
+fi
 
-BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingAccountName)')"
+BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingAccountName)' 2>/dev/null || true)"
 BILLING="${BILLING#billingAccounts/}"
-[ -n "$BILLING" ] || { echo "Project $PROJECT_ID has no billing account linked. Link it in the console (Billing) first."; exit 1; }
+if [ -z "$BILLING" ]; then
+  if [ -n "$DRY_RUN" ] && [ "${#MISSING_APIS[@]}" -gt 0 ]; then
+    echo "Couldn't read the billing account (the Cloud Billing API isn't enabled yet); a real run checks it."
+  else
+    fail "project $PROJECT_ID has no billing account linked. Link it in the console (Billing) first."
+  fi
+fi
 
 echo "== State bucket gs://$BUCKET"
 if STATE_BUCKET="$(gcloud storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null)"; then
@@ -146,21 +182,21 @@ if bucket.get("location", "").upper() != region.upper():
     print(f"Note: it is in {bucket.get('location')}, not {region}; that is fine for the state.")
 PY
 else
-  gcloud storage buckets create "gs://$BUCKET" --location="$REGION" \
+  change gcloud storage buckets create "gs://$BUCKET" --location="$REGION" \
     --uniform-bucket-level-access --public-access-prevention
 fi
-gcloud storage buckets update "gs://$BUCKET" --versioning --uniform-bucket-level-access --public-access-prevention \
+change gcloud storage buckets update "gs://$BUCKET" --versioning --uniform-bucket-level-access --public-access-prevention \
   >/dev/null
 
 echo "== Service account $SA"
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 ||
-  gcloud iam service-accounts create "$SA_NAME" --display-name="Terraform deployer (GitHub Actions)"
+  change gcloud iam service-accounts create "$SA_NAME" --display-name="Terraform deployer (GitHub Actions)"
 
 ensure_role() { # <role id> <title> <comma-separated permissions>: a custom role in this project, kept up to date
   if gcloud iam roles describe "$1" --project="$PROJECT_ID" >/dev/null 2>&1; then
-    gcloud iam roles update "$1" --project="$PROJECT_ID" --permissions="$3" --stage=GA --quiet >/dev/null
+    change gcloud iam roles update "$1" --project="$PROJECT_ID" --permissions="$3" --stage=GA --quiet >/dev/null
   else
-    gcloud iam roles create "$1" --project="$PROJECT_ID" --title="$2" --permissions="$3" --stage=GA >/dev/null
+    change gcloud iam roles create "$1" --project="$PROJECT_ID" --title="$2" --permissions="$3" --stage=GA >/dev/null
   fi
 }
 
@@ -181,26 +217,26 @@ for role in \
   roles/iap.admin \
   roles/serviceusage.serviceUsageAdmin \
   roles/browser; do
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role="$role" \
+  change gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role="$role" \
     --condition=None --quiet >/dev/null
 done
 # Broader roles that older versions of this script granted.
 for role in roles/storage.admin roles/iam.serviceAccountAdmin; do
-  gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role="$role" \
+  change gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role="$role" \
     --condition=None --quiet >/dev/null 2>&1 || true
 done
-gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" \
+change gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member="serviceAccount:$SA" \
   --role=roles/storage.objectAdmin >/dev/null
 # The budget alert lives on the billing account.
-gcloud billing accounts add-iam-policy-binding "$BILLING" --member="serviceAccount:$SA" \
+change gcloud billing accounts add-iam-policy-binding "$BILLING" --member="serviceAccount:$SA" \
   --role=roles/billing.costsManager >/dev/null
 
 echo "== The app's service accounts: ${APP_ACCOUNTS[*]}"
 # The deployer may deploy Cloud Run and Scheduler resources that run as these accounts, and no others.
 for account in "${APP_ACCOUNTS[@]}"; do
   gcloud iam service-accounts describe "$account@$PROJECT_ID.iam.gserviceaccount.com" >/dev/null 2>&1 ||
-    gcloud iam service-accounts create "$account" --display-name="OpenBYMA $account"
-  gcloud iam service-accounts add-iam-policy-binding "$account@$PROJECT_ID.iam.gserviceaccount.com" \
+    change gcloud iam service-accounts create "$account" --display-name="OpenBYMA $account"
+  change gcloud iam service-accounts add-iam-policy-binding "$account@$PROJECT_ID.iam.gserviceaccount.com" \
     --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser --condition=None --quiet >/dev/null
 done
 
@@ -213,8 +249,8 @@ echo "== Role $SECRET_ROLE: manage who reads a secret, without reading it"
 ensure_role "$SECRET_ROLE_ID" "OpenBYMA secret access manager" \
   secretmanager.secrets.get,secretmanager.secrets.getIamPolicy,secretmanager.secrets.setIamPolicy
 grant_secret_iam() { # <secret>: the deployer manages who reads it; older versions of this script granted admin
-  gcloud secrets add-iam-policy-binding "$1" --member="serviceAccount:$SA" --role="$SECRET_ROLE" >/dev/null
-  gcloud secrets remove-iam-policy-binding "$1" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
+  change gcloud secrets add-iam-policy-binding "$1" --member="serviceAccount:$SA" --role="$SECRET_ROLE" >/dev/null
+  change gcloud secrets remove-iam-policy-binding "$1" --member="serviceAccount:$SA" --role=roles/secretmanager.admin \
     >/dev/null 2>&1 || true
 }
 
@@ -223,6 +259,8 @@ ensure_secret() { # <secret> <prompt> <required|optional> [<value prefix>...]: e
   shift 3
   if [ -n "$(gcloud secrets versions list "$secret" --filter=state=enabled --format='value(name)' --limit=1 2>/dev/null)" ]; then
     echo "It has a value (to change it: gcloud secrets versions add $secret --data-file=-)."
+  elif [ -n "$DRY_RUN" ]; then
+    echo "It has no value yet: a real run asks for it ($need)."
   else
     read -rsp "$prompt (not shown$([ "$need" = optional ] && echo "; empty to skip")): " value
     echo
@@ -238,7 +276,7 @@ ensure_secret() { # <secret> <prompt> <required|optional> [<value prefix>...]: e
         [ -n "$ok" ] || fail "that doesn't look like the right value for $secret"
       fi
       gcloud secrets describe "$secret" >/dev/null 2>&1 ||
-        gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"
+        change gcloud secrets create "$secret" --replication-policy=user-managed --locations="$REGION"
       printf '%s' "$value" | gcloud secrets versions add "$secret" --data-file=- >/dev/null
     fi
     unset value
@@ -269,22 +307,34 @@ if [ -n "$COMPUTE" ] && gcloud compute networks describe default >/dev/null 2>&1
     --format='value(name)')"
   if [ -n "$IN_USE" ]; then
     echo "Keeping the default network: these VMs use it: $(echo "$IN_USE" | tr '\n' ' ')"
+  elif [ -n "$DRY_RUN" ]; then
+    echo "The default network exists and no VM uses it: a real run asks whether to delete it."
   elif confirm "Delete the default network and its firewall rules (no VM uses it)?"; then
     for rule in $(gcloud compute firewall-rules list --filter="network ~ /global/networks/default$" --format="value(name)"); do
-      gcloud compute firewall-rules delete "$rule" --quiet
+      change gcloud compute firewall-rules delete "$rule" --quiet
     done
-    gcloud compute networks delete default --quiet
+    change gcloud compute networks delete default --quiet
   fi
 fi
 DEFAULT_SA="$NUMBER-compute@developer.gserviceaccount.com"
+# describe prints True for a disabled account; for an enabled one, False or nothing (the API omits a false field).
 DEFAULT_SA_DISABLED="$(gcloud iam service-accounts describe "$DEFAULT_SA" --format='value(disabled)' 2>/dev/null ||
   echo missing)"
-if [ -z "$DEFAULT_SA_DISABLED" ] &&
-  confirm "Disable the default compute service account and drop its Editor role (breaks anything else that runs as it)?"; then
-  gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$DEFAULT_SA" --role=roles/editor \
-    --condition=None --quiet >/dev/null 2>&1 || true # not bound when the org enforces no automatic grants
-  gcloud iam service-accounts disable "$DEFAULT_SA" --quiet
-fi
+case "$DEFAULT_SA_DISABLED" in
+  "" | False | false)
+    if [ -n "$DRY_RUN" ]; then
+      echo "The default compute account is enabled: a real run asks whether to disable it."
+    elif confirm "Disable the default compute service account and drop its Editor role (breaks anything else that runs as it)?"; then
+      # Not bound when the org enforces no automatic grants.
+      change gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$DEFAULT_SA" \
+        --role=roles/editor --condition=None --quiet >/dev/null 2>&1 || true
+      change gcloud iam service-accounts disable "$DEFAULT_SA" --quiet
+    fi
+    ;;
+  True | true) echo "The default compute account is already disabled." ;;
+  missing) echo "There is no default compute account." ;;
+  *) echo "Unexpected state of the default compute account: '$DEFAULT_SA_DISABLED'; leaving it as it is." ;;
+esac
 
 echo "== GitHub OIDC trust ($GITHUB_REPO, $WORKFLOW only)"
 # Google only accepts a GitHub token when every check holds. Each one closes a way in:
@@ -303,21 +353,27 @@ CONDITION+=" || (assertion.event_name == 'release' && assertion.ref_type == 'tag
 CONDITION+=" && assertion.workflow_ref.startsWith('$GITHUB_REPO/$WORKFLOW@refs/tags/v')))"
 MAPPING="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.workflow_ref=assertion.workflow_ref,attribute.actor_id=assertion.actor_id"
 gcloud iam workload-identity-pools describe "$POOL" --location=global >/dev/null 2>&1 ||
-  gcloud iam workload-identity-pools create "$POOL" --location=global --display-name="GitHub Actions"
+  change gcloud iam workload-identity-pools create "$POOL" --location=global --display-name="GitHub Actions"
 if gcloud iam workload-identity-pools providers describe "$PROVIDER" --location=global \
   --workload-identity-pool="$POOL" >/dev/null 2>&1; then
   # Always rewrite it, so a provider made by an older version of this script gets the current condition.
-  gcloud iam workload-identity-pools providers update-oidc "$PROVIDER" --location=global \
+  change gcloud iam workload-identity-pools providers update-oidc "$PROVIDER" --location=global \
     --workload-identity-pool="$POOL" --attribute-mapping="$MAPPING" --attribute-condition="$CONDITION"
 else
-  gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" --location=global \
+  change gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" --location=global \
     --workload-identity-pool="$POOL" --display-name="GitHub" \
     --issuer-uri="https://token.actions.githubusercontent.com" \
     --attribute-mapping="$MAPPING" --attribute-condition="$CONDITION"
 fi
-gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
+change gcloud iam service-accounts add-iam-policy-binding "$SA" --role=roles/iam.workloadIdentityUser \
   --member="principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository/$GITHUB_REPO" \
   >/dev/null
+
+if [ -n "$DRY_RUN" ]; then
+  echo
+  echo "Dry run done: nothing was changed. The lines marked [dry run] are what a real run would do."
+  exit 0
+fi
 
 cat <<EOF
 

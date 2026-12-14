@@ -95,7 +95,8 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
    (the one in your `.env` / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips
    either; none is echoed), then creates the state bucket, the secrets, the deployer account, the app's service accounts and the GitHub trust,
    and prints the repository variables. If the project has the default network or default compute account, it asks
-   before removing either (a fresh project has neither).
+   before removing either (a fresh project has neither). Add `--dry-run` to run every check and print what it would
+   change, without changing anything or asking for secrets; do that first whenever you re-run a newer version.
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
    `USER_ACCESS`, `ADMIN_ACCESS` (each a comma-separated list of Google accounts, `group:<group email>` or
