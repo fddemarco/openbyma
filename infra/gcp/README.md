@@ -86,13 +86,14 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
    rulesets (through GitHub's public API) before it changes anything.
 3. **Bootstrap.** In [Cloud Shell](https://shell.cloud.google.com/?show=terminal):
    ```sh
-   git clone https://github.com/fddemarco/openbyma
-   PROJECT_ID=<project-id> REGION=us-east1 GITHUB_REPO=fddemarco/openbyma GITHUB_REPO_ID=1485153474 \
-     GITHUB_OWNER_ID=77105949 GITHUB_ACTOR_ID=77105949 openbyma/infra/gcp/bootstrap.sh
+   git clone https://github.com/<owner>/<repo>
+   PROJECT_ID=<project-id> REGION=us-east1 GITHUB_REPO=<owner>/<repo> GITHUB_ACTOR=<your-github-login> \
+     <repo>/infra/gcp/bootstrap.sh
    ```
-   It checks the ids and the rulesets against GitHub, asks once for the Neon connection string (the one in your `.env`
-   / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips either; none is echoed),
-   then creates the state bucket, the secrets, the deployer account, the app's service accounts and the GitHub trust,
+   It looks up the numeric ids Google will trust (the repository's, its owner's and your account's) on GitHub's public
+   API, shows them and asks you to confirm. Then it checks the rulesets, asks once for the Neon connection string
+   (the one in your `.env` / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips
+   either; none is echoed), then creates the state bucket, the secrets, the deployer account, the app's service accounts and the GitHub trust,
    and prints the repository variables. If the project has the default network or default compute account, it asks
    before removing either (a fresh project has neither).
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed

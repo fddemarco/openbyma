@@ -3,13 +3,13 @@
 # Run it in Google Cloud Shell (https://shell.cloud.google.com), which is already signed in as you. Every input is
 # required and has no default, so nothing is trusted by accident:
 #
-#   git clone https://github.com/fddemarco/openbyma
-#   PROJECT_ID=<project-id> REGION=us-east1 GITHUB_REPO=fddemarco/openbyma GITHUB_REPO_ID=1485153474 \
-#     GITHUB_OWNER_ID=77105949 GITHUB_ACTOR_ID=77105949 openbyma/infra/gcp/bootstrap.sh
+#   git clone https://github.com/<owner>/<repo>
+#   PROJECT_ID=<project-id> REGION=<region> GITHUB_REPO=<owner>/<repo> GITHUB_ACTOR=<your-github-login> \
+#     <repo>/infra/gcp/bootstrap.sh
 #
-# The GitHub ids are public: `curl -s https://api.github.com/repos/<owner>/<repo>` gives the repository's "id" and its
-# owner's "id"; `curl -s https://api.github.com/users/<login>` gives a person's "id". The script checks them against
-# GitHub before changing anything.
+# Names are for you; Google trusts numeric ids, which survive renames (a recreated repository or account gets new ones,
+# so nobody can take over a name). The script looks up the repository's id, its owner's id and GITHUB_ACTOR's id on
+# GitHub's public API, shows them, and asks you to confirm before changing anything.
 #
 # It creates (and is safe to re-run; existing pieces are left as they are):
 #   - a versioned, private GCS bucket for the Terraform state;
@@ -31,37 +31,45 @@ usage() {
 }
 fail() { echo "bootstrap.sh: $*" >&2; exit 1; }
 
-# PROJECT_ID  the Google Cloud project       REGION           where the state bucket lives (= GCP_REGION in GitHub)
-# GITHUB_REPO owner/name of the repository   GITHUB_REPO_ID   its numeric id (survives renames; a recreated repository
-# GITHUB_OWNER_ID numeric id of its owner    GITHUB_ACTOR_ID  gets a new one, so nobody can take over the name)
-#                                                             the only account whose runs may sign in to Google
-REQUIRED=(PROJECT_ID REGION GITHUB_REPO GITHUB_REPO_ID GITHUB_OWNER_ID GITHUB_ACTOR_ID)
+confirm() { local answer; read -rp "$1 [y/N] " answer; [[ "$answer" =~ ^[Yy]$ ]]; }
+
+# PROJECT_ID   the Google Cloud project              REGION        where the state bucket lives (= GCP_REGION in GitHub)
+# GITHUB_REPO  owner/name of the repository          GITHUB_ACTOR  login of the only account whose runs may sign in
+REQUIRED=(PROJECT_ID REGION GITHUB_REPO GITHUB_ACTOR)
 [ "$#" -eq 0 ] || { usage; fail "takes no arguments; pass every input as a variable (above)."; }
 MISSING=()
 for name in "${REQUIRED[@]}"; do [ -n "${!name:-}" ] || MISSING+=("$name"); done
 [ "${#MISSING[@]}" -eq 0 ] || { usage; fail "missing required variable(s): ${MISSING[*]}"; }
 [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "GITHUB_REPO must look like owner/name, got '$GITHUB_REPO'"
-for name in GITHUB_REPO_ID GITHUB_OWNER_ID GITHUB_ACTOR_ID; do
-  [[ "${!name}" =~ ^[0-9]+$ ]] || fail "$name must be a numeric GitHub id, got '${!name}'"
-done
+[[ "$GITHUB_ACTOR" =~ ^[A-Za-z0-9-]+$ ]] || fail "GITHUB_ACTOR must be a GitHub login, got '$GITHUB_ACTOR'"
 
-# A typo in an id would either lock GitHub out or trust the wrong repository or person: check them with GitHub first.
 github_field() { # <api path> <python expression on the parsed JSON, j>
   local body
   body="$(curl -fsS -H 'Accept: application/vnd.github+json' "https://api.github.com/$1")" || return 1
   python3 -c "import json, sys; j = json.loads(sys.argv[1]); print($2)" "$body"
 }
-IDS="$(github_field "repos/$GITHUB_REPO" 'j["id"], j["owner"]["id"]')" || fail "couldn't read $GITHUB_REPO from GitHub"
-[ "$IDS" = "$GITHUB_REPO_ID $GITHUB_OWNER_ID" ] ||
-  fail "GitHub says $GITHUB_REPO has repository id and owner id '$IDS', not '$GITHUB_REPO_ID $GITHUB_OWNER_ID'"
-ACTOR="$(github_field "user/$GITHUB_ACTOR_ID" 'j["login"]')" || fail "couldn't find a GitHub account with id $GITHUB_ACTOR_ID"
+read -r GITHUB_REPO_ID GITHUB_OWNER_ID OWNER_LOGIN OWNER_TYPE REPO_NAME < <(
+  github_field "repos/$GITHUB_REPO" 'j["id"], j["owner"]["id"], j["owner"]["login"], j["owner"]["type"], j["full_name"]'
+) || fail "couldn't read $GITHUB_REPO from GitHub"
+read -r GITHUB_ACTOR_ID ACTOR < <(github_field "users/$GITHUB_ACTOR" 'j["id"], j["login"]') ||
+  fail "couldn't find the GitHub account $GITHUB_ACTOR"
+for name in GITHUB_REPO_ID GITHUB_OWNER_ID GITHUB_ACTOR_ID; do
+  [[ "${!name}" =~ ^[0-9]+$ ]] || fail "GitHub returned a non-numeric $name: '${!name}'"
+done
+# GitHub answers for a renamed repository at its new name: trust the name it reports, which the workflow_ref claim uses.
+GITHUB_REPO="$REPO_NAME"
 # On a personal repository the owner is the only account that can be trusted to deploy. On an organization's, the
 # actor is a person in it, so the script can't tell more than that the account exists.
-OWNER_TYPE="$(github_field "repos/$GITHUB_REPO" 'j["owner"]["type"]')" || fail "couldn't read $GITHUB_REPO from GitHub"
 if [ "$OWNER_TYPE" = User ] && [ "$GITHUB_ACTOR_ID" != "$GITHUB_OWNER_ID" ]; then
-  fail "$GITHUB_REPO belongs to a person (id $GITHUB_OWNER_ID): GITHUB_ACTOR_ID must be that id, not $GITHUB_ACTOR_ID"
+  fail "$GITHUB_REPO belongs to $OWNER_LOGIN: GITHUB_ACTOR must be $OWNER_LOGIN, not $ACTOR"
 fi
-echo "Trusting runs of $GITHUB_REPO (id $GITHUB_REPO_ID) started by $ACTOR (id $GITHUB_ACTOR_ID)."
+cat <<EOF
+Google will trust GitHub tokens only from:
+  repository  $GITHUB_REPO   id $GITHUB_REPO_ID
+  owner       $OWNER_LOGIN   id $GITHUB_OWNER_ID ($OWNER_TYPE)
+  started by  $ACTOR   id $GITHUB_ACTOR_ID
+EOF
+confirm "Are these right?" || fail "stopped; nothing was changed."
 
 # Google only trusts protected refs (assertion.ref_protected below), but "protected" is whatever the rulesets say. Check
 # that main can't be deleted or force-pushed and that v* tags can't be created, moved or deleted except by bypass.
@@ -250,8 +258,6 @@ ensure_secret "$GMAIL_SECRET" "Gmail app password for the weekly summary" option
 
 echo "== Telegram alerts: secret $TELEGRAM_SECRET (optional)"
 ensure_secret "$TELEGRAM_SECRET" "Telegram bot token from @BotFather" optional
-
-confirm() { local answer; read -rp "$1 [y/N] " answer; [[ "$answer" =~ ^[Yy]$ ]]; }
 
 echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
 # Enabling Compute creates a "default" network in every region, with firewall rules that admit SSH, RDP and ICMP from
