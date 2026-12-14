@@ -16,7 +16,8 @@ gs://<project>-openbyma-data (warehouse snapshot): the admin app and the job rea
 | `main.tf` | APIs, the database URL secret (read, not managed), the snapshot bucket, the image registry |
 | `app.tf` | Grants to the app's service accounts (made by `bootstrap.sh`), the two Cloud Run services behind IAP, the weekly job and its schedule |
 | `budget.tf` | Monthly budget alert on the billing account |
-| `bootstrap.sh` | One time, in Cloud Shell: state bucket, secrets, deployer and app service accounts, GitHub trust, hardening |
+| `bootstrap.sh` | One time, in Cloud Shell: state bucket, secrets, deployer and app service accounts, GitHub trust |
+| `harden-project.sh` | Optional, in Cloud Shell: removes the default network and default compute account if the project has them |
 | `iap-oauth.sh` | One time, in Cloud Shell after the first deploy: the Google sign-in client IAP uses |
 | `tests/` | Offline plan tests with mocked providers: `make infra-check` (or `terraform init -backend=false && terraform test`) |
 
@@ -91,12 +92,14 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
      <repo>/infra/gcp/bootstrap.sh
    ```
    It looks up the numeric ids Google will trust (the repository's, its owner's and your account's) on GitHub's public
-   API, shows them and asks you to confirm. Then it checks the rulesets, asks once for the Neon connection string
-   (the one in your `.env` / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips
-   either; none is echoed), then creates the state bucket, the secrets, the deployer account, the app's service accounts and the GitHub trust,
-   and prints the repository variables. If the project has the default network or default compute account, it asks
-   before removing either (a fresh project has neither). Add `--dry-run` to run every check and print what it would
+   API, shows them and asks you to confirm. Then it checks the rulesets, asks once for the Neon connection string (the
+   one in your `.env` / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips either;
+   none is echoed), then creates the state bucket, the secrets, the deployer account, the app's service accounts and
+   the GitHub trust, and prints the repository variables. Add `--dry-run` to run every check and print what it would
    change, without changing anything or asking for secrets; do that first whenever you re-run a newer version.
+   Optional, if the Compute API was ever on in this project: `PROJECT_ID=<project-id>
+   <repo>/infra/gcp/harden-project.sh` removes the default network (open SSH/RDP rules) and disables the default
+   compute account, asking before each (`--dry-run` too). A new project that never enabled Compute has neither.
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
    `USER_ACCESS`, `ADMIN_ACCESS` (each a comma-separated list of Google accounts, `group:<group email>` or
@@ -154,7 +157,7 @@ backend](https://docs.aws.amazon.com/amplify/latest/userguide/backend-how-it-wor
 Adopted as is: keyless CI (WIF with repository id, owner id, actor id, workflow, event and protected-ref checks), a
 private versioned state bucket, actions pinned by SHA, sensitive variables (billing account, emails) kept out of plans
 that a public repository's run summaries show, plans redone in the apply job instead of uploaded as artifacts, IAP in
-front of the only public endpoint, the default network and default compute account removed (here, after asking), a required-reviewer
+front of the only public endpoint, the default network and default compute account removed (here by the optional `harden-project.sh`, after asking), a required-reviewer
 environment for applies, and offline checks (fmt, validate, mocked plan tests, Checkov) on PRs.
 
 Changed here: the deployer can't create service accounts or change who may use them. `bootstrap.sh` makes the app's

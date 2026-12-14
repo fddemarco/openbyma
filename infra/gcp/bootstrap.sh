@@ -23,8 +23,6 @@
 #     a custom role that manages who reads them but can't read them);
 #   - a Workload Identity pool that trusts GitHub's OIDC tokens only from this repository's infra workflow, run by its
 #     owner, from a release or a manual run on main, on a protected ref (see "GitHub OIDC trust" below);
-#   - offers to remove the auto-created default network (open SSH/RDP firewall rules) and disable the default compute
-#     account, asking before each;
 # and prints the repository variables to add in GitHub. Re-run it after pulling a newer version: it adds what is missing
 # (for example a role the Terraform now needs) and resets the GitHub trust condition to the one below.
 set -euo pipefail
@@ -296,45 +294,6 @@ ensure_secret "$GMAIL_SECRET" "Gmail app password for the weekly summary" option
 
 echo "== Telegram alerts: secret $TELEGRAM_SECRET (optional)"
 ensure_secret "$TELEGRAM_SECRET" "Telegram bot token from @BotFather" optional
-
-echo "== Hardening: the auto-created default network and default compute service account (OpenBYMA uses neither)"
-# Enabling Compute creates a "default" network in every region, with firewall rules that admit SSH, RDP and ICMP from
-# anywhere, and a default service account that may hold Editor. OpenBYMA never enables Compute, so on a fresh project
-# there is nothing to do. In a project where something else uses them, removing them could break it: each step asks.
-COMPUTE="$(gcloud services list --enabled --filter=config.name=compute.googleapis.com --format='value(config.name)')"
-if [ -n "$COMPUTE" ] && gcloud compute networks describe default >/dev/null 2>&1; then
-  IN_USE="$(gcloud compute instances list --filter="networkInterfaces.network ~ /global/networks/default$" \
-    --format='value(name)')"
-  if [ -n "$IN_USE" ]; then
-    echo "Keeping the default network: these VMs use it: $(echo "$IN_USE" | tr '\n' ' ')"
-  elif [ -n "$DRY_RUN" ]; then
-    echo "The default network exists and no VM uses it: a real run asks whether to delete it."
-  elif confirm "Delete the default network and its firewall rules (no VM uses it)?"; then
-    for rule in $(gcloud compute firewall-rules list --filter="network ~ /global/networks/default$" --format="value(name)"); do
-      change gcloud compute firewall-rules delete "$rule" --quiet
-    done
-    change gcloud compute networks delete default --quiet
-  fi
-fi
-DEFAULT_SA="$NUMBER-compute@developer.gserviceaccount.com"
-# describe prints True for a disabled account; for an enabled one, False or nothing (the API omits a false field).
-DEFAULT_SA_DISABLED="$(gcloud iam service-accounts describe "$DEFAULT_SA" --format='value(disabled)' 2>/dev/null ||
-  echo missing)"
-case "$DEFAULT_SA_DISABLED" in
-  "" | False | false)
-    if [ -n "$DRY_RUN" ]; then
-      echo "The default compute account is enabled: a real run asks whether to disable it."
-    elif confirm "Disable the default compute service account and drop its Editor role (breaks anything else that runs as it)?"; then
-      # Not bound when the org enforces no automatic grants.
-      change gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$DEFAULT_SA" \
-        --role=roles/editor --condition=None --quiet >/dev/null 2>&1 || true
-      change gcloud iam service-accounts disable "$DEFAULT_SA" --quiet
-    fi
-    ;;
-  True | true) echo "The default compute account is already disabled." ;;
-  missing) echo "There is no default compute account." ;;
-  *) echo "Unexpected state of the default compute account: '$DEFAULT_SA_DISABLED'; leaving it as it is." ;;
-esac
 
 echo "== GitHub OIDC trust ($GITHUB_REPO, $WORKFLOW only)"
 # Google only accepts a GitHub token when every check holds. Each one closes a way in:
