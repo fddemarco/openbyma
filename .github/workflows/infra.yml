@@ -38,7 +38,6 @@ env:
   TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
   TF_VAR_billing_account: ${{ vars.GCP_BILLING_ACCOUNT }}
   TF_VAR_region: ${{ vars.GCP_REGION || 'us-east1' }}
-  TF_VAR_deployer_service_account: ${{ vars.GCP_DEPLOYER_SA }}
   TF_VAR_user_access: ${{ vars.USER_ACCESS || vars.WEB_ALLOWED_EMAILS }}
   TF_VAR_admin_access: ${{ vars.ADMIN_ACCESS || vars.ADMIN_EMAILS }}
   TF_VAR_gmail_user: ${{ vars.GMAIL_USER }}

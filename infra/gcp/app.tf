@@ -4,65 +4,80 @@
 
 # -- Identities: one per workload, each with only what it uses ---------------------------------------------------------------
 
-resource "google_service_account" "admin" {
-  account_id   = "openbyma-admin"
-  display_name = "OpenBYMA admin app on Cloud Run"
-  depends_on   = [google_project_service.this]
+# Created by bootstrap.sh, which also lets the deployer "act as" each of them (and no other account). Terraform only
+# looks them up, so the deployer needs no role that creates service accounts or changes who may use them.
+data "google_service_account" "admin" {
+  account_id = "openbyma-admin"
 }
 
-resource "google_service_account" "app" {
-  account_id   = "openbyma-app"
-  display_name = "OpenBYMA user app on Cloud Run"
-  depends_on   = [google_project_service.this]
+data "google_service_account" "app" {
+  account_id = "openbyma-app"
 }
 
-resource "google_service_account" "weekly" {
-  account_id   = "openbyma-weekly"
-  display_name = "OpenBYMA weekly load (Cloud Run job)"
-  depends_on   = [google_project_service.this]
+data "google_service_account" "weekly" {
+  account_id = "openbyma-weekly"
 }
 
-resource "google_service_account" "scheduler" {
-  account_id   = "openbyma-scheduler"
-  display_name = "OpenBYMA scheduler: starts the weekly job"
-  depends_on   = [google_project_service.this]
+data "google_service_account" "scheduler" {
+  account_id = "openbyma-scheduler"
+}
+
+# Terraform made these before bootstrap.sh did: forget them without deleting the accounts or the deployer's grants.
+removed {
+  from = google_service_account.admin
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = google_service_account.app
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = google_service_account.weekly
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = google_service_account.scheduler
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = google_service_account_iam_member.deployer_acts_as
+  lifecycle {
+    destroy = false
+  }
 }
 
 locals {
   # Read the app database: both apps and the job.
   database_readers = {
-    admin  = google_service_account.admin
-    app    = google_service_account.app
-    weekly = google_service_account.weekly
+    admin  = data.google_service_account.admin
+    app    = data.google_service_account.app
+    weekly = data.google_service_account.weekly
   }
   # Replace the snapshot: the admin app (Data sync) and the job. The user app only restores it.
   snapshot_writers = {
-    admin  = google_service_account.admin
-    weekly = google_service_account.weekly
+    admin  = data.google_service_account.admin
+    weekly = data.google_service_account.weekly
   }
   # Send alerts and summaries: the user app (Send now, Check now) and the job.
   senders = {
-    app    = google_service_account.app
-    weekly = google_service_account.weekly
-  }
-  run_as = {
-    admin     = google_service_account.admin
-    app       = google_service_account.app
-    weekly    = google_service_account.weekly
-    scheduler = google_service_account.scheduler
+    app    = data.google_service_account.app
+    weekly = data.google_service_account.weekly
   }
   # The audience IAP signs into each app's JWT, which the app checks.
   admin_audience = "/projects/${data.google_project.this.number}/locations/${var.region}/services/${local.admin_name}"
   user_audience  = "/projects/${data.google_project.this.number}/locations/${var.region}/services/${local.user_name}"
-}
-
-# The deployer may deploy Cloud Run and Scheduler resources that run as these accounts, and no others (bootstrap.sh
-# grants it no project-wide "act as").
-resource "google_service_account_iam_member" "deployer_acts_as" {
-  for_each           = local.run_as
-  service_account_id = each.value.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${var.deployer_service_account}"
 }
 
 resource "google_storage_bucket_iam_member" "snapshot" {
@@ -76,7 +91,7 @@ resource "google_storage_bucket_iam_member" "snapshot" {
 resource "google_storage_bucket_iam_member" "snapshot_reader" {
   bucket = google_storage_bucket.data.name
   role   = "roles/storage.objectViewer"
-  member = "serviceAccount:${google_service_account.app.email}"
+  member = "serviceAccount:${data.google_service_account.app.email}"
 }
 
 resource "google_secret_manager_secret_iam_member" "database_url" {
@@ -105,14 +120,14 @@ resource "google_cloud_run_v2_job_iam_member" "admin_runs_weekly" {
   name     = google_cloud_run_v2_job.weekly.name
   location = google_cloud_run_v2_job.weekly.location
   role     = "roles/run.jobsExecutorWithOverrides"
-  member   = "serviceAccount:${google_service_account.admin.email}"
+  member   = "serviceAccount:${data.google_service_account.admin.email}"
 }
 
 resource "google_cloud_run_v2_job_iam_member" "scheduler_runs_weekly" {
   name     = google_cloud_run_v2_job.weekly.name
   location = google_cloud_run_v2_job.weekly.location
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.scheduler.email}"
+  member   = "serviceAccount:${data.google_service_account.scheduler.email}"
 }
 
 # -- The admin app: loads, dbt, the snapshot, the CEDEAR mapping ---------------------------------------------------------------
@@ -125,7 +140,7 @@ resource "google_cloud_run_v2_service" "admin" {
   deletion_protection = false
 
   template {
-    service_account = google_service_account.admin.email
+    service_account = data.google_service_account.admin.email
     timeout         = "900s" # a pipeline or dbt run started from the UI
 
     scaling {
@@ -192,7 +207,6 @@ resource "google_cloud_run_v2_service" "admin" {
   depends_on = [
     google_secret_manager_secret_iam_member.database_url,
     google_storage_bucket_iam_member.snapshot,
-    google_service_account_iam_member.deployer_acts_as,
   ]
 }
 
@@ -206,7 +220,7 @@ resource "google_cloud_run_v2_service" "app" {
   deletion_protection = false
 
   template {
-    service_account = google_service_account.app.email
+    service_account = data.google_service_account.app.email
     timeout         = "300s"
 
     scaling {
@@ -289,7 +303,6 @@ resource "google_cloud_run_v2_service" "app" {
     google_secret_manager_secret_iam_member.gmail_password,
     google_secret_manager_secret_iam_member.telegram_token,
     google_storage_bucket_iam_member.snapshot_reader,
-    google_service_account_iam_member.deployer_acts_as,
   ]
 }
 
@@ -330,7 +343,7 @@ resource "google_cloud_run_v2_job" "weekly" {
     task_count = 1
 
     template {
-      service_account = google_service_account.weekly.email
+      service_account = data.google_service_account.weekly.email
       timeout         = "5400s"
       max_retries     = 0 # a retry would load on top of a half-finished run; the Recover button reruns on purpose
 
@@ -399,7 +412,6 @@ resource "google_cloud_run_v2_job" "weekly" {
     google_secret_manager_secret_iam_member.gmail_password,
     google_secret_manager_secret_iam_member.telegram_token,
     google_storage_bucket_iam_member.snapshot,
-    google_service_account_iam_member.deployer_acts_as,
   ]
 }
 
@@ -414,7 +426,7 @@ resource "google_cloud_scheduler_job" "weekly" {
     uri         = "https://run.googleapis.com/v2/${local.job_path}:run"
 
     oauth_token {
-      service_account_email = google_service_account.scheduler.email
+      service_account_email = data.google_service_account.scheduler.email
       scope                 = "https://www.googleapis.com/auth/cloud-platform"
     }
   }

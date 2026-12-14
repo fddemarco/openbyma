@@ -14,9 +14,10 @@ gs://<project>-openbyma-data (warehouse snapshot): the admin app and the job rea
 | File | What |
 |---|---|
 | `main.tf` | APIs, the database URL secret (read, not managed), the snapshot bucket, the image registry |
-| `app.tf` | Service accounts and their grants, the two Cloud Run services behind IAP, the weekly job and its schedule |
+| `app.tf` | Grants to the app's service accounts (made by `bootstrap.sh`), the two Cloud Run services behind IAP, the weekly job and its schedule |
 | `budget.tf` | Monthly budget alert on the billing account |
-| `bootstrap.sh` | One time, in Cloud Shell: state bucket, the Neon URL secret, deployer service account, GitHub trust, hardening |
+| `bootstrap.sh` | One time, in Cloud Shell: state bucket, secrets, deployer and app service accounts, GitHub trust |
+| `harden-project.sh` | Optional, in Cloud Shell: removes the default network and default compute account if the project has them |
 | `iap-oauth.sh` | One time, in Cloud Shell after the first deploy: the Google sign-in client IAP uses |
 | `tests/` | Offline plan tests with mocked providers: `make infra-check` (or `terraform init -backend=false && terraform test`) |
 
@@ -80,18 +81,25 @@ free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's inst
 
 1. **Project.** In the [Google Cloud console](https://console.cloud.google.com/projectcreate), create a project, e.g.
    `openbyma`, linked to your billing account. Note its **project ID**.
-2. **Bootstrap.** In [Cloud Shell](https://shell.cloud.google.com/?show=terminal):
+2. **Protect `main` and the release tags.** Settings -> Rules -> Rulesets: a branch ruleset for `main` (restrict
+   deletions, block force pushes), and a tag ruleset for `v*` that restricts creations, updates and deletions, with
+   Repository admin in the bypass list. Google only accepts tokens from protected refs, and the bootstrap checks these
+   rulesets (through GitHub's public API) before it changes anything.
+3. **Bootstrap.** In [Cloud Shell](https://shell.cloud.google.com/?show=terminal):
    ```sh
-   git clone https://github.com/fddemarco/openbyma
-   PROJECT_ID=<project-id> REGION=us-east1 GITHUB_REPO=fddemarco/openbyma GITHUB_REPO_ID=1485153474 \
-     GITHUB_OWNER_ID=77105949 GITHUB_ACTOR_ID=77105949 openbyma/infra/gcp/bootstrap.sh
+   git clone https://github.com/<owner>/<repo>
+   PROJECT_ID=<project-id> REGION=us-east1 GITHUB_REPO=<owner>/<repo> GITHUB_ACTOR=<your-github-login> \
+     <repo>/infra/gcp/bootstrap.sh
    ```
-   It checks the ids against GitHub, asks once for the Neon connection string (the one in your `.env` /
-   `NEON_DATABASE_URL`) and the Gmail app password for the summary email (empty skips it; neither is echoed), then creates the state bucket, the secret, the deployer account and the GitHub
-   trust, disables the default compute account, and prints the repository variables.
-3. **Protect `main` and the release tags.** Settings -> Rules -> Rulesets: a branch ruleset for `main`, and a tag
-   ruleset for `v*` that restricts creations, updates and deletions, with Repository admin in the bypass list. Google
-   only accepts tokens from protected refs.
+   It looks up the numeric ids Google will trust (the repository's, its owner's and your account's) on GitHub's public
+   API, shows them and asks you to confirm. Then it checks the rulesets, asks once for the Neon connection string (the
+   one in your `.env` / `NEON_DATABASE_URL`), the Gmail app password and the Telegram bot token (empty skips either;
+   none is echoed), then creates the state bucket, the secrets, the deployer account, the app's service accounts and
+   the GitHub trust, and prints the repository variables. Add `--dry-run` to run every check and print what it would
+   change, without changing anything or asking for secrets; do that first whenever you re-run a newer version.
+   Optional, if the Compute API was ever on in this project: `PROJECT_ID=<project-id>
+   <repo>/infra/gcp/harden-project.sh` removes the default network (open SSH/RDP rules) and disables the default
+   compute account, asking before each (`--dry-run` too). A new project that never enabled Compute has neither.
 4. **GitHub variables.** Settings -> Secrets and variables -> Actions -> **Variables**: add what the script printed
    (`GCP_PROJECT_ID`, `GCP_BILLING_ACCOUNT`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, `GCP_REGION`,
    `USER_ACCESS`, `ADMIN_ACCESS` (each a comma-separated list of Google accounts, `group:<group email>` or
@@ -149,11 +157,14 @@ backend](https://docs.aws.amazon.com/amplify/latest/userguide/backend-how-it-wor
 Adopted as is: keyless CI (WIF with repository id, owner id, actor id, workflow, event and protected-ref checks), a
 private versioned state bucket, actions pinned by SHA, sensitive variables (billing account, emails) kept out of plans
 that a public repository's run summaries show, plans redone in the apply job instead of uploaded as artifacts, IAP in
-front of the only public endpoint, the default network and default compute account removed, a required-reviewer
+front of the only public endpoint, the default network and default compute account removed (here by the optional `harden-project.sh`, after asking), a required-reviewer
 environment for applies, and offline checks (fmt, validate, mocked plan tests, Checkov) on PRs.
 
-Changed here: the deployer gets no project-wide `iam.serviceAccountUser`; Terraform grants it per service account.
-No Compute roles at all (no VMs or networks here), and no project-wide Secret Manager role: the deployer administers
-the one database secret, and its value is entered in Cloud Shell, never in Terraform or GitHub. Note that
-`iam.serviceAccountAdmin` could still grant the deployer more "act as"; the GitHub trust condition and the `gcp`
-environment approval remain the real boundary.
+Changed here: the deployer can't create service accounts or change who may use them. `bootstrap.sh` makes the app's
+four accounts and lets the deployer "act as" those only; Terraform just looks them up (`iam.serviceAccountViewer`).
+On buckets it has a custom role without object access (it can't read the snapshot), plus the objects of the state
+bucket. On secrets, a custom role that looks them up and shares them but can't read a value. No Compute roles at all
+(no VMs or networks here). Values are entered in Cloud Shell, never in Terraform or GitHub. It still holds admin roles
+for Cloud Run, Artifact Registry, Scheduler, IAP and service usage, and could grant itself object access on a bucket
+through the bucket's IAM policy; the GitHub trust condition, the rulesets and the `gcp` environment approval remain
+the real boundary.

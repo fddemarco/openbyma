@@ -15,16 +15,6 @@ variable "region" {
   default     = "us-east1"
 }
 
-variable "deployer_service_account" {
-  description = "Email of the terraform-deployer service account (made by bootstrap.sh). It may act only as the app's own service accounts."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", var.deployer_service_account))
-    error_message = "deployer_service_account must be a service account email (repository variable GCP_DEPLOYER_SA)."
-  }
-}
-
 variable "image" {
   description = "App image (Artifact Registry, tagged with the commit SHA), used by both the service and the weekly job. Set by the infra workflow."
   type        = string

@@ -62,7 +62,7 @@ jobs:
           checkov -d . --framework terraform --compact --quiet --skip-download
 
       - name: Setup scripts
-        run: for f in bootstrap.sh iap-oauth.sh ../../deploy/weekly.sh; do bash -n "$f"; done
+        run: for f in bootstrap.sh harden-project.sh iap-oauth.sh ../../deploy/weekly.sh; do bash -n "$f"; done
 
   image:
     runs-on: ubuntu-latest
