@@ -9,7 +9,9 @@
 #
 # --dry-run checks everything (GitHub ids, rulesets and the gcp environment, the project, billing, APIs, the state
 # bucket, existing roles, accounts and secrets) and prints each change it would make, without making any and without
-# asking for secret values. Run it first after pulling a newer version.
+# asking for secret values. Run it first after pulling a newer version. --github-only runs just the GitHub checks
+# (ids, rulesets, the gcp environment), needs only GITHUB_REPO and GITHUB_ACTOR, asks nothing and touches no Google
+# API; the infra-check workflow runs it against the real repository.
 #
 # Names are for you; Google trusts numeric ids, which survive renames (a recreated repository or account gets new ones,
 # so nobody can take over a name). The script looks up the repository's id, its owner's id and GITHUB_ACTOR's id on
@@ -48,13 +50,16 @@ change() {
 
 # PROJECT_ID   the Google Cloud project              REGION        where the state bucket lives (= GCP_REGION in GitHub)
 # GITHUB_REPO  owner/name of the repository          GITHUB_ACTOR  login of the only account whose runs may sign in
-REQUIRED=(PROJECT_ID REGION GITHUB_REPO GITHUB_ACTOR)
 DRY_RUN=
+GITHUB_ONLY=
 case "$*" in
   "") ;;
   --dry-run) DRY_RUN=1 ;;
-  *) usage; fail "takes no arguments except --dry-run; pass every input as a variable (above)." ;;
+  --github-only) GITHUB_ONLY=1 ;;
+  *) usage; fail "takes no arguments except --dry-run or --github-only; pass every input as a variable (above)." ;;
 esac
+REQUIRED=(PROJECT_ID REGION GITHUB_REPO GITHUB_ACTOR)
+[ -z "$GITHUB_ONLY" ] || REQUIRED=(GITHUB_REPO GITHUB_ACTOR)
 MISSING=()
 for name in "${REQUIRED[@]}"; do [ -n "${!name:-}" ] || MISSING+=("$name"); done
 [ "${#MISSING[@]}" -eq 0 ] || { usage; fail "missing required variable(s): ${MISSING[*]}"; }
@@ -87,7 +92,7 @@ Google will trust GitHub tokens only from:
   owner       $OWNER_LOGIN   id $GITHUB_OWNER_ID ($OWNER_TYPE)
   started by  $ACTOR   id $GITHUB_ACTOR_ID
 EOF
-confirm "Are these right?" || fail "stopped; nothing was changed."
+[ -n "$GITHUB_ONLY" ] || confirm "Are these right?" || fail "stopped; nothing was changed."
 
 # Google only trusts protected refs (assertion.ref_protected below), but "protected" is whatever the rulesets say. Check
 # that main can't be deleted or force-pushed and that v* tags can't be created, moved or deleted except by bypass.
@@ -133,7 +138,8 @@ try:
     with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})) as r:
         environment = json.load(r)
 except urllib.error.HTTPError as error:
-    sys.exit(f"bootstrap.sh: can't read the gcp environment of {repo} (HTTP {error.code}); it doesn't exist yet?")
+    hint = "it doesn't exist yet" if error.code == 404 else "a private repository, or GitHub's rate limit"
+    sys.exit(f"bootstrap.sh: can't read the gcp environment of {repo} (HTTP {error.code}: {hint})")
 reviewers = [
     reviewer
     for rule in environment.get("protection_rules", [])
@@ -146,6 +152,11 @@ if not environment.get("deployment_branch_policy"):
     print("Note: the gcp environment accepts any branch or tag; Google still only trusts main and v* tags.")
 PY
   fail "create the gcp environment with you as a required reviewer first (README step 2), then re-run."
+
+if [ -n "$GITHUB_ONLY" ]; then
+  echo "GitHub checks passed: the ids, the rulesets and the gcp environment."
+  exit 0
+fi
 
 WORKFLOW=.github/workflows/infra.yml # the only workflow that may sign in; fixed, not an input
 BUCKET="$PROJECT_ID-tfstate"

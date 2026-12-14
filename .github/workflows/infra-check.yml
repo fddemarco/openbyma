@@ -1,6 +1,7 @@
 # Offline checks of the Google Cloud deployment on pull requests that touch it: Terraform formatting, validation, the
-# plan tests (mocked provider, no GCP access), a Checkov security scan, the setup scripts, and a build of the app image.
-# Read-only: no credentials, no deploys, nothing written to the repo. Other PRs skip it.
+# plan tests (mocked provider, no GCP access), a Checkov security scan, the setup scripts, the bootstrap's GitHub
+# checks against the live API, and a build of the app image. Read-only: no credentials, no deploys, nothing written
+# to the repo. Other PRs skip it.
 name: infra-check
 
 on:
@@ -63,6 +64,25 @@ jobs:
 
       - name: Setup scripts
         run: for f in bootstrap.sh harden-project.sh iap-oauth.sh ../../deploy/weekly.sh; do bash -n "$f"; done
+
+  # The bootstrap's GitHub preflight against the live API: the repository and owner ids, the main and v* rulesets, and
+  # the gcp environment's required reviewer. Fails when a ruleset or the environment loses its protection.
+  github-preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: GitHub checks of bootstrap.sh
+        env:
+          GITHUB_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        # GITHUB_ACTOR is set inline: Actions already defines it, as whoever started the run.
+        run: GITHUB_ACTOR="$OWNER" infra/gcp/bootstrap.sh --github-only
 
   image:
     runs-on: ubuntu-latest
