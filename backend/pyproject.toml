@@ -44,6 +44,13 @@ dev = [
 
 [tool.uv]
 package = false
+# Relative exclude-newer and per-package exemptions need uv 0.9.25 or later.
+required-version = ">=0.9.25"
+# Supply-chain cooldown (docs/dependency-policy.md): resolve only releases at least 7 days old.
+exclude-newer = "7 days"
+# Exemptions for urgent fixes, each with why and until when. trackio 0.47.0 (2026-12-10) is what allows the
+# Pillow 13 security fix; drop it after 2026-12-17.
+exclude-newer-package = { trackio = false }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

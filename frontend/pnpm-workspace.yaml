@@ -1,5 +1,6 @@
-# Resolve only releases at least a day old (pnpm 11 enforces this by default; the image build uses pnpm 11).
-minimumReleaseAge: 1440
+# Supply-chain cooldown (docs/dependency-policy.md): resolve only releases at least 7 days old (minutes). For an
+# urgent fix, list the package under minimumReleaseAgeExclude, with a comment saying why and until when.
+minimumReleaseAge: 10080
 
 # Dependencies allowed to run install scripts.
 allowBuilds: # pnpm >= 11
