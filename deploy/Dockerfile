@@ -4,7 +4,7 @@
 # Build from the repository root: docker build -f deploy/Dockerfile .
 
 # Base images are pinned by digest (docs/dependency-policy.md); Dependabot proposes newer ones after a 7-day cooldown.
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS web
+FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 WORKDIR /app/frontend
 RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
