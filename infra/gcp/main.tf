@@ -30,9 +30,12 @@ locals {
   admin_name = "openbyma-admin"
   job_name   = "openbyma-weekly"
   job_path   = "projects/${var.project_id}/locations/${var.region}/jobs/${local.job_name}"
-  data_dir   = "/tmp/openbyma" # Cloud Run's in-memory disk
-  email      = nonsensitive(var.gmail_user != "")
-  telegram   = var.telegram_token_secret != ""
+  # One execution per load started from the admin app (a pipeline's Run or Recover, the daily chain).
+  run_job_name = "openbyma-run"
+  run_job_path = "projects/${var.project_id}/locations/${var.region}/jobs/${local.run_job_name}"
+  data_dir     = "/tmp/openbyma" # Cloud Run's in-memory disk
+  email        = nonsensitive(var.gmail_user != "")
+  telegram     = var.telegram_token_secret != ""
   # Secrets the senders (user app, weekly job) read as environment variables.
   secret_env = merge(
     local.email ? { GMAIL_APP_PASSWORD = var.gmail_password_secret } : {},

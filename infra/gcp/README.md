@@ -37,9 +37,16 @@ steps the GitHub weekly workflow ran).
   other. The user app may only read the snapshot bucket and can't start the job.
 - **Admin app:** Cloud Run service `openbyma-admin`, at most one instance (DuckDB has one writer, and the warehouse lives in the
   instance's in-memory disk). It scales to zero; on start it restores the warehouse from the snapshot bucket, so the
-  first page after a pause waits for that. Pipelines, dbt and the Data sync buttons work as locally; a load started from
-  the UI changes only that instance's copy until you press **Push**. CPU stays allocated between requests
-  (`cpu_idle = false`) so pipelines running as background tasks aren't throttled.
+  first page after a pause waits for that. dbt and the Data sync buttons work as locally. Loads don't run in it: see
+  the next point.
+- **Loads (Run, Recover, Run now):** each one is an execution of the Cloud Run job `openbyma-run`, which restores the
+  snapshot, runs that one load (or the daily chain) and pushes the snapshot back; press **Pull** in the admin app to
+  see the result in its Data pages. Google stops an execution after `run_timeout_minutes` (Terraform variable, 30 by
+  default; `RUN_TIMEOUT_MINUTES` tells the app the same), and the app then marks the run failed with that duration.
+  Only one load at a time: the admin app refuses to start one while a run is unfinished in the app database or an
+  execution of `openbyma-run` or `openbyma-weekly` is still running (it may list both jobs' executions). Each run on
+  the Runs page links to its execution's logs. Before this job, loads ran inside the admin service, which Cloud Run
+  could stop when it scaled down, leaving runs "running".
 - **User app:** Cloud Run service `openbyma`, at most one instance. On start it restores its own copy of the warehouse
   from the snapshot, so new data reaches it when a new instance starts (after it scales to zero, or a deploy). It
   creates a user on each account's first visit. Data saved before the app had users stays hidden until you give it to
@@ -73,7 +80,7 @@ steps the GitHub weekly workflow ran).
   lives in a private, versioned bucket.
 - **Budget alert:** emails you at 50%, 90% and 100% of `budget_amount_usd` (US$10 by default).
 
-**Cost.** Close to zero for one user: Cloud Run (service and weekly job), Scheduler (3 free jobs), Secret Manager (6 free
+**Cost.** Close to zero for one user: Cloud Run (services, the weekly job and the run job), Scheduler (3 free jobs), Secret Manager (6 free
 secret versions), the registry (0.5 GB free) and a small bucket stay within or near their free tiers. Neon stays on its
 free plan. No database instance, no VMs, no VPC and no Cloud NAT. The app's instance keeps its CPU while it is up
 (`cpu_idle = false`), which counts against Cloud Run's free vCPU-seconds only while you use the app.

@@ -22,7 +22,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/app ./app
 COPY backend/scripts ./scripts
 COPY transform /app/transform
-COPY deploy/weekly.sh /app/deploy/weekly.sh
+COPY deploy/weekly.sh deploy/run.sh /app/deploy/
 COPY --from=web /app/frontend/dist /app/frontend/dist
 
 # Cloud Run's disk is in memory and starts empty: the warehouse comes from the GCS snapshot.

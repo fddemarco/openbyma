@@ -5,6 +5,7 @@ every minute; nothing runs when ``DAILY_RUN_AT`` is empty."""
 import logging
 import threading
 from collections.abc import Callable
+from typing import Protocol
 
 import pendulum
 import sqlmodel
@@ -48,10 +49,14 @@ def ran_on(
     return check
 
 
+class Chain(Protocol):
+    def run(self) -> chain.ChainResult: ...
+
+
 class DailyScheduler:
     def __init__(
         self,
-        daily: chain.DailyChain,
+        daily: Chain,
         run_at: pendulum.Time | None,
         already_ran: Callable[[pendulum.Date], bool],
         clock: market.MarketClock = market.BYMA,

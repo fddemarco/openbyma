@@ -32,6 +32,13 @@ class Settings(pydantic_settings.BaseSettings):
     # The weekly Cloud Run job the app starts for recovery runs:
     # projects/<project>/locations/<region>/jobs/<job>. Wins over GITHUB_DISPATCH_TOKEN.
     weekly_job: str | None = None
+    # The Cloud Run job that runs each load started from the admin app (a pipeline's Run or
+    # Recover, the daily chain), one execution per run, so Google stops it at its timeout and
+    # scaling the admin app to zero can't kill it. Unset: loads run inside the API process.
+    run_job: str | None = None
+    # How long one run may take. On Cloud Run, the run job's task timeout (Terraform sets
+    # both); everywhere, a run unfinished this long (plus STALE_GRACE) is marked failed.
+    run_timeout_minutes: int = pydantic.Field(30, ge=1)
     # On Cloud Run: the built frontend served at /, and the snapshot restored at startup
     # (the container's disk starts empty).
     static_dir: pathlib.Path | None = None
@@ -58,6 +65,10 @@ class Settings(pydantic_settings.BaseSettings):
     local_user_email: str = "owner@localhost"
     # Set by Cloud Run; the apps refuse to start in local mode there.
     k_service: str | None = None
+    # Set by Cloud Run in a job's tasks: the execution whose logs a run's link opens.
+    cloud_run_execution: str | None = None
+    # The Google Cloud project, for links to a run's logs (set by Terraform on Cloud Run).
+    google_cloud_project: str | None = None
     # A folder that stands in for the snapshot bucket, so the local user app can restore
     # what the local admin app pushed. GCS_BUCKET and HF_DATASET win over it.
     snapshot_folder: pathlib.Path | None = None

@@ -128,3 +128,37 @@ class DailyChain:
             return Step(name=DBT, status="success", detail=f"{len(outcome.results)} nodes")
         detail = f"{len(failed)} failed: {', '.join(failed[:5])}" if failed else ""
         return Step(name=DBT, status="failed", detail=detail or first_line(outcome.error))
+
+
+class RemoteChain:
+    """The chain as one execution of the run job (``RUN_JOB``): ``start`` launches it and
+    returns at once; the Runs page then shows each load. ``busy`` says why it can't start now
+    (another run or job execution), or None."""
+
+    def __init__(
+        self,
+        start: Callable[[], str],
+        busy: Callable[[], str | None],
+        clock: market.MarketClock = market.BYMA,
+    ) -> None:
+        self.start = start
+        self.busy = busy
+        self.clock = clock
+
+    def run(self) -> ChainResult:
+        market_date, started_at = self.clock.today(), self.clock.now()
+        reason = self.busy()
+        if reason is not None:
+            step = Step(name="run job", status="failed", detail=reason)
+        else:
+            execution = self.start()
+            name = execution.rsplit("/", 1)[-1] or "the run job"
+            step = Step(name="run job", status="success", detail=f"Started {name}")
+        log.info("Daily chain: %s %s", step.status, step.detail)
+        return ChainResult(
+            market_date=market_date,
+            started_at=started_at,
+            finished_at=self.clock.now(),
+            success=step.status == "success",
+            steps=[step],
+        )

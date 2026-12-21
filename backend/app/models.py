@@ -117,6 +117,9 @@ class RunBase(sqlmodel.SQLModel):
         sa_column=sqlmodel.Column(sqlmodel.JSON, nullable=False, server_default="[]"),
         description="WARNING log messages emitted during the run",
     )
+    logs_url: str | None = sqlmodel.Field(
+        default=None, description="The run's logs in Google Cloud's Logs Explorer (on Cloud Run)"
+    )
 
 
 class Run(RunBase, table=True):

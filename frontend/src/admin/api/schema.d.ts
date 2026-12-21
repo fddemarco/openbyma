@@ -84,7 +84,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Run Pipeline */
+    /**
+     * Run Pipeline
+     * @description Start a run: 409 while another run (or job execution) hasn't finished.
+     */
     post: operations["run_pipeline_api_pipelines__pipeline_id__run_post"];
     delete?: never;
     options?: never;
@@ -306,7 +309,8 @@ export interface paths {
     put?: never;
     /**
      * Start Workflow
-     * @description Start the weekly workflow now, optionally as a recovery run over a date range.
+     * @description Start the weekly workflow now, optionally as a recovery run over a date range
+     *     (409 while a run or job execution hasn't finished).
      */
     post: operations["start_workflow_api_sync_workflow_post"];
     delete?: never;
@@ -343,7 +347,8 @@ export interface paths {
     put?: never;
     /**
      * Run Now
-     * @description Run the chain now (any day), in the background; the Runs page shows each load.
+     * @description Run the chain now (any day), in the background; the Runs page shows each load. 409
+     *     while the chain, another run or a job execution hasn't finished.
      */
     post: operations["run_now_api_schedule_run_post"];
     delete?: never;
@@ -685,6 +690,11 @@ export interface components {
        * @description WARNING log messages emitted during the run
        */
       warnings: string[];
+      /**
+       * Logs Url
+       * @description The run's logs in Google Cloud's Logs Explorer (on Cloud Run)
+       */
+      logs_url: string | null;
       /** Id */
       id: number;
       /** Pipeline Name */
@@ -722,6 +732,11 @@ export interface components {
        * @description WARNING log messages emitted during the run
        */
       warnings: string[];
+      /**
+       * Logs Url
+       * @description The run's logs in Google Cloud's Logs Explorer (on Cloud Run)
+       */
+      logs_url: string | null;
       /** Id */
       id: number;
     };

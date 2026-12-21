@@ -73,6 +73,17 @@ variable "weekly_schedule" {
   default     = "0 9 * * 6"
 }
 
+variable "run_timeout_minutes" {
+  description = "How long one load started from the admin app may run. Cloud Run stops the run job's execution then, and the app marks the run failed."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.run_timeout_minutes >= 5 && var.run_timeout_minutes <= 1440 && floor(var.run_timeout_minutes) == var.run_timeout_minutes
+    error_message = "run_timeout_minutes must be a whole number of minutes from 5 to 1440."
+  }
+}
+
 variable "budget_amount_usd" {
   description = "Monthly budget. Alerts at 50%, 90% and 100% of it, counting usage paid with free-trial credits too."
   type        = number

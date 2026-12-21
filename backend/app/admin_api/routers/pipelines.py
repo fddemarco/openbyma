@@ -4,7 +4,8 @@ import fastapi
 import sqlmodel
 from sqlalchemy import exc as sqlalchemy_errors
 
-from app import db, etl, models
+from app import db, etl, models, storage
+from app.admin_api import launch
 
 router = fastapi.APIRouter(prefix="/pipelines", tags=["pipelines"])
 log = logging.getLogger(__name__)
@@ -100,13 +101,16 @@ def run_pipeline(
     pipeline_id: int,
     background: fastapi.BackgroundTasks,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    job: storage.RunJob | None = fastapi.Depends(launch.get_run_job),
 ) -> models.RunRead:
+    """Start a run: 409 while another run (or job execution) hasn't finished."""
     pipeline = get_or_404(session, pipeline_id)
     if not pipeline.enabled:
         raise fastapi.HTTPException(409, "Pipeline is disabled")
+    launch.ensure_idle(session, job)
     run = etl.create_run(session, pipeline)
     log.info("Queued run %s for pipeline %s %r", run.id, pipeline.id, pipeline.name)
-    background.add_task(etl.execute_run, models.require_id(run))
+    launch.start(session, run, job, background)
     return models.RunRead.model_validate(run)
 
 
@@ -116,6 +120,7 @@ def recover_pipeline(
     body: models.DateRange,
     background: fastapi.BackgroundTasks,
     session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    job: storage.RunJob | None = fastapi.Depends(launch.get_run_job),
 ) -> models.RunRead:
     """Reload a range of market dates (inclusive; ``end`` defaults to today) without moving
     the incremental cursors. Rows are merged, so recovering loaded days is harmless."""
@@ -124,6 +129,7 @@ def recover_pipeline(
         raise fastapi.HTTPException(422, f"Source {pipeline.source!r} has no recovery runs")
     if body.end is not None and body.end < body.start:
         raise fastapi.HTTPException(422, "end is before start")
+    launch.ensure_idle(session, job)
     run = etl.create_run(session, pipeline, recover=body)
     log.info(
         "Queued recovery run %s for pipeline %r: %s..%s",
@@ -132,5 +138,5 @@ def recover_pipeline(
         body.start,
         body.end,
     )
-    background.add_task(etl.execute_run, models.require_id(run))
+    launch.start(session, run, job, background)
     return models.RunRead.model_validate(run)

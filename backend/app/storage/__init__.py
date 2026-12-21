@@ -4,6 +4,7 @@ the weekly job that refreshes it (a Cloud Run job, or the GitHub workflow)."""
 from app.config import get_settings
 from app.storage.gcp import CloudRunJob, GcsHub, GoogleCredentials, TokenSource
 from app.storage.hub import DatasetHub, FolderHub, HuggingFaceHub
+from app.storage.jobs import JobRunner, RunJob
 from app.storage.snapshot import Snapshot, SnapshotReport
 from app.storage.workflow import GitHubActions, WorkflowDispatcher, WorkflowInputs
 
@@ -44,6 +45,17 @@ def get_dispatcher() -> WorkflowDispatcher:
     )
 
 
+def get_run_job() -> RunJob | None:
+    """The run job (``RUN_JOB``), watching the weekly job too; None: loads run in the API."""
+    settings = get_settings()
+    if not settings.run_job:
+        return None
+    others: list[JobRunner] = []
+    if settings.weekly_job:
+        others.append(CloudRunJob(settings.weekly_job, GoogleCredentials()))
+    return RunJob(CloudRunJob(settings.run_job, GoogleCredentials()), others)
+
+
 __all__ = [
     "CloudRunJob",
     "DatasetHub",
@@ -52,6 +64,8 @@ __all__ = [
     "GitHubActions",
     "GoogleCredentials",
     "HuggingFaceHub",
+    "JobRunner",
+    "RunJob",
     "Snapshot",
     "SnapshotReport",
     "StorageNotConfiguredError",
@@ -59,5 +73,6 @@ __all__ = [
     "WorkflowDispatcher",
     "WorkflowInputs",
     "get_dispatcher",
+    "get_run_job",
     "get_snapshot",
 ]
