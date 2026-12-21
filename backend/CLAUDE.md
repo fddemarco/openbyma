@@ -2,7 +2,7 @@
 
 ```
 app/
-  admin_api/       the admin app: create_app(), api_router() (every route behind access.require_admin: a
+  admin_api/       the admin app: launch.py (one load at a time; in the run job or in-process), create_app(), api_router() (every route behind access.require_admin: a
                    verified caller; the admin role is IAP's IAM binding), main.py (`uvicorn app.admin_api.main:app`), routers/ (pipelines, runs,
                    data, calendar, transform, sync, schedule, cedears mapping). Never imports user data.
   user_api/        the user app: create_app(), api_router() (every route behind access.current_user),
@@ -18,7 +18,7 @@ app/
                    chat, email recipients, weekly summary on/off); recipients(); claim_legacy_rows()
   config.py        Settings (env / ../.env): DATA_DIR, WAREHOUSE_DIR, CORS_ORIGINS, LOG_LEVEL, AUTH_MODE,
                    IAP_AUDIENCE, LOCAL_USER_EMAIL, SNAPSHOT_FOLDER
-  config.py        also DATABASE_URL (Neon), GCS_BUCKET / WEEKLY_JOB, HF_DATASET / HF_TOKEN,
+  config.py        also DATABASE_URL (Neon), GCS_BUCKET / WEEKLY_JOB / RUN_JOB / RUN_TIMEOUT_MINUTES, HF_DATASET / HF_TOKEN,
                    GITHUB_DISPATCH_TOKEN, STATIC_DIR (built UI served at /), RESTORE_ON_STARTUP
   db.py            app DB engine (SQLite, or Postgres/Neon from DATABASE_URL), get_session, init_db
                    (adds new nullable/defaulted columns and indexes), seed_pipelines (DEFAULT_PIPELINES),
@@ -75,13 +75,15 @@ app/
   storage/         warehouse snapshot: Snapshot (export/import Parquet via app.warehouse, under
                    etl.exclusive()), DatasetHub protocol + GcsHub (gcp.py) / HuggingFaceHub,
                    WorkflowDispatcher: CloudRunJob (gcp.py) / GitHubActions (weekly.yml);
+                   RunJob (jobs.py): loads as executions of the run job, active executions of both jobs;
                    Google calls use REST (httpx) + a TokenSource (Application Default Credentials)
   schedule/        DailyChain (byma-candles -> dbt build -> indicators, stops at the first
                    failure) and DailyScheduler (thread in the API: DAILY_RUN_AT on BYMA trading days; ran_on
                    reads scheduled runs so restarts don't repeat a day); `load_byma daily` for cron
   transform/       build(): `dbt build` in-process, one at a time (AlreadyRunning)
   etl/             SOURCES registry, create_run / execute_run (serialized, captures warnings, `after`
-                   callback), expire_stale_runs (runs left running by a killed process -> failed)
+                   callback; no DB session held open during the load), active_runs, expire_stale_runs (runs
+                   unfinished past RUN_TIMEOUT_MINUTES + grace -> failed), cloud_logs (a run's Logs Explorer link)
     sources/       dlt source factories
       byma/        BYMA Open Data
         endpoints.py   Endpoint registry: path, method, Options header, default body
@@ -104,6 +106,7 @@ scripts/
                      cedears-sync, indicators, daily; runs record trigger cli (github inside Actions)
   users.py           typer CLI: alerts (--send), summary (--send, --user, --out), for every user
   sync_data.py       typer CLI: pull / push the Hugging Face snapshot (`make pull-data` / `push-data`)
+  run_job.py         typer CLI of the run job (deploy/run.sh): `run <id>`, `chain`; restores and publishes the snapshot
 typings/           local .pyi stubs for untyped dependencies (read by pyrefly)
 tests/             pytest; `client` fixture = TestClient on a tmp DATA_DIR serving both apps' routes, each
                    with its own access check, as the local user (tests/app_runner.py: combined_app,

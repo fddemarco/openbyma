@@ -13,17 +13,28 @@ import sqlmodel
 from dlt.common import pipeline as dlt_pipeline
 
 from app import config, db, logs, models, warehouse
-from app.etl import registry
+from app.etl import cloud_logs, registry
 
 log = logging.getLogger(__name__)
 
 # DuckDB has one writer; also makes per-run warning capture unambiguous.
 _run_lock = threading.Lock()
 
-# Longer than any real run (the weekly GitHub job and the Cloud Run job stop at 90 minutes),
-# so a run still pending or running after this was left behind by a killed process.
-STALE_AFTER = pendulum.duration(hours=3)
-STALE_ERROR = "Stopped before finishing: the process running it was killed or timed out"
+# On top of RUN_TIMEOUT_MINUTES: a run job restores the snapshot before the run starts and
+# publishes it after, all within the job's timeout, so a run row can't outlive this.
+STALE_GRACE = pendulum.duration(minutes=10)
+
+
+def run_timeout() -> pendulum.Duration:
+    return pendulum.duration(minutes=config.get_settings().run_timeout_minutes)
+
+
+def stale_error(timeout: pendulum.Duration) -> str:
+    return (
+        f"Stopped before finishing: it hit the {int(timeout.total_minutes())} min limit, "
+        "or the process running it was killed"
+    )
+
 
 # Called with the pipeline after a run that loaded data (success or partial).
 AfterRun = Callable[[models.Pipeline], None]
@@ -41,11 +52,15 @@ def expire_stale_runs(
 ) -> list[models.Run]:
     """Mark runs left ``pending`` or ``running`` by a killed process as failed.
 
-    Runs share the app database with other processes (the CLI, the weekly job), so a run is
-    only taken as abandoned once it is older than ``STALE_AFTER``. ``pipeline_id`` limits
-    the check to one pipeline. Returns the runs marked failed.
+    Runs share the app database with other processes (the CLI, the jobs), so a run is only
+    taken as abandoned once it is older than the run timeout plus ``STALE_GRACE``. Its finish
+    is set to its start plus the timeout, the latest it could have ended, so its duration
+    isn't the time until someone noticed. ``pipeline_id`` limits the check to one pipeline.
+    Returns the runs marked failed.
     """
-    cutoff = (now or pendulum.now("UTC")).subtract(seconds=int(STALE_AFTER.total_seconds()))
+    timeout = run_timeout()
+    now = now or pendulum.now("UTC")
+    cutoff = now - timeout - STALE_GRACE
     query = sqlmodel.select(models.Run).where(
         sqlmodel.col(models.Run.status).in_([models.RunStatus.pending, models.RunStatus.running])
     )
@@ -59,11 +74,27 @@ def expire_stale_runs(
     for run in stale:
         log.warning("Run %s: %s since %s, marked failed", run.id, run.status, run.started_at)
         run.status = models.RunStatus.failed
-        run.error = STALE_ERROR
-        run.finished_at = models.utcnow()
+        run.error = stale_error(timeout)
+        run.finished_at = pendulum.instance(run.started_at, tz="UTC") + timeout
     if stale:
         session.commit()
     return stale
+
+
+def active_runs(session: sqlmodel.Session) -> list[models.Run]:
+    """Runs of any pipeline still pending or running, in any process, after expiring the
+    abandoned ones: the app starts a new run only when this is empty."""
+    expire_stale_runs(session)
+    query = (
+        sqlmodel.select(models.Run)
+        .where(
+            sqlmodel.col(models.Run.status).in_(
+                [models.RunStatus.pending, models.RunStatus.running]
+            )
+        )
+        .order_by(sqlmodel.col(models.Run.id))
+    )
+    return list(session.exec(query).all())
 
 
 def create_run(
@@ -89,6 +120,11 @@ def create_run(
     return run
 
 
+def new_session() -> sqlmodel.Session:
+    # Rows stay readable after commit, so nothing reopens a transaction on its own.
+    return sqlmodel.Session(db.get_engine(), expire_on_commit=False)
+
+
 def execute_run(
     run_id: int, refresh: dlt_pipeline.TRefreshMode | None = None, after: AfterRun | None = None
 ) -> None:
@@ -99,22 +135,28 @@ def execute_run(
     ``pending`` until the previous one finishes. WARNING logs emitted under
     ``app`` during the run are stored on ``Run.warnings``. ``after`` runs once the run
     has loaded data (the alert check), still holding the run lock.
+
+    No database session stays open during the load: Postgres (Neon) ends connections left
+    idle in a transaction, and the run could then never record how it ended.
     """
-    with _run_lock, sqlmodel.Session(db.get_engine()) as session:
-        run = session.get(models.Run, run_id)
-        if run is None:
-            log.warning("Run %s not found", run_id)
-            return
-        pipeline = session.get(models.Pipeline, run.pipeline_id)
-        if pipeline is None:  # deleted between queueing and running
-            log.warning("Run %s: pipeline %s no longer exists", run.id, run.pipeline_id)
-            run.status = models.RunStatus.failed
-            run.error = f"Pipeline {run.pipeline_id} no longer exists"
-            run.finished_at = models.utcnow()
+    with _run_lock:
+        with new_session() as session:
+            run = session.get(models.Run, run_id)
+            if run is None:
+                log.warning("Run %s not found", run_id)
+                return
+            pipeline = session.get(models.Pipeline, run.pipeline_id)
+            if pipeline is None:  # deleted between queueing and running
+                log.warning("Run %s: pipeline %s no longer exists", run.id, run.pipeline_id)
+                run.status = models.RunStatus.failed
+                run.error = f"Pipeline {run.pipeline_id} no longer exists"
+                run.finished_at = models.utcnow()
+                session.commit()
+                return
+            run.status = models.RunStatus.running
+            started_at = pendulum.now("UTC")
+            run.logs_url = cloud_logs.logs_url(started_at, started_at + run_timeout())
             session.commit()
-            return
-        run.status = models.RunStatus.running
-        session.commit()
         log.info(
             "Run %s: pipeline %r (source %s, dataset %s) started, params=%s, refresh=%s",
             run.id,
@@ -125,6 +167,9 @@ def execute_run(
             refresh,
         )
         started = time.monotonic()
+        status = models.RunStatus.success
+        rows_loaded: int | None = None
+        error: str | None = None
 
         with logs.capture_warnings() as run_log:
             try:
@@ -148,26 +193,37 @@ def execute_run(
                 normalize = trace.last_normalize_info if trace is not None else None
                 counts = normalize.row_counts if normalize is not None else {}
                 tables = {t: n for t, n in counts.items() if not t.startswith("_dlt")}
-                run.rows_loaded = sum(tables.values())
-                run.status = models.RunStatus.success
-                log.info("Run %s: loaded %s rows %s", run.id, run.rows_loaded, tables)
+                rows_loaded = sum(tables.values())
+                log.info("Run %s: loaded %s rows %s", run.id, rows_loaded, tables)
             except Exception as exc:
                 log.exception("Run %s: pipeline %r failed", run.id, pipeline.name)
-                run.status = models.RunStatus.failed
-                run.error = f"{exc}\n\n{traceback.format_exc()}"
+                status = models.RunStatus.failed
+                error = f"{exc}\n\n{traceback.format_exc()}"
 
         # The failure itself lives in `error`; keep `warnings` for the other messages.
-        run.warnings = [w for w in run_log.warnings if not w.startswith(f"Run {run.id}: pipeline")]
-        if run.status == models.RunStatus.success and run_log.incomplete:
-            run.status = models.RunStatus.partial
-        run.finished_at = models.utcnow()
-        session.commit()
+        warnings = [w for w in run_log.warnings if not w.startswith(f"Run {run.id}: pipeline")]
+        if status == models.RunStatus.success and run_log.incomplete:
+            status = models.RunStatus.partial
+        with new_session() as session:
+            finished = session.get(models.Run, run_id)
+            if finished is None:
+                log.warning("Run %s was deleted while it ran", run_id)
+                return
+            finished.status = status
+            finished.rows_loaded = rows_loaded
+            finished.error = error
+            finished.warnings = warnings
+            finished.finished_at = models.utcnow()
+            finished.logs_url = (
+                cloud_logs.logs_url(started_at, pendulum.now("UTC")) or finished.logs_url
+            )
+            session.commit()
         log.info(
             "Run %s: %s in %.1fs with %d warning(s)",
-            run.id,
-            run.status,
+            run_id,
+            status,
             time.monotonic() - started,
-            len(run.warnings),
+            len(warnings),
         )
-        if after is not None and run.status in (models.RunStatus.success, models.RunStatus.partial):
+        if after is not None and status in (models.RunStatus.success, models.RunStatus.partial):
             after(pipeline)

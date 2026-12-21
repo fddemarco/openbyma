@@ -1,4 +1,4 @@
-"""Google Cloud: the warehouse snapshot in a GCS bucket, and the weekly Cloud Run job.
+"""Google Cloud: the warehouse snapshot in a GCS bucket, and the Cloud Run jobs (weekly, runs).
 
 Both talk to Google's REST APIs with an access token from Application Default
 Credentials: the service account on Cloud Run, ``gcloud auth application-default
@@ -126,7 +126,8 @@ class GcsHub:
 
 
 class CloudRunJob:
-    """Starts the weekly Cloud Run job, passing the inputs as environment overrides.
+    """Starts a Cloud Run job's executions, with argument or environment overrides, and lists
+    the ones still running.
 
     ``name`` is the job's resource name, ``projects/<project>/locations/<region>/jobs/<job>``.
     """
@@ -135,12 +136,41 @@ class CloudRunJob:
         self.name, self.tokens = name, tokens
         self.client = client or httpx.Client(timeout=20)
 
-    def dispatch(self, inputs: workflow.WorkflowInputs) -> None:
-        env = [{"name": key.upper(), "value": value} for key, value in inputs.model_dump().items()]
+    def start(self, args: list[str] | None = None, env: dict[str, str] | None = None) -> str:
+        """Start an execution; returns its resource name (empty if Google didn't say)."""
+        container: dict[str, object] = {}
+        if args is not None:
+            container["args"] = args
+        if env is not None:
+            container["env"] = [{"name": key, "value": value} for key, value in env.items()]
         response = self.client.post(
             f"{RUN_API}/{self.name}:run",
             headers=authorized(self.tokens),
-            json={"overrides": {"containerOverrides": [{"env": env}]}},
+            json={"overrides": {"containerOverrides": [container]}},
         )
         response.raise_for_status()
-        log.info("Started the weekly job with %s", inputs.model_dump())
+        execution = str(response.json().get("metadata", {}).get("name", ""))
+        log.info("Started %s (%s)", execution or self.name, args or env)
+        return execution
+
+    def dispatch(self, inputs: workflow.WorkflowInputs) -> None:
+        self.start(env={key.upper(): value for key, value in inputs.model_dump().items()})
+
+    def active_executions(self) -> list[str]:
+        """Executions not finished yet (an execution gets a completion time when it ends)."""
+        active: list[str] = []
+        params = {"pageSize": "100"}
+        while True:
+            response = self.client.get(
+                f"{RUN_API}/{self.name}/executions", params=params, headers=authorized(self.tokens)
+            )
+            response.raise_for_status()
+            page = response.json()
+            active += [
+                str(execution["name"])
+                for execution in page.get("executions", [])
+                if not execution.get("completionTime")
+            ]
+            if not page.get("nextPageToken"):
+                return active
+            params["pageToken"] = page["nextPageToken"]

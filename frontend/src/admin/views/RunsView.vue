@@ -66,6 +66,7 @@ watch(pipelineId, load);
           <th>Started</th>
           <th>Duration</th>
           <th>Rows</th>
+          <th>Logs</th>
         </tr>
       </thead>
       <tbody>
@@ -87,10 +88,23 @@ watch(pipelineId, load);
             </td>
             <td>{{ formatDate(r.started_at) }}</td>
             <td>{{ r.started_at ? formatDuration(r.started_at, r.finished_at) : "—" }}</td>
-            <td>{{ r.rows_loaded ?? "—" }}</td>
+            <td>{{ r.rows_loaded ?? "\u2014" }}</td>
+            <td>
+              <a
+                v-if="r.logs_url"
+                :href="r.logs_url"
+                target="_blank"
+                rel="noopener"
+                class="text-accent hover:underline"
+                data-testid="run-logs"
+                title="This run's logs in Google Cloud"
+                @click.stop
+                >Logs</a
+              >
+            </td>
           </tr>
           <tr v-if="expanded === r.id && hasDetails(r)">
-            <td colspan="6" class="space-y-2">
+            <td colspan="7" class="space-y-2">
               <pre
                 v-if="r.error"
                 class="max-h-64 overflow-auto rounded bg-danger-soft p-2 text-xs text-danger"

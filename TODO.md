@@ -6,10 +6,11 @@ _Last updated: 2026-12-10 - branch `claude/project-thread-x6f136`_
 
 ## Bugs
 
-None open.
+- [ ] **BYMA answers 403 to Cloud Run:** on 2026-12-21 a `byma-candles` run from the admin service got `HTTP 403` (an HTML page from BYMA's firewall) on `chart/historical-series/history` after about 3 minutes; the same request worked from elsewhere. A 4xx fails the whole run. Find out whether BYMA blocks Google Cloud's addresses (every run fails at once) or rate-limits bursts (then treat 403 like 429: skip the series, partial run).
 
 ## Verification
 
+- [ ] **Run job live:** loads from the admin app now run as executions of the `openbyma-run` Cloud Run job (tested with fake jobs and a plan test only). After the deploy: press Run on `byma-candles`, check the execution in Cloud Run > Jobs, the run's Logs link, a 409 on a second Run, the snapshot published after it, and a run stopped by a short `run_timeout_minutes` showing that duration. Check that `roles/run.viewer` on the jobs lets the admin list executions.
 - [ ] **Daily update live:** the chain and the scheduler were tested with a fake runner, dbt build and clock. Set `DAILY_RUN_AT=18:30`, leave the API up past 18:30 on a trading day, and check the Runs page (three `schedule` runs) and the Daily update card. The Cloud Run app scales to zero: decide whether production needs a daily Cloud Scheduler job (`make daily` as a job command) next to the weekly one.
 - [ ] **Dollar rates and B lines live:** `marts.dollar_rates` was checked with a dbt unit test and synthetic data only. After the next load and `dbt build`, compare `mep` / `ccl` with a published MEP and CCL for a few days, and check `mep_pairs` is in the dozens (with the `cedears` panel). The CEDEAR sync now skips a `B` line listed next to its ticker (`AAPLB` beside `AAPL`; stocks have them too, `GGALB`): confirm on BYMA what the `B` lines are, and delete any `B` rows earlier syncs added to the mapping.
 - [ ] **Company names live:** `byma.instrument_names` was checked against fixtures only (BYMA was unreachable from the sandbox). After the next `byma-candles` run, check that `denominacion` is a readable company name, that CEDEARs get `home_symbol`, and type a company name in the header search.
@@ -18,6 +19,7 @@ None open.
 
 ## Missing features
 
+- [ ] **Admin's Data pages after a job run:** a load in the run job publishes the snapshot, but the admin instance keeps its own copy until **Pull** (or a restart). Pull automatically when a job run finishes, and refuse Push while the copy is older than the snapshot.
 - [ ] **Fresh data in a running user app:** the user app restores its warehouse copy only when it starts, so a Push from the admin app (or the weekly job) reaches it at the next instance start (scale to zero or deploy). Add a cheap check for a newer snapshot (GCS object generation) and restore in place, or have the job restart the user service.
 - [ ] **Separate Neon roles per app:** both apps and the job use one Neon connection string that can read and write every table. Give the admin app a role without access to the users' tables (it needs only pipelines, runs, the CEDEAR mapping, and `holding.symbol` / `portfoliopolicyrow` for the Yahoo universe), and the user app one without write access to pipelines and runs.
 - [ ] **Foreign keys on upgraded databases:** `init_db` adds `user_id` to existing tables as a plain column (no `REFERENCES user(id)`); new databases get the foreign key. Add it on Neon by hand or with a migration tool.

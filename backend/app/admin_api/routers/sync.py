@@ -6,8 +6,10 @@ from collections.abc import Callable
 import fastapi
 import httpx
 import pydantic
+import sqlmodel
 
-from app import config, models, storage
+from app import config, db, models, storage
+from app.admin_api import launch
 
 router = fastapi.APIRouter(prefix="/sync", tags=["sync"])
 log = logging.getLogger(__name__)
@@ -87,8 +89,12 @@ def push(
 def start_workflow(
     body: WorkflowRequest,
     dispatcher: storage.WorkflowDispatcher = fastapi.Depends(get_dispatcher),
+    session: sqlmodel.Session = fastapi.Depends(db.get_session),
+    job: storage.RunJob | None = fastapi.Depends(launch.get_run_job),
 ) -> None:
-    """Start the weekly workflow now, optionally as a recovery run over a date range."""
+    """Start the weekly workflow now, optionally as a recovery run over a date range
+    (409 while a run or job execution hasn't finished)."""
+    launch.ensure_idle(session, job)
     recover = body.recover
     inputs = storage.WorkflowInputs(
         sources=body.sources,

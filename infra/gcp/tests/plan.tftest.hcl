@@ -223,3 +223,55 @@ run "rejects_an_unknown_member_kind" {
 
   expect_failures = [var.admin_access]
 }
+
+run "loads_run_in_a_job_with_a_timeout" {
+  command = plan
+
+  assert {
+    condition     = google_cloud_run_v2_job.run.template[0].template[0].timeout == "1800s" && google_cloud_run_v2_job.run.template[0].template[0].max_retries == 0
+    error_message = "Each load runs once, and Google stops it after 30 minutes by default."
+  }
+
+  assert {
+    condition     = one([for e in google_cloud_run_v2_service.admin.template[0].containers[0].env : e.value if e.name == "RUN_JOB"]) == "projects/openbyma-test/locations/us-east1/jobs/openbyma-run" && one([for e in google_cloud_run_v2_service.admin.template[0].containers[0].env : e.value if e.name == "RUN_TIMEOUT_MINUTES"]) == "30"
+    error_message = "The admin app starts loads in the run job, and knows its timeout."
+  }
+
+  assert {
+    condition     = one([for e in google_cloud_run_v2_job.run.template[0].template[0].containers[0].env : e.value if e.name == "RUN_TIMEOUT_MINUTES"]) == "30" && one([for e in google_cloud_run_v2_job.run.template[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "DATABASE_URL"]) == "openbyma-database-url"
+    error_message = "The run job records runs in the app database and knows its own timeout."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.admin_runs_loads.role == "roles/run.jobsExecutorWithOverrides" && toset([for m in google_cloud_run_v2_job_iam_member.admin_watches_jobs : m.role]) == toset(["roles/run.viewer"]) && toset(keys(google_cloud_run_v2_job_iam_member.admin_watches_jobs)) == toset(["weekly", "run"])
+    error_message = "The admin app starts the run job and sees both jobs' executions (one load at a time)."
+  }
+
+  assert {
+    condition     = length([for e in google_cloud_run_v2_job.run.template[0].template[0].containers[0].env : e if startswith(e.name, "GMAIL") || startswith(e.name, "TELEGRAM")]) == 0
+    error_message = "The run job sends nothing."
+  }
+}
+
+run "run_timeout_is_a_variable" {
+  command = plan
+
+  variables {
+    run_timeout_minutes = 90
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_job.run.template[0].template[0].timeout == "5400s"
+    error_message = "run_timeout_minutes sets the run job's timeout."
+  }
+}
+
+run "rejects_a_fractional_run_timeout" {
+  command = plan
+
+  variables {
+    run_timeout_minutes = 2.5
+  }
+
+  expect_failures = [var.run_timeout_minutes]
+}
